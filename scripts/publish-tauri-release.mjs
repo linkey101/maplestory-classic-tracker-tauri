@@ -9,9 +9,9 @@
 //
 // NOTE (Dec 30, 2026): the primary publish path is now the
 // GitHub Actions workflow (.github/workflows/tauri-release.yml
-// in the private source repo, tag tauri-v*), documented in
-// RELEASES.md. This script remains as the manual fallback for a
-// locally built, locally signed installer.
+// in the Tauri repo, tag tauri-v*), documented in RELEASES.md.
+// This script remains as the manual fallback for a locally
+// built, locally signed installer.
 //
 // Usage (on the machine holding the BrunoPC build output):
 //   TAURI_SIGNING_PRIVATE_KEY_PASSWORD=... node scripts/publish-tauri-release.mjs \
@@ -22,8 +22,8 @@
 // Expects the .sig file beside the installer (createUpdaterArtifacts
 // emits "<installer>.sig"). Uploads, in order: the NSIS installer,
 // the .sig, and latest.json. The release tag is v<version> on
-// linkey101/maplestory-classic-tracker-tauri-releases, the Tauri
-// line's own dedicated releases repo (repos split Dec 30, 2026;
+// linkey101/maplestory-classic-tracker-tauri, the Tauri line's
+// single public repo (source and releases merged Dec 30, 2026;
 // the Python repos are Python-only).
 //
 // Signing happens at BUILD time on BrunoPC (cargo tauri build with

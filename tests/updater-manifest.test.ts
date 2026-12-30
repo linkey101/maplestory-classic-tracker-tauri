@@ -41,13 +41,15 @@ test('same or older manifest versions are "current"', () => {
 });
 
 test('generated manifests round-trip through the evaluator', () => {
+  // A version far above APP_VERSION, so the offer logic is
+  // exercised whatever the current app version is.
   const doc = buildLatestJson({
-    version: '1.0.1', notes: 'bugfix', pubDate: new Date('2026-12-30T00:00:00Z'),
-    signature: 'c2ln', url: nsisDownloadUrl('1.0.1'),
+    version: '9.9.9', notes: 'bugfix', pubDate: new Date('2026-12-30T00:00:00Z'),
+    signature: 'c2ln', url: nsisDownloadUrl('9.9.9'),
   });
   const ev = evaluateLatestJson(APP_VERSION, JSON.stringify(doc));
   assert.equal(ev.kind, 'available');
-  if (ev.kind === 'available') assert.equal(ev.version, '1.0.1');
+  if (ev.kind === 'available') assert.equal(ev.version, '9.9.9');
 });
 
 test('malformed manifests are errors, never offers', () => {
@@ -101,10 +103,15 @@ test('the release workflow and docs are present and consistent', () => {
   assert.ok(workflow.includes("tags:\n      - 'tauri-v*'"), 'workflow is not tag-triggered');
   assert.ok(workflow.includes('windows-latest'), 'workflow does not build on Windows');
   assert.ok(workflow.includes('secrets.TAURI_SIGNING_PRIVATE_KEY'), 'signing secret not wired');
-  assert.ok(workflow.includes('secrets.RELEASES_TOKEN'), 'releases token not wired');
-  assert.ok(workflow.includes('maplestory-classic-tracker-tauri-releases'), 'wrong releases repo');
+  // Merged layout (Dec 30, 2026): source and releases live in
+  // ONE public repo, so publishing uses the built-in
+  // GITHUB_TOKEN with contents: write — no cross-repo token.
+  assert.ok(workflow.includes('contents: write'), 'job cannot publish without contents: write');
+  assert.ok(workflow.includes('secrets.GITHUB_TOKEN'), 'publishing must use the built-in token');
+  assert.ok(!workflow.includes('maplestory-classic-tracker-tauri-releases'),
+    'workflow still points at the retired separate releases repo');
   assert.ok(!workflow.includes('linkey101/maplestory-classic-tracker-releases'),
-    'workflow must not publish to the Python releases repo (repos split Dec 30, 2026)');
+    'workflow must not publish to the Python releases repo');
   assert.ok(workflow.includes('generate-latest-json.mjs'), 'latest.json generation step missing');
   // Local builds stay unsigned: the workflow must never adopt
   // the local-build override that turns updater artifacts off.
@@ -112,9 +119,20 @@ test('the release workflow and docs are present and consistent', () => {
     'workflow must not use the local-build config override');
   const releases = read('../RELEASES.md');
   assert.ok(releases.includes('TAURI_SIGNING_PRIVATE_KEY'), 'RELEASES.md does not document the signing secret');
-  assert.ok(releases.includes('RELEASES_TOKEN'), 'RELEASES.md does not document the releases token');
   assert.ok(!releases.includes('BEGIN') && !releases.includes('untrusted comment: minisign'),
     'RELEASES.md must never carry key material');
+  // The cross-repo releases token was retired by the merge:
+  // no live file may reference it again.
+  for (const rel of [
+    '../.github/workflows/tauri-release.yml', '../RELEASES.md', '../README.md',
+    '../scripts/latest-json.mjs', '../scripts/generate-latest-json.mjs',
+    '../scripts/publish-tauri-release.mjs', '../src-tauri/tauri.conf.json',
+    '../frontend/src/updater.ts', './fixtures/latest.json',
+    './fixtures/latest-actions.json',
+  ]) {
+    assert.ok(!read(rel).includes('RELEASES_TOKEN'),
+      `${rel} still references the retired cross-repo releases token`);
+  }
 });
 
 test('the shipped flow is wired: gate, banner notes, Settings check', () => {

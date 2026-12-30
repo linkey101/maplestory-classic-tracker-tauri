@@ -1,11 +1,13 @@
 // latest.json builder for the Tauri update channel (Phase 7).
 //
 // The Tauri line updates through tauri-plugin-updater from a
-// `latest.json` manifest on its OWN dedicated public releases
-// repo (linkey101/maplestory-classic-tracker-tauri-releases —
-// Bruno split the repos Dec 30, 2026, so the Python channel's
-// repos stay Python-only), at the stable URL
-//   https://github.com/linkey101/maplestory-classic-tracker-tauri-releases/releases/latest/download/latest.json
+// `latest.json` manifest on its OWN single public repo
+// (linkey101/maplestory-classic-tracker-tauri — Bruno first
+// split the repos Dec 30, 2026, then the same day merged the
+// Tauri line back into one public repo holding both the source
+// and the releases, accepting that the source is public; the
+// Python channel's repos stay Python-only), at the stable URL
+//   https://github.com/linkey101/maplestory-classic-tracker-tauri/releases/latest/download/latest.json
 // which is the endpoint configured in tauri.conf.json.
 //
 // The `signature` field is the verbatim contents of the `.sig`
@@ -15,7 +17,7 @@
 // tauri.conf.json on every download; a mismatch aborts the
 // install. Never hand-edit a signature.
 
-export const RELEASES_REPO = 'linkey101/maplestory-classic-tracker-tauri-releases';
+export const RELEASES_REPO = 'linkey101/maplestory-classic-tracker-tauri';
 export const LATEST_JSON_URL =
   `https://github.com/${RELEASES_REPO}/releases/latest/download/latest.json`;
 

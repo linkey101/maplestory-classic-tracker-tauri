@@ -12,23 +12,26 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
 const readJson = (rel: string) => JSON.parse(read(rel));
 
 // ---- Version discipline: the Tauri line is strict semver from
-// 1.0.0 (the updater plugin requires it), and all three manifests
-// must agree or the updater compares the wrong numbers.
-test('version is 1.0.0 in package.json, Cargo.toml and tauri.conf.json', () => {
+// 1.0.0 (the updater plugin requires it), and all four manifests
+// must agree or the updater compares the wrong numbers. The
+// assertion is agreement-based (package.json is the reference)
+// so a version bump only edits the four manifests themselves.
+test('version agrees across package.json, Cargo.toml, tauri.conf.json and version.ts', () => {
   const pkg = readJson('../package.json');
   const conf = readJson('../src-tauri/tauri.conf.json');
   const cargo = read('../src-tauri/Cargo.toml');
-  assert.equal(pkg.version, '1.0.0');
-  assert.equal(conf.version, '1.0.0');
-  assert.match(cargo, /^version = "1\.0\.0"$/m);
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(conf.version, pkg.version);
+  const cargoVersion = cargo.match(/^version = "([^"]+)"$/m)?.[1];
+  assert.equal(cargoVersion, pkg.version);
   // The frontend's APP_VERSION constant (the updater's compare
   // baseline, change note 6) must agree with all three.
   const versionTs = read('../frontend/src/version.ts');
-  assert.ok(versionTs.includes("APP_VERSION = '1.0.0'"), 'APP_VERSION drifted from the manifests');
+  assert.ok(versionTs.includes(`APP_VERSION = '${pkg.version}'`), 'APP_VERSION drifted from the manifests');
 });
 
 // ---- Updater wiring (tauri.conf.json + capabilities).
-test('updater config points at the dedicated Tauri releases repo latest.json', () => {
+test('updater config points at the merged Tauri repo latest.json', () => {
   const conf = readJson('../src-tauri/tauri.conf.json');
   assert.deepEqual(conf.plugins.updater.endpoints, [LATEST_JSON_URL]);
   assert.ok(LATEST_JSON_URL.includes(RELEASES_REPO));

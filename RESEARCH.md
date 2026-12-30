@@ -158,10 +158,12 @@ names and its own `latest.json`, starting at version **1.0.0** for
 the Tauri line. Python's `update-manifest.json` channel keeps
 working untouched until cutover; the two manifests coexist because
 filenames differ. **[Superseded Dec 30, 2026: Bruno split the
-repos — the Tauri line now uses its own source repo
+repos — the Tauri line got its own source repo
 (`linkey101/maplestory-classic-tracker-tauri`) and releases repo
-(`linkey101/maplestory-classic-tracker-tauri-releases`); see
-RELEASES.md. Everything else in this decision stands.]** Signing key: generated once on the build
+(`linkey101/maplestory-classic-tracker-tauri-releases`) — and
+then merged them back into the single public source repo, which
+now also carries the releases; see RELEASES.md. Everything else
+in this decision stands.]** Signing key: generated once on the build
 machine, private key stored in Bruno's Secure Vault (never in the
 repo, never in chat), public key in `tauri.conf.json`. Update UX
 copies Python's: check on launch + every 6 h, banner/dot, nothing

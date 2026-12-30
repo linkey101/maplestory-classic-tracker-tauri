@@ -53,12 +53,13 @@ hamburger menu or Settings → Check for updates. A passive
 banner offers the new version with its release notes; nothing
 downloads until "Download & install" is clicked, progress shows
 in the banner, and "Restart now" appears only after install.
-The channel is `latest.json` on the Tauri line's own dedicated
-releases repo
-(linkey101/maplestory-classic-tracker-tauri-releases), served
-by tauri-plugin-updater with mandatory minisign signature
-verification; the app's own parse/compare logic lives in
-`frontend/src/updateManifest.ts` and is fixture-tested.
+The channel is `latest.json` on the Tauri line's own single
+public repo
+(linkey101/maplestory-classic-tracker-tauri, which holds both
+the source and the releases), served by tauri-plugin-updater
+with mandatory minisign signature verification; the app's own
+parse/compare logic lives in `frontend/src/updateManifest.ts`
+and is fixture-tested.
 
 **End-to-end apply needs a signed release.** Local builds are
 unsigned by design (the build package builds with
@@ -66,11 +67,10 @@ unsigned by design (the build package builds with
 never on the build machine or in this repo's working files),
 so a locally built app's check correctly finds nothing
 installable. Signed releases are produced by the GitHub Actions
-workflow (`.github/workflows/tauri-release.yml` in the
-dedicated Tauri source repo
-`linkey101/maplestory-classic-tracker-tauri`, tag `tauri-v*`),
-with `scripts/publish-tauri-release.mjs` kept as the manual
-fallback. The whole flow — the dedicated repos, secrets,
+workflow (`.github/workflows/tauri-release.yml` in the Tauri
+repo `linkey101/maplestory-classic-tracker-tauri`, tag
+`tauri-v*`), with `scripts/publish-tauri-release.mjs` kept as
+the manual fallback. The whole flow — the merged repo, secrets,
 tagging, and the source push — is documented in RELEASES.md.
 
 ## Run it

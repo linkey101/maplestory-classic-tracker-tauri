@@ -1,10 +1,10 @@
 // Updater (Phase 7, PARITY 9.1/9.2): tauri-plugin-updater against
-// the Tauri line's own dedicated public releases repo
-// (linkey101/maplestory-classic-tracker-tauri-releases; the repos
-// were split Dec 30, 2026, so the Python channel's repos stay
-// Python-only) — the endpoint in tauri.conf.json points at that
-// repo's latest.json, which only the Tauri publish pipeline
-// writes (scripts/publish-tauri-release.mjs).
+// the Tauri line's own single public repo
+// (linkey101/maplestory-classic-tracker-tauri; source and
+// releases merged into it Dec 30, 2026, so the Python channel's
+// repos stay Python-only) — the endpoint in tauri.conf.json
+// points at that repo's latest.json, which only the Tauri
+// publish pipeline writes (scripts/publish-tauri-release.mjs).
 //
 // UX rules (Python parity + the Dec 29, 2026 trims): check on
 // launch and from the menu only — no background/periodic checks,

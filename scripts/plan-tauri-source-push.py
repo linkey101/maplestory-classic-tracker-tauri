@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Plan (or, with --execute, perform) the push that lands the
-Tauri source tree in its OWN dedicated PRIVATE source repo
+Tauri source tree in its OWN repo
 linkey101/maplestory-classic-tracker-tauri, with the tree at
 the repo ROOT (no subfolder) and the release workflow at
 `.github/workflows/tauri-release.yml`.
 
 Why this exists: the GitHub Actions release workflow
-(RELEASES.md) runs in the Tauri source repo. Bruno split the
-repos on Dec 30, 2026 — the Python repos
+(RELEASES.md) runs in the Tauri repo. Repo history (Dec 30,
+2026): Bruno split the repos so the Python repos
 (linkey101/maplestory-classic-tracker and
-linkey101/maplestory-classic-tracker-releases) are Python-only,
-so the Tauri tree gets a fresh repo of its own instead of a
-`tauri/` corner of the Python repo. Bruno creates the empty
-repo first; this script then lands the whole tree at its root
-before any `tauri-v*` tag can build. Ordinary `git push`
+linkey101/maplestory-classic-tracker-releases) stay
+Python-only, then merged the Tauri line into ONE public repo
+holding both source and releases (accepting the source is
+public). This script landed the whole tree at that repo's
+root before any `tauri-v*` tag could build; follow-up commits
+go through scripts/push-tauri-followup.py. Ordinary `git push`
 cannot authenticate with the github-releases connector
 credential (it only reaches api.github.com through the
 surrogate), so — like git_data_push.py — this goes through
@@ -40,7 +41,6 @@ not start life full of regenerated test output), and .git/.
 """
 import argparse
 import base64
-import hashlib
 import json
 import os
 import sys
@@ -48,73 +48,11 @@ import sys
 sys.path.insert(0, "/home/hatch/workspace/custom-connectors/custom.github-releases/bin")
 from github_releases import call, fail, API  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from plan_tauri_source_push_lib import collect, remote_state  # noqa: E402
+
 DEFAULT_REPO = "linkey101/maplestory-classic-tracker-tauri"
 DEFAULT_SOURCE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXCLUDED_DIRS = {"keys", "node_modules", "target", "dist", ".git",
-                 ".stress-dist"}
-
-
-def blob_sha(content: bytes) -> str:
-    """The git blob id for raw bytes (what the API will report)."""
-    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
-
-
-def collect(source_dir):
-    """Return [{repo_path, local_path, size, sha}] for the push."""
-    items = []
-    for root, dirs, files in os.walk(source_dir):
-        dirs[:] = sorted(d for d in dirs if d not in EXCLUDED_DIRS)
-        for name in sorted(files):
-            if name.endswith(".key"):
-                continue
-            local = os.path.join(root, name)
-            rel = os.path.relpath(local, source_dir).replace(os.sep, "/")
-            with open(local, "rb") as fh:
-                content = fh.read()
-            # The tree lives at the ROOT of the dedicated Tauri
-            # repo, so the repo path is the relative path as-is
-            # (this also puts .github/workflows/tauri-release.yml
-            # exactly where Actions reads it).
-            repo_path = rel
-            items.append({
-                "repo_path": repo_path,
-                "local_path": local,
-                "size": len(content),
-                "sha": blob_sha(content),
-                "content": content,
-            })
-    return sorted(items, key=lambda i: i["repo_path"])
-
-
-def remote_state(repo, branch):
-    """Return (head, tree_sha, {path: blob_sha}, status). When
-    the repo or branch is not reachable (404: repo not created
-    yet; 409: repo exists but is empty — GitHub's answer to a
-    ref lookup on an empty repo; 403: token not scoped to it),
-    return (None, None, {}, status) so a dry run can still
-    print the local plan; --execute then treats it as a fresh
-    repo and fails loudly at the first write if it truly
-    cannot write."""
-    status, _h, ref = call(f"{API}/repos/{repo}/git/ref/heads/{branch}")
-    if status in (403, 404, 409):
-        return None, None, {}, status
-    if status != 200:
-        fail(status, ref)
-    head = ref["object"]["sha"]
-    status, _h, commit = call(f"{API}/repos/{repo}/git/commits/{head}")
-    if status != 200:
-        fail(status, commit)
-    status, _h, tree = call(f"{API}/repos/{repo}/git/trees/{commit['tree']['sha']}?recursive=1")
-    if status != 200:
-        fail(status, tree)
-    if tree.get("truncated"):
-        print("WARNING: remote tree listing truncated; conflict check incomplete")
-    blobs = {
-        e["path"]: e["sha"]
-        for e in tree["tree"]
-        if e["type"] == "blob"
-    }
-    return head, commit["tree"]["sha"], blobs, 200
 
 
 def main():

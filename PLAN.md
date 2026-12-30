@@ -210,6 +210,94 @@ dedicated-repo one; the earlier shared-releases-repo draft
      bump in all four manifests first). That run is also the
      Phase 7 end-to-end updater proof, still open below.
 
+- **Chain run Dec 30, 2026** (Bruno: "do it" — note 9 plus this
+  chain, as far as access allows):
+  - Access re-probed: both new repos reachable (HTTP 200,
+    empty, admin/push), Actions secrets public-key GET on the
+    source repo HTTP 200, workflows endpoint HTTP 200. Secrets
+    access confirmed granted.
+  - **Source pushed**: the Git Data API cannot create blobs in
+    a zero-commit repo (HTTP 409 "Git Repository is empty"), so
+    the repo was seeded with one Contents-API commit
+    (`18ef8ee2`, README.md only, exact local bytes), then the
+    full tree landed as commit
+    `6447cdb5822f5bd6e506944db07c922d3400299d` — 1,272 files,
+    verified blob-for-blob against the local tree (which
+    includes the dedicated-repo rework and change note 9).
+    One casualty: an early tree attempt died at blob 630/1,272
+    when the service restarted; the re-run completed all blobs.
+  - **Workflow file NOT yet pushed — blocker**: tree creation
+    containing `.github/workflows/tauri-release.yml` returns
+    HTTP 403 "Resource not accessible by personal access
+    token"; the identical tree without that path returns 201
+    (proven by direct probe). GitHub requires the fine-grained
+    token to hold **Workflows: Read and write** before any tree
+    may touch `.github/workflows/*`. Bruno adds it in the
+    token's settings; the workflow file then lands as a small
+    follow-up commit (its blob is already uploaded).
+  - **Signing secrets set** on the source repo via the Actions
+    secrets API (key read only inside the script, sealed with
+    the repo public key via libsodium, never printed):
+    `TAURI_SIGNING_PRIVATE_KEY` PUT → HTTP 201;
+    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` also set (empty value
+    accepted). Secrets list now shows exactly those two.
+  - **RELEASES_TOKEN missing — blocker**: the source repo's
+    secrets list has no `RELEASES_TOKEN`, and only Bruno can
+    create that token. The chain therefore stopped before the
+    version bump and the `tauri-v1.0.1` tag. Bruno's steps:
+    create a fine-grained PAT with Contents Read and write on
+    `maplestory-classic-tracker-tauri-releases` ONLY, then add
+    it as the `RELEASES_TOKEN` secret on
+    `maplestory-classic-tracker-tauri` (Settings → Secrets and
+    variables → Actions → New repository secret). In the same
+    token-settings visit, add **Workflows: Read and write** to
+    the existing connector token (see the workflow blocker
+    above). Once both are done, the remaining chain is: push
+    the workflow file, bump all four manifests to 1.0.1, push,
+    tag `tauri-v1.0.1`, watch the Actions run, verify the
+    release (installer + .sig + latest.json) on the releases
+    repo.
+
+- **Merged into ONE public Tauri repo (Dec 30, 2026, Bruno's
+  decision)**: after the split above, Bruno asked what the
+  cross-repo token was for, was told the split is what forces
+  it, and chose "Merge into one public Tauri repo" — accepting
+  that the source, including the Phase 6 migration fixture,
+  becomes public. Local rework is DONE and verified (npm
+  105/105, stress 203 ok, tracker-core cargo 69/69):
+  - Updater endpoint in tauri.conf.json now points at the
+    source repo itself:
+    `linkey101/maplestory-classic-tracker-tauri/releases/latest/download/latest.json`
+    (pubkey unchanged).
+  - The workflow publishes to the SAME repo with the built-in
+    `GITHUB_TOKEN` (job `permissions: contents: write`); all
+    cross-repo publishing and the extra releases token are
+    gone (tests assert no live file references it).
+  - `scripts/latest-json.mjs` `RELEASES_REPO` is now the merged
+    repo; fixtures, updater tests, RELEASES.md and README.md
+    updated to match. Follow-up commits use the new
+    `scripts/push-tauri-followup.py` (Git Data API, changed
+    files only, on top of the remote head).
+  - **BLOCKED on Bruno (GitHub API refusals)**: making the
+    repo public via the API returned **HTTP 403** (fine-grained
+    tokens cannot change repo visibility), and deleting the
+    now-unused empty `maplestory-classic-tracker-tauri-releases`
+    repo also returned **HTTP 403** ("Resource not accessible
+    by personal access token"). Per the stop condition, the
+    chain halted BEFORE the rework push, the 1.0.1 bump/tag,
+    and the package rebuild. Bruno's two clicks:
+    1. `maplestory-classic-tracker-tauri` → Settings → Danger
+       Zone → Change repository visibility → Public.
+    2. Optionally delete `maplestory-classic-tracker-tauri-releases`
+       (empty, retired; harmless if left).
+    Once the repo is public, the remaining chain runs as
+    planned: push the rework commit (workflow file included —
+    the token now has Workflows write), bump all four
+    manifests to 1.0.1, push, tag `tauri-v1.0.1`, watch the
+    Actions run, verify the release (installer + .sig +
+    latest.json), then rebuild the local build package with
+    the new endpoint and note 9.
+
 ## Future note (Dec 30, 2026, Bruno): simplify install and setup
 
 Bruno, after the first BrunoPC build-package runs: "The install and
