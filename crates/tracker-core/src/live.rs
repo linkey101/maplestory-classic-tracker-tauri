@@ -1,0 +1,1379 @@
+//! The live engine: poll loop + reading handling, ported from
+//! the Python app's `worker_loop`, `_read_*_part` methods and
+//! `handle_reading`.
+//!
+//! Driving model (Phase 5): the full reference chain
+//! (render -> template -> OCR) drives the session until the
+//! shadow promoter earns promotion (>= 98% agreement over
+//! >= 200 looks, gate logic unchanged); from then on the
+//! render reader drives directly and keeps revalidating every
+//! 20th poll, with demotion back to the reference chain.
+//! Shadow mode remains available throughout.
+//!
+//! Session mutation happens ONLY from validated reads: EXP
+//! comes from the EXP bar through ExpTracker; pickup EXP lines
+//! never add session EXP; inventory mesos reconcile through
+//! MesoInventoryTracker + the divergence rule. No HP/MP region
+//! is ever read. No game input, no process memory.
+
+use crate::autoscan::{
+    meso_region_acceptable, read_exp_image, read_pickup_image, render_reading, OcrProvider,
+};
+use crate::exp_tracker::{BadExpStatusGate, ExpTracker, ExpUpdate, LevelDetector};
+use crate::gate::{ConfirmationGate, ExpReading, ReadingPair, ShadowPromoter};
+use crate::levelmath::exp_level_sync_candidate;
+use crate::ocr_parse::{parse_level_text, parse_meso_text};
+use crate::pickup::{
+    inventory_rate_delta, FrameLineTracker, KnownItems, MesoInventoryTracker, PickupEvent,
+    PickupTotals,
+};
+use crate::autoscan::MapSessionTracker;
+use crate::detector::{DetectorMonster, MonsterDetector};
+use crate::session::SessionHistory;
+use crate::reader::{find_exp_bar, frame_from, frame_hash, meso_scan};
+use crate::Frame;
+use crate::templates::{learn_digit_templates, template_level_from_strip, template_number_reading, TemplateMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+pub const MIN_POLL_MS: u64 = 300;
+
+/// Python `clamp_poll_ms`.
+pub fn clamp_poll_ms(value: i64) -> u64 {
+    let poll = value.clamp(0, 60_000);
+    if poll != 0 {
+        (poll as u64).max(MIN_POLL_MS)
+    } else {
+        700
+    }
+}
+
+fn per_hour_i64(amount: i64, seconds: f64) -> f64 {
+    if seconds > 0.0 {
+        amount as f64 * 3600.0 / seconds
+    } else {
+        0.0
+    }
+}
+
+/// Python `capped_kill_increment`.
+pub fn capped_kill_increment(delta_exp: f64, monster_exp: f64) -> f64 {
+    if delta_exp <= 0.0 {
+        return 0.0;
+    }
+    if monster_exp <= 0.0 {
+        return 1.0;
+    }
+    (delta_exp / monster_exp).min(20.0)
+}
+
+// ------------------------------------------------------------ RateWindow
+
+/// Rolling totals for the last 5 and 15 minutes (Python
+/// `RateWindow`).
+#[derive(Debug, Default)]
+pub struct RateWindow {
+    pub events: VecDeque<(f64, f64, f64, f64)>, // (time, exp, meso, kills)
+}
+
+impl RateWindow {
+    pub fn reset(&mut self) {
+        self.events.clear();
+    }
+
+    pub fn add(&mut self, now: f64, exp: f64, meso: f64, kills: f64) {
+        if exp != 0.0 || meso != 0.0 || kills != 0.0 {
+            self.events.push_back((now, exp, meso, kills));
+        }
+        self.prune(now);
+    }
+
+    fn prune(&mut self, now: f64) {
+        while let Some(front) = self.events.front() {
+            if now - front.0 > 3600.0 {
+                self.events.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn totals(&mut self, now: f64, window_seconds: f64) -> (f64, f64, f64) {
+        self.prune(now);
+        let (mut exp, mut meso, mut kills) = (0.0, 0.0, 0.0);
+        for (when, e, m, k) in &self.events {
+            if now - when <= window_seconds {
+                exp += e;
+                meso += m;
+                kills += k;
+            }
+        }
+        (exp, meso, kills)
+    }
+
+    pub fn rates_per_hour(&mut self, now: f64, window_seconds: f64) -> (f64, f64, f64) {
+        let (exp, meso, kills) = self.totals(now, window_seconds);
+        let span = if let Some(front) = self.events.front() {
+            window_seconds.min((now - front.0).max(60.0))
+        } else {
+            window_seconds
+        };
+        let per_hour = |v: f64| if span > 0.0 { (v * 3600.0 / span).max(0.0) } else { 0.0 };
+        (per_hour(exp), per_hour(meso), per_hour(kills))
+    }
+}
+
+// ------------------------------------------------------------ settings
+
+#[derive(Debug, Clone)]
+pub struct LiveSettings {
+    pub poll_ms: u64,
+    pub idle_timeout: f64,
+    pub auto_meso: bool,
+    pub auto_regions: bool,
+    pub reader_shadow: bool,
+    pub shadow_promoted: bool,
+    pub monster_exp: f64,
+    pub kill_mode: String,
+    pub auto_detect: bool,
+}
+
+impl Default for LiveSettings {
+    fn default() -> Self {
+        LiveSettings {
+            poll_ms: 700,
+            idle_timeout: 60.0,
+            auto_meso: true,
+            auto_regions: true,
+            reader_shadow: true,
+            shadow_promoted: false,
+            monster_exp: 0.0,
+            kill_mode: String::new(),
+            auto_detect: true,
+        }
+    }
+}
+
+// ------------------------------------------------------------ outcomes
+
+#[derive(Debug, Default, Clone)]
+pub struct PollOutcome {
+    pub exp_raw: String,
+    pub exp_accepted: bool,
+    pub exp_delta: i64,
+    pub exp_event: bool,
+    pub level_up: bool,
+    pub level_changed: bool,
+    pub level_corrected: Option<u32>,
+    pub death: Option<i64>,
+    pub snapback: Option<i64>,
+    pub relearn: bool,
+    pub bad_exp_warning: bool,
+    pub credited_events: Vec<PickupEvent>,
+    pub meso_accepted: bool,
+    pub map_changed: Option<(Option<String>, String, bool)>,
+    pub promoted_now: bool,
+    pub demoted: bool,
+    pub shadow_slow_off: bool,
+    pub templates_learned: usize,
+    pub render_ms: f64,
+    pub part_errors: Vec<(String, String)>,
+}
+
+// ------------------------------------------------------------ the engine
+
+pub struct LiveEngine {
+    pub settings: LiveSettings,
+    pub exp_tracker: ExpTracker,
+    pub level_detector: LevelDetector,
+    pub confirm_gate: ConfirmationGate,
+    pub promoter: ShadowPromoter,
+    pub promoted: bool,
+    pub line_tracker: FrameLineTracker,
+    pub totals: PickupTotals,
+    pub meso_tracker: MesoInventoryTracker,
+    pub map_tracker: MapSessionTracker,
+    pub bad_gate: BadExpStatusGate,
+    pub rate_window: RateWindow,
+    pub detector: MonsterDetector,
+    /// Monster name the detector last applied (Python
+    /// apply_detection writes it into the monster field).
+    pub detected_name: Option<String>,
+    pub history: SessionHistory,
+    pub capped_kills: f64,
+    pub last_activity_at: Option<f64>,
+    pub active_seconds: f64,
+    // worker state
+    poll_count: u64,
+    render_failures: u32,
+    last_bar_find_at: f64,
+    shadow_slow: u32,
+    frame_hashes: HashMap<String, u64>,
+    last_exp_reading: Option<ExpReading>,
+    last_pickup_events: Vec<PickupEvent>,
+    last_pickup_raw: String,
+    last_meso_reading: (Option<i64>, String, bool),
+    candidate_pending: Option<(i64, Option<f64>, f64)>,
+    map_votes: Vec<String>,
+    picked_at_meso_read: Option<i64>,
+    inventory_rate_gained: i64,
+    level_scan_failures: u32,
+    clocks: HashMap<String, f64>,
+    last_tick_at: Option<f64>,
+    pub last_crops: HashMap<String, Frame>,
+    pub last_raw: HashMap<String, String>,
+    pub remembered_spots: HashMap<String, [i32; 4]>,
+    pub part_status: crate::gate::PartStatus,
+}
+
+impl Default for LiveEngine {
+    fn default() -> Self {
+        LiveEngine::new(LiveSettings::default(), &[])
+    }
+}
+
+impl LiveEngine {
+    pub fn new(settings: LiveSettings, towns: &[String]) -> LiveEngine {
+        let promoted = settings.shadow_promoted;
+        LiveEngine {
+            settings,
+            exp_tracker: ExpTracker::default(),
+            level_detector: LevelDetector::default(),
+            confirm_gate: ConfirmationGate::default(),
+            promoter: ShadowPromoter::default(),
+            promoted,
+            line_tracker: FrameLineTracker::default(),
+            totals: PickupTotals::default(),
+            meso_tracker: MesoInventoryTracker::default(),
+            map_tracker: MapSessionTracker::new(towns),
+            bad_gate: BadExpStatusGate::default(),
+            rate_window: RateWindow::default(),
+            detector: MonsterDetector::new(Vec::new()),
+            detected_name: None,
+            history: SessionHistory::default(),
+            capped_kills: 0.0,
+            last_activity_at: None,
+            active_seconds: 0.0,
+            poll_count: 0,
+            render_failures: 0,
+            last_bar_find_at: 0.0,
+            shadow_slow: 0,
+            frame_hashes: HashMap::new(),
+            last_exp_reading: None,
+            last_pickup_events: Vec::new(),
+            last_pickup_raw: String::new(),
+            last_meso_reading: (None, String::new(), false),
+            candidate_pending: None,
+            map_votes: Vec::new(),
+            picked_at_meso_read: None,
+            inventory_rate_gained: 0,
+            level_scan_failures: 0,
+            clocks: HashMap::new(),
+            last_tick_at: None,
+            last_crops: HashMap::new(),
+            last_raw: HashMap::new(),
+            remembered_spots: HashMap::new(),
+            part_status: crate::gate::PartStatus::default(),
+        }
+    }
+
+    /// Give the detector its monster database (shell loads
+    /// monsters.json at live start).
+    pub fn set_detector_monsters(&mut self, monsters: Vec<DetectorMonster>) {
+        self.detector.monsters = monsters;
+    }
+
+    /// Python startup/manual-edit behaviour: a saved monster
+    /// with a nonzero EXP is a manual override until detection
+    /// is toggled off and back on.
+    pub fn set_manual_monster(&mut self, name: &str, exp: f64) {
+        self.detector.set_manual(name, exp);
+        if exp > 0.0 {
+            self.settings.monster_exp = exp;
+            self.detected_name = Some(name.trim().to_string());
+        }
+    }
+
+    pub fn clear_manual_monster(&mut self) {
+        self.detector.clear_manual();
+    }
+
+    /// Python `apply_detection`: a detected/mixed verdict
+    /// writes the monster EXP (and name) the kill maths uses.
+    /// Manual override wins; detection off changes nothing.
+    fn apply_detection(&mut self) {
+        if !self.settings.auto_detect {
+            return;
+        }
+        let detection = self.detector.detection.clone();
+        if detection.state != "detected" && detection.state != "mixed" {
+            return;
+        }
+        if detection.effective_exp <= 0.0 {
+            return;
+        }
+        self.settings.monster_exp = detection.effective_exp;
+        self.detected_name = Some(if detection.state == "detected" {
+            detection
+                .monster
+                .map(|m| m.name)
+                .unwrap_or_default()
+        } else {
+            let names: Vec<String> =
+                detection.monsters.iter().map(|(m, _)| m.name.clone()).collect();
+            format!("{} (mixed)", names.join(" + "))
+        });
+    }
+
+    /// Python refresh_stats history sampling: while running
+    /// with at least a minute of active time, sample the
+    /// preferred rolling rate (15 min, else 5 min, else the
+    /// whole-session rate) for the chart.
+    pub fn sample_history(&mut self, now: f64, running: bool) {
+        if !running || self.active_seconds < 60.0 {
+            return;
+        }
+        let (exp_15, meso_15, _) = self.rate_window.rates_per_hour(now, 900.0);
+        let (exp_5, meso_5, _) = self.rate_window.rates_per_hour(now, 300.0);
+        let exp_rate = if exp_15 != 0.0 {
+            exp_15
+        } else if exp_5 != 0.0 {
+            exp_5
+        } else {
+            per_hour_i64(self.exp_tracker.gained, self.active_seconds)
+        };
+        let meso_amount = crate::session::meso_source(
+            self.totals.meso_total,
+            self.meso_tracker.gained(),
+        )
+        .0;
+        let meso_rate = if meso_15 != 0.0 {
+            meso_15
+        } else if meso_5 != 0.0 {
+            meso_5
+        } else {
+            per_hour_i64(meso_amount, self.active_seconds)
+        };
+        self.history.add(self.active_seconds, exp_rate, meso_rate, false);
+    }
+
+    /// Reset the session (Python reset_session): trackers,
+    /// rates, history and detector observations clear; the
+    /// detector's manual override survives, like Python.
+    pub fn reset_session(&mut self) {
+        self.exp_tracker = ExpTracker::default();
+        self.confirm_gate = ConfirmationGate::default();
+        self.line_tracker = FrameLineTracker::default();
+        self.totals = PickupTotals::default();
+        self.meso_tracker = MesoInventoryTracker::default();
+        self.map_tracker.reset();
+        self.rate_window.reset();
+        self.history.reset();
+        self.detector.reset();
+        self.capped_kills = 0.0;
+        self.active_seconds = 0.0;
+        self.last_activity_at = None;
+        self.detected_name = None;
+        if self.detector.manual_override() {
+            self.settings.monster_exp = self.detector.manual_exp;
+            self.detected_name = Some(self.detector.manual_name.clone());
+        }
+    }
+
+    /// Session active-time accrual (Python `ui_tick` idle rule):
+    /// time counts only while activity is within idle_timeout.
+    pub fn tick(&mut self, now: f64, running: bool) {
+        let dt = match self.last_tick_at {
+            Some(last) => (now - last).clamp(0.0, 2.0),
+            None => 0.0,
+        };
+        self.last_tick_at = Some(now);
+        if running {
+            if let Some(activity) = self.last_activity_at {
+                if now - activity <= self.settings.idle_timeout {
+                    self.active_seconds = (self.active_seconds + dt).max(0.0);
+                }
+            }
+        }
+    }
+
+    /// Python `kill_count`.
+    pub fn kill_count(&self) -> f64 {
+        let mode = self.settings.kill_mode.as_str();
+        let kills = if mode == "EXP gain events" {
+            self.exp_tracker.events as f64
+        } else if mode == "Pickup EXP lines" {
+            self.totals.exp_events as f64
+        } else if self.settings.monster_exp > 0.0 {
+            (self.exp_tracker.gained as f64 / self.settings.monster_exp)
+                .min(self.exp_tracker.events as f64 * 20.0)
+        } else {
+            self.exp_tracker.events as f64
+        };
+        kills.max(0.0)
+    }
+
+    fn crop(frame: &Frame, window: [i32; 4], region: [i32; 4]) -> Option<Frame> {
+        let x1 = (region[0] - window[0]).max(0);
+        let y1 = (region[1] - window[1]).max(0);
+        let x2 = (region[2] - window[0]).min(frame.width as i32);
+        let y2 = (region[3] - window[1]).min(frame.height as i32);
+        if x2 <= x1 || y2 <= y1 {
+            return None;
+        }
+        Some(frame_from(frame, x1 as usize, y1 as usize, (x2 - x1) as usize, (y2 - y1) as usize))
+    }
+
+    // ------------------------------------------------ parts
+
+    fn read_exp_part(
+        &mut self,
+        frame: &Frame,
+        window: [i32; 4],
+        regions: &BTreeMap<String, [i32; 4]>,
+        manual: &HashMap<String, [i32; 4]>,
+        templates: &mut TemplateMap,
+        ocr: &dyn OcrProvider,
+        now: f64,
+        outcome: &mut PollOutcome,
+    ) -> (ExpReading, bool) {
+        // (reading, exp_cached)
+        // Python returns a default reading silently when a part
+        // has no usable region; it is not a part failure.
+        let region = regions.get("exp").copied().or_else(|| manual.get("exp").copied());
+        let Some(region) = region else {
+            return (ExpReading { confident: false, ..Default::default() }, false);
+        };
+        let Some(image) = Self::crop(frame, window, region) else {
+            return (ExpReading { confident: false, ..Default::default() }, false);
+        };
+        self.last_crops.insert("exp".into(), image.clone());
+        self.poll_count += 1;
+        let digest = frame_hash(&image);
+        if self.frame_hashes.get("exp") == Some(&digest) && self.last_exp_reading.is_some() {
+            return (self.last_exp_reading.clone().unwrap(), true);
+        }
+        self.frame_hashes.insert("exp".into(), digest);
+        let started = std::time::Instant::now();
+        let level = self.level_detector.current;
+        let mut render = render_reading(&image, level);
+        if render.is_none() {
+            self.render_failures += 1;
+        } else {
+            self.render_failures = 0;
+        }
+        if render.is_none() && self.render_failures >= 3 && now - self.last_bar_find_at >= 10.0 {
+            if let Some(search_region) = regions.get("exp_search") {
+                self.last_bar_find_at = now;
+                if let Some(search) = Self::crop(frame, window, *search_region) {
+                    self.last_crops.insert("exp_search".into(), search.clone());
+                    if let Some(bbox) = find_exp_bar(&search) {
+                        let pad = 30;
+                        let cx1 = (bbox.0 - pad).max(0);
+                        let cy1 = (bbox.1 - pad).max(0);
+                        let cx2 = (bbox.2 + pad).min(search.width as i32);
+                        let cy2 = (bbox.3 + pad).min(search.height as i32);
+                        if cx2 > cx1 && cy2 > cy1 {
+                            let crop = frame_from(
+                                &search,
+                                cx1 as usize,
+                                cy1 as usize,
+                                (cx2 - cx1) as usize,
+                                (cy2 - cy1) as usize,
+                            );
+                            render = render_reading(&crop, level);
+                            if render.is_some() {
+                                let key = format!("{}x{}", window[2] - window[0], window[3] - window[1]);
+                                self.remembered_spots.insert(
+                                    key,
+                                    [
+                                        search_region[0] + bbox.0,
+                                        search_region[1] + bbox.1,
+                                        search_region[0] + bbox.2,
+                                        search_region[1] + bbox.3,
+                                    ],
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let render_ms = started.elapsed().as_secs_f64() * 1000.0;
+        outcome.render_ms = render_ms;
+        let shadow_on = self.settings.reader_shadow;
+        let revalidate = self.promoted && shadow_on && self.poll_count % 20 == 0;
+        let shadow_sample = shadow_on && !self.promoted && self.poll_count % 4 == 0;
+        if render_ms > 150.0 {
+            self.shadow_slow += 1;
+            if self.shadow_slow >= 5 && shadow_on {
+                outcome.shadow_slow_off = true;
+            }
+        } else if render_ms < 60.0 {
+            self.shadow_slow = 0;
+        }
+        if self.promoted && render.is_some() && !revalidate {
+            let reading = render.unwrap();
+            self.last_exp_reading = Some(reading.clone());
+            return (reading, false);
+        }
+        let (mut old, learned) = read_exp_image(&image, templates, level, ocr);
+        outcome.templates_learned += learned;
+        if old.exp.is_none() {
+            if let Some(manual_region) = manual.get("exp") {
+                if *manual_region != region {
+                    if let Some(manual_image) = Self::crop(frame, window, *manual_region) {
+                        let (manual_reading, learned2) =
+                            read_exp_image(&manual_image, templates, level, ocr);
+                        outcome.templates_learned += learned2;
+                        old = manual_reading;
+                    }
+                }
+            }
+        }
+        if shadow_sample || revalidate {
+            let old_key: Option<ReadingPair> = if old.exp.is_some() || old.percent.is_some() {
+                Some((old.exp, old.percent))
+            } else {
+                None
+            };
+            let new_key: Option<ReadingPair> =
+                render.as_ref().map(|r| (r.exp, r.percent));
+            let was_promoted = self.promoted;
+            self.promoter.observe(old_key.as_ref(), new_key.as_ref(), Some(render_ms), false);
+            let stats = self.promoter.stats();
+            if stats.promoted && !was_promoted {
+                self.promoted = true;
+                outcome.promoted_now = true;
+            } else if was_promoted && !stats.promoted {
+                self.promoted = false;
+                outcome.demoted = true;
+            }
+        }
+        let result = if self.promoted && render.is_some() { render.unwrap() } else { old };
+        self.last_exp_reading = Some(result.clone());
+        (result, false)
+    }
+
+    fn read_pickup_part(
+        &mut self,
+        frame: &Frame,
+        window: [i32; 4],
+        regions: &BTreeMap<String, [i32; 4]>,
+        manual: &HashMap<String, [i32; 4]>,
+        ocr: &dyn OcrProvider,
+        known_items: &KnownItems,
+        outcome: &mut PollOutcome,
+    ) -> (Vec<PickupEvent>, String, bool) {
+        let region = regions.get("pickup").copied().or_else(|| manual.get("pickup").copied());
+        let Some(region) = region else {
+            return (Vec::new(), String::new(), false);
+        };
+        let Some(image) = Self::crop(frame, window, region) else {
+            return (Vec::new(), String::new(), false);
+        };
+        self.last_crops.insert("pickup".into(), image.clone());
+        let digest = frame_hash(&image);
+        if self.frame_hashes.get("pickup") == Some(&digest) {
+            return (self.last_pickup_events.clone(), self.last_pickup_raw.clone(), true);
+        }
+        self.frame_hashes.insert("pickup".into(), digest);
+        let (events, raw) = read_pickup_image(ocr, &image, known_items);
+        self.last_pickup_events = events.clone();
+        self.last_pickup_raw = raw.clone();
+        (events, raw, false)
+    }
+
+    fn read_meso_region(
+        &mut self,
+        image: &Frame,
+        templates: &mut TemplateMap,
+        ocr: &dyn OcrProvider,
+        outcome: &mut PollOutcome,
+    ) -> (Option<i64>, String) {
+        let (templated, _) = template_number_reading(image, templates, 12);
+        if let Some(value) = templated {
+            return (Some(value), format!("{value} (template)"));
+        }
+        let mut best_value: Option<i64> = None;
+        let mut best_raw = String::new();
+        for text in ocr.texts(image, 7, usize::MAX) {
+            let value = parse_meso_text(&text);
+            match value {
+                Some(v) if best_value.map_or(true, |b| v > b) => {
+                    best_value = Some(v);
+                    best_raw = text;
+                }
+                _ => {
+                    if best_raw.is_empty() {
+                        best_raw = text;
+                    }
+                }
+            }
+        }
+        if let Some(value) = best_value {
+            outcome.templates_learned +=
+                learn_digit_templates(templates, image, &value.to_string(), 10);
+        }
+        (best_value, best_raw)
+    }
+
+    fn read_meso_part(
+        &mut self,
+        frame: &Frame,
+        window: [i32; 4],
+        regions: &BTreeMap<String, [i32; 4]>,
+        manual: &HashMap<String, [i32; 4]>,
+        templates: &mut TemplateMap,
+        ocr: &dyn OcrProvider,
+        outcome: &mut PollOutcome,
+    ) -> (Option<i64>, String, bool) {
+        if let (Some(manual_region), false) = (manual.get("meso"), self.settings.auto_regions) {
+            let manual_region = *manual_region;
+            if let Some(image) = Self::crop(frame, window, manual_region) {
+                let (value, raw) = self.read_meso_region(&image, templates, ocr, outcome);
+                self.last_meso_reading = (value, raw.clone(), false);
+                return (value, raw, false);
+            }
+            return (None, String::new(), false);
+        }
+        let search_region = regions.get("meso_search").copied().or_else(|| regions.get("meso").copied());
+        if let Some(search_region) = search_region {
+            let Some(image) = Self::crop(frame, window, search_region) else {
+                return (None, String::new(), false);
+            };
+            self.last_crops.insert("meso".into(), image.clone());
+            let digest = frame_hash(&image);
+            if self.frame_hashes.get("meso") == Some(&digest) {
+                return self.last_meso_reading.clone();
+            }
+            self.frame_hashes.insert("meso".into(), digest);
+            let (found, excluded) = meso_scan(&image, Some(&|bbox: [i32; 4]| {
+                meso_region_acceptable(
+                    [bbox[0] + search_region[0], bbox[1] + search_region[1],
+                     bbox[2] + search_region[0], bbox[3] + search_region[1]],
+                    window,
+                )
+            }));
+            let result = if let Some(found) = found {
+                (Some(found.value), "meso box (auto)".to_string(), excluded)
+            } else if let Some(manual_region) = regions.get("meso") {
+                let manual_region = *manual_region;
+                match Self::crop(frame, window, manual_region) {
+                    Some(manual_image) => {
+                        let (value, raw) =
+                            self.read_meso_region(&manual_image, templates, ocr, outcome);
+                        (value, raw, excluded)
+                    }
+                    None => (None, String::new(), excluded),
+                }
+            } else {
+                (None, String::new(), excluded)
+            };
+            self.last_meso_reading = result.clone();
+            return result;
+        }
+        if let Some(manual_region) = regions.get("meso") {
+            let manual_region = *manual_region;
+            if let Some(image) = Self::crop(frame, window, manual_region) {
+                let (value, raw) = self.read_meso_region(&image, templates, ocr, outcome);
+                self.last_meso_reading = (value, raw.clone(), false);
+                return (value, raw, false);
+            }
+        }
+        (None, String::new(), false)
+    }
+
+    fn read_map_part(
+        &mut self,
+        frame: &Frame,
+        window: [i32; 4],
+        regions: &BTreeMap<String, [i32; 4]>,
+        ocr: &dyn OcrProvider,
+        known_maps: &[String],
+    ) -> Option<String> {
+        let region = regions.get("minimap").copied()?;
+        let image = Self::crop(frame, window, region)?;
+        self.last_crops.insert("minimap".into(), image.clone());
+        let digest = frame_hash(&image);
+        if self.frame_hashes.get("minimap") == Some(&digest) {
+            return None;
+        }
+        self.frame_hashes.insert("minimap".into(), digest);
+        let mut votes: Vec<String> = Vec::new();
+        for text in ocr.texts(&image, 6, 2) {
+            for line in text.lines().take(6) {
+                let (name, score) = crate::autoscan::snap_map_name(line, known_maps, 0.72);
+                if let Some(name) = name {
+                    if score >= 0.72 {
+                        votes.push(name);
+                    }
+                }
+            }
+        }
+        if votes.is_empty() {
+            return None;
+        }
+        // Most-voted name; ties go to the earliest first vote.
+        let mut best: Option<&String> = None;
+        let mut best_count = 0usize;
+        for v in &votes {
+            let count = votes.iter().filter(|x| *x == v).count();
+            if count > best_count {
+                best_count = count;
+                best = Some(v);
+            }
+        }
+        let best = best.unwrap().clone();
+        if best_count >= 2 {
+            self.map_votes.clear();
+            return Some(best);
+        }
+        self.map_votes.push(best.clone());
+        if self.map_votes.len() > 3 {
+            let excess = self.map_votes.len() - 3;
+            self.map_votes.drain(..excess);
+        }
+        if self.map_votes.iter().filter(|v| **v == best).count() >= 2 {
+            self.map_votes.clear();
+            return Some(best);
+        }
+        None
+    }
+
+    fn read_level_part(
+        &mut self,
+        frame: &Frame,
+        window: [i32; 4],
+        regions: &BTreeMap<String, [i32; 4]>,
+        manual: &HashMap<String, [i32; 4]>,
+        templates: &mut TemplateMap,
+        ocr: &dyn OcrProvider,
+    ) -> (Option<u32>, String, String) {
+        // (value, raw, source)
+        if let Some(manual_region) = manual.get("level") {
+            let manual_region = *manual_region;
+            if let Some(image) = Self::crop(frame, window, manual_region) {
+                let (value, raw) = self
+                    .read_level_region(&image, templates, ocr)
+                    .into_iter()
+                    .next()
+                    .unwrap_or((None, String::new()));
+                return (value, raw, "level region".to_string());
+            }
+            return (None, String::new(), "level region".to_string());
+        }
+        let strip_region = regions.get("level_strip").copied().or_else(|| {
+            let exp_region = regions.get("exp").copied().or_else(|| manual.get("exp").copied());
+            exp_region.and_then(derive_level_strip)
+        });
+        let Some(strip) = strip_region else {
+            return (None, String::new(), "LV badge (auto)".to_string());
+        };
+        let Some(image) = Self::crop(frame, window, strip) else {
+            return (None, String::new(), "LV badge (auto)".to_string());
+        };
+        if let Some((badge, raw)) = template_level_from_strip(&image, templates) {
+            return (Some(badge), raw, "LV badge (auto)".to_string());
+        }
+        let mut best_raw = String::new();
+        for psm in [6u8, 11] {
+            for text in ocr.texts(&image, psm, usize::MAX) {
+                if best_raw.is_empty() {
+                    best_raw = text.clone();
+                }
+                if let Some(level) = strip_level(&text) {
+                    return (Some(level), text, "LV badge (auto)".to_string());
+                }
+            }
+        }
+        (None, best_raw, "LV badge (auto)".to_string())
+    }
+
+    fn read_level_region(
+        &mut self,
+        image: &Frame,
+        templates: &TemplateMap,
+        ocr: &dyn OcrProvider,
+    ) -> Vec<(Option<u32>, String)> {
+        if let Some((badge, raw)) = template_level_from_strip(image, templates) {
+            return vec![(Some(badge), raw)];
+        }
+        let (templated, _) = template_number_reading(image, templates, 3);
+        if let Some(value) = templated {
+            if (1..=100).contains(&value) {
+                return vec![(Some(value as u32), format!("LV {value} (template)"))];
+            }
+        }
+        let mut best_raw = String::new();
+        for text in ocr.texts(image, 7, usize::MAX) {
+            if let Some(level) = parse_level_text(&text, true) {
+                return vec![(Some(level), text)];
+            }
+            if best_raw.is_empty() {
+                best_raw = text;
+            }
+        }
+        vec![(None, best_raw)]
+    }
+
+    // ------------------------------------------------ level plumbing
+
+    fn apply_level_change(
+        &mut self,
+        changed: bool,
+        level: Option<u32>,
+        source: &str,
+        exp: Option<i64>,
+        percent: Option<f64>,
+    ) -> bool {
+        if !changed {
+            return false;
+        }
+        let Some(level) = level else { return false };
+        self.level_detector.current = Some(level);
+        if source == "EXP percent" || source == "settings" {
+            self.level_detector.last_known = Some(level);
+        }
+        self.exp_tracker.note_level_trusted(level.into(), source == "settings", exp, percent);
+        self.exp_tracker.level = Some(level);
+        true
+    }
+
+    /// Python `_sync_level_from_exp`. Returns True when the level
+    /// changed anywhere.
+    fn sync_level_from_exp(&mut self, exp: i64, percent: f64) -> bool {
+        let candidate = exp_level_sync_candidate(
+            exp,
+            percent,
+            self.level_detector.current,
+            self.level_detector.last_known,
+        );
+        let Some(candidate) = candidate else { return false };
+        let stale = candidate != self.level_detector.current.unwrap_or(0)
+            || self.exp_tracker.level != Some(candidate);
+        if !stale {
+            self.level_detector.last_known = Some(candidate);
+            return false;
+        }
+        let previous = self.level_detector.current;
+        self.level_detector.current = Some(candidate);
+        self.level_detector.source = "EXP percent".into();
+        self.level_detector.reset_pending();
+        let _ = previous;
+        self.apply_level_change(true, Some(candidate), "EXP percent", Some(exp), Some(percent))
+    }
+
+    // ------------------------------------------------ handle_reading
+
+    #[allow(clippy::too_many_arguments)]
+    fn handle_reading(
+        &mut self,
+        exp_in: &ExpReading,
+        exp_cached: bool,
+        events: Vec<PickupEvent>,
+        pickup_raw: &str,
+        pickup_unchanged: bool,
+        meso: (Option<i64>, String, bool),
+        level_part: (Option<u32>, String, String),
+        map_name: Option<String>,
+        now: f64,
+        running: bool,
+        outcome: &mut PollOutcome,
+    ) {
+        let (meso_value, meso_raw, meso_excluded) = meso;
+        let (level_value, level_raw, level_source) = level_part;
+        self.last_raw.insert("exp".into(), exp_in.raw.clone());
+        if !pickup_raw.is_empty() {
+            self.last_raw.insert("pickup".into(), pickup_raw.to_string());
+        }
+        if !meso_raw.is_empty() {
+            self.last_raw.insert("meso".into(), meso_raw);
+        }
+        if !level_raw.is_empty() {
+            self.last_raw.insert("level".into(), level_raw.clone());
+        }
+        if let Some(name) = &map_name {
+            let change = self.map_tracker.observe(Some(name), now, 0, 0);
+            if change.changed {
+                outcome.map_changed = Some((
+                    change.previous.clone(),
+                    name.clone(),
+                    change.is_town,
+                ));
+            }
+        }
+        if level_source == "LV badge (auto)" && level_value.is_none() && !level_raw.is_empty() {
+            self.level_scan_failures += 1;
+        } else if level_value.is_some() {
+            self.level_scan_failures = 0;
+        }
+
+        let mut level_changed = false;
+        if !exp_cached && exp_in.exp.is_some() && exp_in.percent.is_some() {
+            level_changed |=
+                self.sync_level_from_exp(exp_in.exp.unwrap(), exp_in.percent.unwrap());
+        }
+        for (candidate, source) in [
+            (level_value, level_source.as_str()),
+            (exp_in.level, "EXP bar"),
+        ] {
+            if let Some(candidate) = candidate {
+                let change = self.level_detector.observe(
+                    Some(candidate),
+                    source,
+                    exp_in.exp,
+                    exp_in.percent,
+                    Some(now),
+                );
+                if change.changed {
+                    level_changed |= self.apply_level_change(
+                        true,
+                        change.level,
+                        source,
+                        exp_in.exp,
+                        exp_in.percent,
+                    );
+                }
+            }
+        }
+        let exp = ExpReading {
+            exp: exp_in.exp,
+            percent: exp_in.percent,
+            level: self.level_detector.current,
+            raw: exp_in.raw.clone(),
+            confident: exp_in.confident,
+            source: exp_in.source.clone(),
+            score: exp_in.score,
+        };
+
+        let mut gate_hold = false;
+        if !exp_cached && exp.confident && exp.exp.is_some() {
+            let gate = self.confirm_gate.observe(
+                exp.exp.unwrap() as f64,
+                exp.percent,
+                self.level_detector.current,
+                true,
+                Some(now),
+            );
+            gate_hold = gate.action == "hold"
+                && (gate.reason.contains("contradict")
+                    || gate.reason.contains("misfit")
+                    || gate.reason.contains("out of range"));
+        }
+        let mut candidate_hold = gate_hold || exp_cached;
+        if !exp_cached && !exp.confident && exp.exp.is_some() {
+            let pending = self.candidate_pending;
+            let pending = match pending {
+                Some((_, _, at)) if now - at > 15.0 => None,
+                other => other,
+            };
+            let agrees = pending.map_or(false, |(pexp, _, _)| {
+                exp.exp.unwrap() == pexp
+                    || (0 < exp.exp.unwrap() - pexp
+                        && exp.exp.unwrap() - pexp <= self.exp_tracker.plausible_delta_cap())
+            });
+            self.candidate_pending = Some((exp.exp.unwrap(), exp.percent, now));
+            candidate_hold = candidate_hold || !agrees;
+        } else if exp.confident {
+            self.candidate_pending = None;
+        }
+        let result: ExpUpdate = if candidate_hold {
+            let mut r = ExpUpdate::default();
+            r.rejected = if exp_cached { "cached frame".into() } else { "unconfirmed candidate".into() };
+            r
+        } else {
+            self.exp_tracker.update(&exp, Some(now))
+        };
+        outcome.exp_accepted = result.accepted;
+        outcome.exp_delta = result.delta;
+        outcome.exp_event = result.event;
+        outcome.level_up = result.level_up;
+        outcome.death = result.death;
+        outcome.relearn = result.relearn;
+        if let Some(credited) = result.snapback {
+            outcome.snapback = Some(credited);
+            let kill_delta = capped_kill_increment(credited as f64, self.settings.monster_exp);
+            self.capped_kills = (self.capped_kills - kill_delta).max(0.0);
+            self.rate_window.add(now, -credited as f64, 0.0, -kill_delta);
+        }
+        if running {
+            outcome.bad_exp_warning = self.bad_gate.observe(
+                result.accepted,
+                !result.rejected.is_empty(),
+                now,
+                running,
+            );
+        }
+        if let Some(corrected) = result.level_corrected {
+            outcome.level_corrected = Some(corrected);
+            let far_below = self
+                .level_detector
+                .last_known
+                .map_or(false, |known| (corrected as i64) < (known as i64) - 2);
+            if !far_below {
+                level_changed |= self.apply_level_change(
+                    true,
+                    Some(corrected),
+                    "EXP percent",
+                    exp.exp,
+                    exp.percent,
+                );
+            }
+        }
+        if (result.accepted || result.level_corrected.is_some())
+            && self.exp_tracker.last_exp.is_some()
+            && self.exp_tracker.last_percent.is_some()
+        {
+            level_changed |= self.sync_level_from_exp(
+                self.exp_tracker.last_exp.unwrap(),
+                self.exp_tracker.last_percent.unwrap(),
+            );
+        }
+        if result.event && result.delta != 0 {
+            // Python handle_reading: bar deltas cross-check
+            // the feed for the detector.
+            self.detector.observe_bar_delta(result.delta);
+        }
+        if result.event {
+            self.last_activity_at = Some(now);
+            let kill_delta = capped_kill_increment(result.delta as f64, self.settings.monster_exp);
+            self.capped_kills += kill_delta;
+            if result.delta != 0 {
+                self.rate_window.add(now, result.delta as f64, 0.0, kill_delta);
+            } else if kill_delta != 0.0 {
+                self.rate_window.add(now, 0.0, 0.0, kill_delta);
+            }
+            if result.level_up && !level_changed {
+                let change = self.level_detector.note_level_up();
+                if change.changed {
+                    self.apply_level_change(true, change.level, "level up", None, None);
+                }
+            }
+        }
+        outcome.level_changed = level_changed;
+
+        // Pickup categories stay strictly apart; EXP gained
+        // comes solely from the EXP bar tracker above.
+        let credited = if pickup_unchanged {
+            self.line_tracker.touch_unchanged(&events, now)
+        } else {
+            self.line_tracker.update(&events, Some(now), false)
+        };
+        for event in &credited {
+            self.last_activity_at = Some(now);
+            self.totals.apply(event);
+            if event.kind == "meso" {
+                self.rate_window.add(now, 0.0, event.amount as f64, 0.0);
+            }
+            // Detector votes (Python handle_reading): EXP lines
+            // vote, item drops break ties; adjustments never do.
+            if !event.is_adjustment {
+                if event.kind == "exp" {
+                    self.detector.observe_exp_gain(event.amount);
+                } else if event.kind == "item" {
+                    self.detector.observe_item(&event.name);
+                }
+            }
+        }
+        self.apply_detection();
+        self.detector.player_level = self.level_detector.current.map(|l| l as i64);
+        outcome.credited_events = credited;
+        outcome.exp_raw = exp.raw.clone();
+
+        if self.map_tracker.current_map.is_some() {
+            let current = self.map_tracker.current_map.clone().unwrap();
+            self.map_tracker.observe(Some(&current), now, result.delta, 0);
+        }
+        if let Some(value) = meso_value {
+            let accepted = self.meso_tracker.update(Some(value), meso_excluded);
+            outcome.meso_accepted = accepted;
+            self.note_inventory_meso(now, accepted);
+        }
+    }
+
+    fn note_inventory_meso(&mut self, now: f64, accepted: bool) {
+        if accepted && self.meso_tracker.last.is_some() {
+            self.picked_at_meso_read = Some(self.totals.meso_total);
+        }
+        let gained = self.meso_tracker.gained();
+        let delta = inventory_rate_delta(self.inventory_rate_gained, gained, self.totals.meso_total);
+        if delta != 0 {
+            self.rate_window.add(now, 0.0, delta as f64, 0.0);
+            self.last_activity_at = Some(now);
+        }
+        self.inventory_rate_gained = gained;
+    }
+
+    /// One poll (Python `worker_loop` body): EXP + pickup every
+    /// poll, meso every 4 s, map every 5 s, LV badge every 30 s.
+    #[allow(clippy::too_many_arguments)]
+    pub fn poll(
+        &mut self,
+        frame: &Frame,
+        window: [i32; 4],
+        regions: &BTreeMap<String, [i32; 4]>,
+        manual: &HashMap<String, [i32; 4]>,
+        templates: &mut TemplateMap,
+        ocr: &dyn OcrProvider,
+        known_items: &KnownItems,
+        known_maps: &[String],
+        now: f64,
+        running: bool,
+    ) -> PollOutcome {
+        let mut outcome = PollOutcome::default();
+        let (exp, exp_cached) =
+            self.read_exp_part(frame, window, regions, manual, templates, ocr, now, &mut outcome);
+        let (events, pickup_raw, pickup_unchanged) =
+            self.read_pickup_part(frame, window, regions, manual, ocr, known_items, &mut outcome);
+        let mut meso = (None, String::new(), false);
+        if self.settings.auto_meso
+            && now - *self.clocks.get("meso").unwrap_or(&0.0) >= 4.0
+        {
+            self.clocks.insert("meso".into(), now);
+            meso = self.read_meso_part(frame, window, regions, manual, templates, ocr, &mut outcome);
+        }
+        let mut map_name = None;
+        if now - *self.clocks.get("map").unwrap_or(&0.0) >= 5.0 {
+            self.clocks.insert("map".into(), now);
+            map_name = self.read_map_part(frame, window, regions, ocr, known_maps);
+        }
+        let mut level_part = (None, String::new(), "level region".to_string());
+        if now - *self.clocks.get("level").unwrap_or(&0.0) >= 30.0 {
+            self.clocks.insert("level".into(), now);
+            level_part = self.read_level_part(frame, window, regions, manual, templates, ocr);
+        }
+        self.handle_reading(
+            &exp,
+            exp_cached,
+            events,
+            &pickup_raw,
+            pickup_unchanged,
+            meso,
+            level_part,
+            map_name,
+            now,
+            running,
+            &mut outcome,
+        );
+        for (part, err) in &outcome.part_errors {
+            self.part_status.set_error(part, err);
+        }
+        outcome
+    }
+}
+
+/// Python `_strip_level`: LV-prefixed level, Classic cap 100.
+fn strip_level(text: &str) -> Option<u32> {
+    parse_level_text(text, false).filter(|l| *l <= 100)
+}
+
+/// Python `derive_level_strip`: strip left of the EXP region.
+pub fn derive_level_strip(exp_region: [i32; 4]) -> Option<[i32; 4]> {
+    let (x1, y1, x2, y2) = (exp_region[0], exp_region[1], exp_region[2], exp_region[3]);
+    if x2 <= x1 || y2 <= y1 {
+        return None;
+    }
+    let strip = [(x1 - 1050).max(0), y1, x1, y2];
+    if strip[2] - strip[0] < 200 {
+        return None;
+    }
+    Some(strip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::autoscan::NoOcr;
+    use crate::reader::render_text;
+
+    fn frame_from_gray(gray: &crate::reader::Gray, bright: u8) -> Frame {
+        let mut rgba = Vec::with_capacity((gray.width * gray.height * 4) as usize);
+        for v in &gray.px {
+            let scaled = (*v as u16 * bright as u16 / 255) as u8;
+            rgba.extend_from_slice(&[scaled, scaled, scaled, 255]);
+        }
+        Frame { width: gray.width, height: gray.height, rgba }
+    }
+
+    #[test]
+    fn clamp_and_kills() {
+        assert_eq!(clamp_poll_ms(0), 700);
+        assert_eq!(clamp_poll_ms(100), 300);
+        assert_eq!(clamp_poll_ms(700), 700);
+        assert_eq!(capped_kill_increment(24.0, 12.0), 2.0);
+        assert_eq!(capped_kill_increment(10.0, 0.0), 1.0);
+        assert_eq!(capped_kill_increment(0.0, 12.0), 0.0);
+        assert_eq!(capped_kill_increment(1000.0, 12.0), 20.0);
+    }
+
+    #[test]
+    fn rate_window_rates() {
+        let mut w = RateWindow::default();
+        w.add(100.0, 600.0, 300.0, 10.0);
+        let (e, m, k) = w.totals(110.0, 300.0);
+        assert_eq!((e, m, k), (600.0, 300.0, 10.0));
+        let (re, _, _) = w.rates_per_hour(110.0, 300.0);
+        // span = min(300, max(60, 10)) = 60 -> 600 * 60 = 36000/h
+        assert_eq!(re, 36000.0);
+    }
+
+    fn exp_frame(text: &str, bright: u8) -> Frame {
+        let line = render_text(text, 2.0, 1.0);
+        frame_from_gray(&line, bright)
+    }
+
+    fn exp_regions(frame: &Frame) -> (BTreeMap<String, [i32; 4]>, [i32; 4]) {
+        let mut regions = BTreeMap::new();
+        regions.insert(
+            "exp".to_string(),
+            [0, 0, frame.width as i32, frame.height as i32],
+        );
+        (regions, [0, 0, frame.width as i32, frame.height as i32])
+    }
+
+    #[test]
+    fn live_poll_credits_exp_from_render() {
+        // With promotion persisted (a returning user's config),
+        // the render reader drives: EXP is credited from the bar
+        // only, through the full gate/tracker path.
+        let mut settings = LiveSettings::default();
+        settings.monster_exp = 12.0;
+        settings.shadow_promoted = true;
+        let mut engine = LiveEngine::new(settings, &[]);
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let frame = exp_frame("EXP 100 [1.13%]", 255);
+        let (regions, window) = exp_regions(&frame);
+        let manual = HashMap::new();
+        let out = engine.poll(&frame, window, &regions, &manual, &mut templates,
+                              &NoOcr, &known, &[], 1000.0, true);
+        assert!(out.part_errors.is_empty(), "{:?}", out.part_errors);
+        assert_eq!(engine.exp_tracker.last_exp, Some(100));
+        // Second frame: +24 EXP (two Slime kills at 12 EXP).
+        let frame2 = exp_frame("EXP 124 [1.40%]", 255);
+        let out2 = engine.poll(&frame2, window, &regions, &manual, &mut templates,
+                               &NoOcr, &known, &[], 1000.7, true);
+        assert!(out2.exp_accepted, "second read must accept");
+        assert_eq!(engine.exp_tracker.gained, 24);
+        assert_eq!(engine.kill_count(), 2.0);
+    }
+
+    struct FixedOcr(&'static str);
+    impl OcrProvider for FixedOcr {
+        fn texts(&self, _frame: &Frame, _psm: u8, _max_variants: usize) -> Vec<String> {
+            vec![self.0.to_string()]
+        }
+    }
+
+    #[test]
+    fn promotion_wiring_promotes_after_200_agreeing_looks() {
+        // Pre-promotion the reference chain (template/OCR) drives
+        // and the render reader only shadows; after >= 200
+        // agreeing sampled looks the engine promotes and the
+        // render reader takes over. The OCR stub stands in for
+        // Tesseract (absent on this Linux box); its output is
+        // parsed by the same Python-verified parse_exp_text.
+        let mut engine = LiveEngine::default();
+        engine.settings.monster_exp = 12.0;
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let ocr = FixedOcr("EXP 100 [1.13%]");
+        let frame_a = exp_frame("EXP 100 [1.13%]", 255);
+        let frame_b = exp_frame("EXP 100 [1.13%]", 254);
+        let (regions, window) = exp_regions(&frame_a);
+        let manual = HashMap::new();
+        let mut now = 2000.0;
+        for i in 0..820 {
+            let frame = if i % 2 == 0 { &frame_a } else { &frame_b };
+            engine.poll(frame, window, &regions, &manual, &mut templates,
+                        &ocr, &known, &[], now, true);
+            now += 0.7;
+            if engine.promoted {
+                break;
+            }
+        }
+        assert!(engine.promoted, "promoter must promote after 200 agreeing looks");
+        // Now the render reader drives: baseline, then +24.
+        let frame2 = exp_frame("EXP 124 [1.40%]", 255);
+        engine.poll(&frame2, window, &regions, &manual, &mut templates,
+                    &ocr, &known, &[], now + 0.7, true);
+        assert_eq!(engine.exp_tracker.gained, 24);
+    }
+
+    struct FeedOcr {
+        calls: std::sync::Mutex<usize>,
+    }
+    impl OcrProvider for FeedOcr {
+        fn texts(&self, _frame: &Frame, psm: u8, _max: usize) -> Vec<String> {
+            if psm != 6 {
+                return Vec::new();
+            }
+            let mut calls = self.calls.lock().unwrap();
+            *calls += 1;
+            // The feed grows by one Slime EXP line per poll.
+            let lines = (*calls).min(3);
+            vec![(0..lines)
+                .map(|_| "You received EXP (+12)".to_string())
+                .collect::<Vec<_>>()
+                .join("\n")]
+        }
+    }
+
+    #[test]
+    fn detector_detects_slime_from_live_feed() {
+        // Phase 6 wiring: credited pickup EXP lines vote in
+        // the MonsterDetector; after 3 consistent kills the
+        // verdict applies (monster EXP drives kill maths).
+        let mut settings = LiveSettings::default();
+        settings.shadow_promoted = true;
+        let mut engine = LiveEngine::new(settings, &[]);
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../frontend/public/data/monsters.json"
+        ))
+        .expect("monsters.json");
+        engine.set_detector_monsters(
+            crate::detector::DetectorMonster::list_from_monsters_json(&text),
+        );
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let ocr = FeedOcr { calls: std::sync::Mutex::new(0) };
+        let mut frame = exp_frame("EXP 100 [1.13%]", 255);
+        let (mut regions, window) = exp_regions(&frame);
+        regions.insert("pickup".to_string(), [0, 0, 40, 20]);
+        let manual = HashMap::new();
+        let mut now = 3000.0;
+        for i in 0..16 {
+            // Flip a pickup-corner pixel so the frame hash
+            // changes and the feed is re-read each poll. The
+            // feed grows to 3 lines in the first polls, then
+            // holds still so the line tracker's confirmation
+            // window (2 frames) can credit each occurrence.
+            frame.rgba[(i % 40) * 4] = 200 + (i % 50) as u8;
+            engine.poll(&frame, window, &regions, &manual, &mut templates,
+                        &ocr, &known, &[], now, true);
+            now += 0.7;
+        }
+        let detection = &engine.detector.detection;
+        assert_eq!(detection.state, "detected", "{}", detection.message);
+        assert_eq!(
+            detection.monster.as_ref().map(|m| m.name.as_str()),
+            Some("Slime")
+        );
+        assert_eq!(engine.settings.monster_exp, 12.0);
+        assert_eq!(engine.detected_name.as_deref(), Some("Slime"));
+    }
+
+    #[test]
+    fn idle_tick_only_counts_active_time() {
+        let mut engine = LiveEngine::default();
+        engine.last_activity_at = Some(100.0);
+        engine.tick(100.0, true);
+        engine.tick(101.0, true);
+        assert_eq!(engine.active_seconds, 1.0);
+        // Long past the idle timeout: no accrual.
+        engine.tick(200.0, true);
+        engine.tick(201.0, true);
+        assert_eq!(engine.active_seconds, 1.0);
+    }
+}

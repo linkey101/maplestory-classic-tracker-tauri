@@ -1,0 +1,93 @@
+<script lang="ts">
+  // Settings (Phase 6): only the Tracking and App groups from
+  // Python's Settings dialog, plus the Advanced disclosure with
+  // the idle pause and poll interval. Goal/potion/hotkey/compact
+  // settings are trimmed from the Tauri app on purpose (their
+  // config keys still round-trip untouched).
+  import { cfg, persistConfig, ui } from './state.svelte';
+  import { inTauri } from './tauri';
+  import { checkForUpdates } from './updater';
+  import { APP_VERSION } from './version';
+  import Icon from './Icon.svelte';
+
+  let advancedOpen = $state(false);
+
+  interface TauriWindowApi {
+    getCurrentWindow(): { setAlwaysOnTop(v: boolean): Promise<void> };
+  }
+
+  function setBool(key: 'auto_detect' | 'auto_meso' | 'auto_regions' | 'level_sound' | 'update_notifications' | 'always_on_top', value: boolean) {
+    cfg.value.settings[key] = value;
+    persistConfig();
+    if (key === 'always_on_top' && inTauri()) {
+      const api = (window as unknown as { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__?.window;
+      api?.getCurrentWindow().setAlwaysOnTop(value).catch(() => {});
+    }
+  }
+
+  function setField(key: string, value: string) {
+    cfg.value.fields[key] = value;
+    persistConfig();
+  }
+</script>
+
+<div class="panel">
+  <div class="panel-head">
+    <strong>Settings</strong>
+    <button class="btn ghost" onclick={() => (ui.panel = null)}>
+      <Icon name="close" size={14} />Close</button>
+  </div>
+
+  <div class="group">
+    <div class="card-label">Tracking</div>
+    <label class="row"><input type="checkbox" checked={cfg.value.settings.auto_detect}
+      onchange={e => setBool('auto_detect', e.currentTarget.checked)} /> Auto-detect monster</label>
+    <label class="row"><input type="checkbox" checked={cfg.value.settings.auto_meso}
+      onchange={e => setBool('auto_meso', e.currentTarget.checked)} /> Track mesos from inventory</label>
+    <label class="row"><input type="checkbox" checked={cfg.value.settings.auto_regions}
+      onchange={e => setBool('auto_regions', e.currentTarget.checked)} /> Auto-find screen regions</label>
+  </div>
+
+  <div class="group">
+    <div class="card-label">App</div>
+    <label class="row"><input type="checkbox" checked={cfg.value.settings.level_sound}
+      onchange={e => setBool('level_sound', e.currentTarget.checked)} /> Level-up sound</label>
+    <label class="row"><input type="checkbox" checked={cfg.value.settings.always_on_top}
+      onchange={e => setBool('always_on_top', e.currentTarget.checked)} /> Always on top</label>
+    <label class="row"><input type="checkbox" checked={cfg.value.settings.update_notifications}
+      onchange={e => setBool('update_notifications', e.currentTarget.checked)} /> Update notifications</label>
+    <div class="row">
+      <button class="btn" onclick={() => void checkForUpdates(true)}>
+        <Icon name="download" size={14} />Check for updates</button>
+      {#if ui.updateNote}<span class="muted">{ui.updateNote}</span>
+      {:else if ui.update.status === 'error'}<span class="muted">{ui.update.message}</span>{/if}
+    </div>
+    <div class="muted version">Version {APP_VERSION}</div>
+  </div>
+
+  <div class="group">
+    <button class="btn ghost adv" onclick={() => (advancedOpen = !advancedOpen)}>
+      {advancedOpen ? '▾' : '▸'} Advanced</button>
+    {#if advancedOpen}
+      <div class="fields">
+        <label>Idle pause (seconds)
+          <input inputmode="numeric" value={cfg.value.fields.idle_timeout ?? '60'}
+            onchange={e => setField('idle_timeout', e.currentTarget.value)} /></label>
+        <label>Poll interval (ms)
+          <input inputmode="numeric" value={cfg.value.fields.poll_ms ?? '300'}
+            onchange={e => setField('poll_ms', e.currentTarget.value)} /></label>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .panel { padding: 14px; display: grid; gap: 14px; align-content: start; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; }
+  .group { display: grid; gap: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .adv { justify-self: start; padding-left: 0; }
+  .fields { display: grid; gap: 8px; }
+  .fields label { display: grid; gap: 4px; color: var(--muted); font-size: var(--small); }
+  .version { margin-top: 4px; }
+</style>

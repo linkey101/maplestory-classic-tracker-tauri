@@ -1,0 +1,561 @@
+# Staged build plan — Tauri transition
+
+## Bruno's change notes (Dec 30, 2026, from first live run of the Tauri build)
+
+Recorded from Bruno's screenshots and message; to be implemented as
+a batch, not yet started:
+
+**Implemented Dec 30, 2026** (all 8 notes, one batch): layout
+overflow audit + fixes incl. the Manual Feed row (note 1, with a
+standing audit test in tests/change-notes.test.ts), Stats labels
+all above the bar in colour (2), quest pin label bottom-anchored
+clear of the pin (3), Expand window growth removed entirely —
+windowExpand.ts deleted, expanded grids fixed in-window (4),
+virtual-list buffer raised to a full viewport + rAF-coalesced
+scroll commits + background icon decode preload; fling bench
+6/352 blank frames → 0 (5, bench/grid-fling.mjs), Python-parity
+update surface completed — launch/menu/Settings checks, banner
+with release notes, fixture-tested manifest logic in
+updateManifest.ts; end-to-end apply still needs a signed release
+from the publish pipeline (6), "Sell to players / Mesos" band
+filtered out of Training (7), and guide open/close window sizing
+via guideWindow.ts — delta model, manual resizes preserved (8).
+Tests: npm 85/85, stress 203 checks, tracker-core 69/69.
+Bench record: bench/change-notes-2026-12-30.md. BrunoPC visual
+proof of the batch is his next run, as with every phase.
+
+**Follow-up Dec 30, 2026** (from Bruno's screenshots of the
+rebuilt app, three fixes): (a) the Settings/Setup panel column
+moved from the left edge of the window to the RIGHT edge, after
+the tracker and guide in the row, under the header buttons that
+open it — same 340px width, slide-in and behaviour, divider now
+on its left side (both panels share the one `.panel-col`
+section in App.svelte, so they moved together). (b) "Update
+check failed: undefined" fixed at the root: tauri-plugin-updater
+serializes its Rust errors as plain strings, so the JS rejection
+is a string and reading `.message` off it gave undefined.
+updater.ts now routes rejections through formatUpdateError /
+classifyUpdateCheckError (updateLogic.ts): strings, Errors and
+message-less objects all format to real text, and the expected
+not-yet-published case (endpoint 404 → the plugin's
+ReleaseNotFound, "Could not fetch a valid release JSON from the
+remote") surfaces as a calm "No updates available yet." instead
+of a failure; a manifest missing this platform stays a real
+error. (c) Stats bar labels: every segment label is now centred
+over its own segment on one shared baseline row (pure rule in
+statVisual.ts, numerically tested) — the old alternating rows
+plus edge clamping made INT 315 read as centred while LUK 47
+sat flush at the right edge. Tests: npm 98/98, stress 203
+checks, tracker-core 69/69. BrunoPC visual proof still owed.
+
+**Follow-up 2 Dec 30, 2026** (Bruno's screenshot of the
+expanded Item grid on the real app: tiles with names but NO
+icons, icons catching up slowly while scrolling — in the build
+that already had the note-5 fling fix). Investigation of the
+real icon path: icons are bundled web assets
+(data/guide-assets/<file>; 952 item icons, ~3.8 MB, ~705 B
+average in the item set) resolved as plain relative URLs, and
+the note-5 preload had two gaps. (1) No retention: the
+preloader's Image was dropped once decode() resolved, so a
+remounting tile's icon survival was up to the engine's cache
+eviction and could be fetched/decoded again. (2) Linear order:
+the queue walked the result set from index 0, so a jump or
+fling deep into the grid outran it and nothing re-prioritized
+around the scroll position. Fixes: iconCache now RETAINS each
+decoded image in a session-long Map keyed by URL (the held
+Image keeps its bitmap in the engine's image cache), and
+VirtualList reports its rendered item range (new onrange
+callback) so FinderTab's warmAround pulls that range plus a
+window of lookahead on both sides to the FRONT of the decode
+queue via prioritizeIcons — decoding follows the scroll, off
+the scroll path. A cache-generation guard keeps the test-only
+reset honest against in-flight drains. Bench
+(bench/grid-fling.mjs, extended): with a stated modelling
+assumption (single decode lane, 6 ms/icon — anchored to
+Bruno's observed multi-second catch-up; the harness has no
+image pipeline, so this is what it can and cannot prove),
+post-fling settle fell 2,847 ms → 208 ms and a jump+slow-
+scroll ends with 0 cold tiles (was 16, still fully cold);
+during a max-speed fling itself the lane is saturated in both
+models and no ordering can paint icons mid-flight. Tests:
+npm 102/102, stress 203 checks, tracker-core 69/69. Package
+rebuild for this follow-up round is pending Bruno's explicit
+go-ahead (see the round's report).
+
+1. **UI clipped on the right side.** Parts of the tracker UI
+   disappear off the right edge (Class/Build labels and dropdowns,
+   Finder panel). Likely a width/overflow issue in the shell layout
+   at Bruno's window size; audit fixed widths and horizontal overflow
+   in the tracker column and guide.
+2. **Stats bar: INT numbers should match LUK's treatment.** In the
+   Build Stats visual, LUK shows its number above the bar, coloured;
+   INT's number sits inside the bar in dark text. Make INT match:
+   number above the bar, in the stat colour.
+3. **Quest map: pin covers the giver's name label.** The location
+   pin overlaps the quest giver's name tag on the map (Arthur in the
+   screenshot). Offset the name label or the pin so both stay
+   readable.
+4. **Expand must not resize the app window.** Expanding the Item
+   Finder currently grows the whole app window. Bruno: "please
+   ensure the screen always stays the same size unless the user
+   adjusts themselves." This reverses the Python v0.9.29 expand
+   window-growth behaviour for the Tauri app: window geometry is
+   user-controlled only; expanded grids scroll inside the existing
+   window.
+5. **Expanded Item grid loads very slowly and blanks while
+   scrolling.** The expanded all-items view populates slowly and
+   shows blank space during scroll. The virtual list needs to keep
+   up: check row rendering cost (icon loading/decoding for 917
+   items), overscan/buffer sizing, and tile reuse so flinging never
+   shows blank rows.
+6. **Implement the update system like the Python version.** Bring
+   the Python tracker's in-app update experience to Tauri: check
+   for updates, notify in-app, download and apply with the same
+   flow Bruno knows from the Python app (the current Tauri updater
+   wiring is launch/manual check plus a passive banner only).
+7. **Remove "sell to players for mesos".** Bruno's screenshot
+   shows it is the "Sell to players / Mesos" tile in the Finder
+   Training view (the meso-farming option tile with the hooded
+   sprite). Remove that tile/option from Training.
+9. **Text must not scale with window size.** Added Dec 30, 2026:
+   Bruno reports the app's text scales when he resizes the window.
+   He wants one fixed text size at every window size ("I want the
+   text to remain the same size throughout no matter the size of
+   the app"). Remove the window-size-driven font scaling in the
+   Tauri shell; layout may reflow, typography stays constant.
+   **Implemented Dec 30, 2026:** the mechanism was App.svelte's
+   applyFontScale() (scale = clamp(window.innerWidth / 1180,
+   0.75–1.4) written to a --font-scale custom property on every
+   resize, with --body/--small/--label/--big in tokens.css all
+   calc()s of it). Removed end to end: the function, its resize
+   listener and its onMount call are gone; the tokens are fixed
+   pixel sizes (--body 14px, --small 12px, --label 11px,
+   --big 24px — the old scale-1.0 values, so the default look is
+   unchanged); App.svelte's one direct calc(16px * var(--font-scale))
+   is a plain 16px. No vw/clamp font sizing existed anywhere.
+   Proof: three new tests in tests/change-notes.test.ts (note 9)
+   plus the Phase 7 font-token test rewritten from "derives from
+   --font-scale" to "fixed px values"; PARITY 3.6 marked
+   superseded-for-Tauri. Suites: npm 105/105, stress 203 checks,
+   tracker-core cargo 69/69. BrunoPC visual proof is his next
+   run, as with every batch.
+
+8. **Closing the guide must shrink the window back.** Added Dec 30,
+   2026 from Bruno's full-window screenshot: with the guide closed,
+   the window stays wide with a large empty area on the right
+   instead of contracting to the tracker column, the way the Python
+   app resizes. Window width follows guide open/closed state (user
+   resizing still respected; this is separate from note 4, which is
+   about Expand not resizing the window). The same screenshot also
+   confirms note 1 inside the tracker column itself: the Manual
+   Feed inputs are clipped on the right with a horizontal scrollbar
+   at the bottom of the column.
+
+## GitHub update system setup (Dec 30, 2026, Bruno authorized)
+
+Bruno: "please set up the git update system just like the python
+app." Done on the code/docs side; full detail in RELEASES.md.
+Later the same day Bruno decided to separate the repos
+("we should separate the repos so one is for the python
+version and the other this one"), so the layout below is the
+dedicated-repo one; the earlier shared-releases-repo draft
+(including its shared "latest" pointer conflict) is retired.
+
+- **Dedicated repos**: source (private)
+  `linkey101/maplestory-classic-tracker-tauri` with the Tauri
+  tree at the repo ROOT, and releases (public)
+  `linkey101/maplestory-classic-tracker-tauri-releases`. The
+  Python repos are Python-only and untouched by this system.
+- **Workflow**: `.github/workflows/tauri-release.yml` (in this
+  tree, destined for the Tauri source repo root). Trigger: tag
+  `tauri-v*` (plus workflow_dispatch re-runs). Runs on
+  windows-latest from the repo root: version-drift check across
+  all four manifests, npm + tracker-core tests, `cargo tauri
+  build` with updater artifacts ON (never the local-build
+  override), signing via the `TAURI_SIGNING_PRIVATE_KEY`
+  secret, latest.json generated by
+  `scripts/generate-latest-json.mjs`, and a release
+  `v<version>` on the Tauri releases repo carrying exactly the
+  installer, its `.sig`, and `latest.json` (uploaded with
+  `RELEASES_TOKEN`).
+- **App side verified**: updater endpoint in tauri.conf.json is
+  the Tauri releases repo's
+  `releases/latest/download/latest.json`; the embedded pubkey
+  matches `keys/updater.key.pub` exactly (standing phase7
+  test). Fixture `tests/fixtures/latest-actions.json` pins the
+  exact shape the workflow generates, and the generator was
+  smoke-tested against it (keys/version/URL identical).
+- **Bug fixed en route**: `scripts/latest-json.mjs`
+  `nsisAssetName` still carried the pre-rename "(Tauri
+  prototype)" suffix; the real bundler name (BrunoPC-proven) is
+  `MapleStory Classic Tracker_<version>_x64-setup.exe`.
+- **Remaining Bruno steps** (nothing pushed or published yet):
+  1. Create the two new repos on GitHub, both empty:
+     `maplestory-classic-tracker-tauri` (private) and
+     `maplestory-classic-tracker-tauri-releases` (public).
+  2. Widen his fine-grained token: add both new repos to its
+     scope, plus Actions and Secrets read/write (Contents
+     read/write already there). With Secrets write, Jarvis can
+     set the three Actions secrets on the new source repo
+     through the API (key read by script and encrypted to
+     GitHub, never printed): `TAURI_SIGNING_PRIVATE_KEY`,
+     `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (optional; empty
+     password), `RELEASES_TOKEN` (fine-grained PAT, Contents
+     read/write on the Tauri releases repo only).
+  3. Approve the source push to the new repo —
+     `scripts/plan-tauri-source-push.py` (dry run by default;
+     tree at root now, exclusions unchanged). `--execute` runs
+     only on his word.
+  4. Approve cutting the first tag, `tauri-v1.0.1` (version
+     bump in all four manifests first). That run is also the
+     Phase 7 end-to-end updater proof, still open below.
+
+## Future note (Dec 30, 2026, Bruno): simplify install and setup
+
+Bruno, after the first BrunoPC build-package runs: "The install and
+setup need to be simplified for sure, not yet but we should add it
+our notes." Direction when picked up: the multi-step local build
+package (extract, run .cmd, winget tool installs, compile) should
+collapse toward a single downloadable installer built centrally
+(e.g. a GitHub Actions Windows build publishing the signed NSIS
+installer to the releases repo), so installing is download, run,
+done. Not scheduled; recorded here so it is not lost.
+
+Written Dec 29, 2026, after PARITY.md and RESEARCH.md. Updated
+Dec 29, 2026: Bruno approved all 10 trims in TRIM-REVIEW.md plus
+its supporting small trims; phase scopes and exit criteria below
+reflect the trimmed scope (PARITY.md items marked Trimmed are out
+of scope; Python is untouched). Rule for
+every phase: **the Python app stays the shipped tracker until the
+cutover criteria at the end are all met.** Each phase ends with its
+exit criteria checked on BrunoPC (not just the build box), a bench
+record appended to `bench/`, and Bruno's go-ahead before the next
+phase starts. No phase publishes or shares anything.
+
+Performance budgets (BrunoPC, from RESEARCH.md §7), measured from
+Phase 2 onward and treated as exit criteria, not aspirations:
+
+- Cold start to interactive ≤ 1.5 s
+- Idle memory ≤ 150 MB with the guide open
+- Scripted expanded-grid fling: rAF frame time p95 ≤ 16.7 ms
+- Reader loop CPU ≤ 5% of one core while tracking
+
+## Phase 2 — Shell, tokens, guide structure at current parity target
+
+Build: Svelte 5 + TS + Vite scaffold replacing the vanilla
+frontend; `tokens.css` extracted from the Python theme; window,
+guide slide, and tab shell; splash as a pure loading cover with
+no minimum duration (trimmed, PARITY 3.8); Class/Build dropdowns; tabs brought to
+the CURRENT Python structure (Skills / Build / Quests / Finder —
+the prototype's six-tab layout is retired); data sync re-run and
+asset manifest verified at 1,124 files.
+
+Exit criteria:
+
+- [x] All four tabs render from synced data; switching tabs 20×
+      shows no bleed-through, overlap, or stale content (the
+      v0.9.28 corruption class, re-proven in the webview model)
+      — proven in a happy-dom shim (`npm run stress`, 146 checks);
+      BrunoPC/WebView2 re-proof still owed
+- [x] Class/Build switching updates Skills/Build/Quests/Finder
+      with no blank icons after 20 switches (the v0.8.4 class)
+      — same stress run (zero empty-src imgs; one real bug found
+      and fixed: null gear slots crashed the Build tab)
+- [ ] Startup and memory budgets measured and recorded (first
+      bench record) — bench record written
+      (`bench/phase2-2026-12-29.md`) with build-box proxies;
+      the BrunoPC cold-start and idle-memory numbers themselves
+      are still pending a Windows run
+- [x] Web preview still runs (`npm run dev`) for Bruno to look at
+      — now the Vite dev server on port 1420; `npm run preview`
+      serves the production build the same way
+
+Phase 2 build notes (Dec 29, 2026): Svelte 5 + TS + Vite shell in
+`frontend/src/` (App, TrackerColumn, Guide, four tab components,
+MapView, Icon + icons.ts, tokens.css, core.ts, config.ts,
+state.svelte.ts). Config is a hand-owned JSON file via Rust
+`config_load`/`config_save` (Python keys/defaults/repair ported,
+unit-tested in Rust standalone and in TS). Trimmed scope held:
+no potion/goal/hotkey/compact/learn-digits/level-up-card UI, no
+party detection, no background update checks, no splash minimum.
+Bruno's go-ahead still required before Phase 3, and the two
+BrunoPC-pending criteria above close only after a Windows run.
+
+## Phase 3 — Guide content parity
+
+Build: Skills rows with pips/meter and band colouring; Build tab
+merged exactly as Python v0.9.23–v0.9.27 (Pros/Cons + Stats/Gear
+grid, stat bar + timeline, gear icon progression, slot grid with
+structured sources); Quests (sections, two-column cards, check-off
+persisted to the config file, completion animation, town +
+location maps with single-transform pins, 0.5x–4x pan/zoom,
+half-height viewport, routes for the 16 off-map givers, no fake
+maps for the 6 interiors); Finder Monster mode (fuzzy search,
+filter chips, map above drops, drops accordion).
+
+Exit criteria:
+
+- [x] PARITY.md Sections 3–6 and 7.2/7.3/7.4/7.13 all Done
+      (Phase 3, Dec 29, 2026; Sections 3 items 3.4–3.7 remain
+      Partial as cross-cutting shell items, per PARITY.md)
+- [x] Quest pin test: Betty and Luke pins land inside their image
+      rects at fit, 2x zoom, and after pan (numeric assert, the
+      v0.9.20/v0.9.24 tests ported) — ported to
+      tests/guide.test.ts (fraction invariance <1e-9 over 60
+      combinations) plus a DOM-level pin-inside-rect assert in
+      the stress run
+- [ ] Side-by-side screenshots vs Python for Skills/Build/Quests/
+      Finder at Bruno's window size; Bruno judges them equivalent
+      or better — still owed: needs a real webview on BrunoPC;
+      the happy-dom shim has no layout engine
+
+Phase 3 build notes (Dec 29, 2026): all Phase 3 content landed —
+Skills (pips/meter, band colouring), Build (stat bar + timeline
+and gear progression visuals, equip dropdown + 3×3 slot grid +
+structured sources), Quests (sections, two-column cards,
+check-off animation, town + location maps with the single-
+transform pin, routes, half-height viewport), Finder Monster
+mode (fuzzy search, chips, table, map above drops, drops
+accordion). Python logic lives in `frontend/src/guide.ts` with
+the Python test asserts ported to `tests/guide.test.ts` and
+cross-checked against Python's own functions on the synced
+data. Bench record: `bench/phase3-2026-12-29.md`. Bruno's
+go-ahead still required before Phase 4.
+
+## Phase 4 — Finder completion: Items, Training, virtualization
+
+Build: Item Finder (917-item index derivation ported, category +
+class chips with the v0.9.25/v0.9.29 counts, dropper table with
++N spots), Training mode inside Finder (band tiles with level
+rims, monster table, Victoria map, hidden-spot routes, EXP/hr
+"yours" vs labelled est., Best spots ranking merged in here,
+ex-2.6), Expand for Items and Monsters (footer
+button, fixed 4 columns, window grows +45% and restores),
+VirtualGrid/VirtualList everywhere Python virtualized.
+
+Exit criteria:
+
+- [x] PARITY.md Section 7 all Done; chip counts match Python
+      exactly (917 total; Weapons 146 / Gear 474 / Usables 172 /
+      Etc 87 / Quest 33 / Setup 5; class sub-counts equal) —
+      asserted in tests/finder.test.ts against values produced
+      by Python's own functions (Phase 4, Dec 29, 2026)
+- [x] Expanded Item grid: ≤ ~40 live tile nodes for 917 items
+      (16 live @336 px, 24 grown; bound 24/32 by the window
+      formula) — the fling budget itself (p95 frame ≤ 16.7 ms)
+      is a BrunoPC/WebView2 number and stays pending there,
+      as in Phases 2–3
+- [x] Filter switching shows correct first paint synchronously,
+      no blank flash, no stale tiles (the v0.9.28 test, ported)
+      — stress asserts no stale tiles after a chip switch in
+      both the collapsed and expanded grids
+- [x] Expand/collapse restores window geometry exactly —
+      the save/restore state machine is unit-tested for an
+      exact round-trip; the live Tauri window application is
+      proven on the first BrunoPC run (shell crate does not
+      compile on the Linux build box)
+
+Phase 4 build notes (Dec 29, 2026): Item Finder landed whole —
+items.ts ports build_item_index / item_class_for /
+item_filter_match / search_items (aliases incl. hp/mp pot,
+difflib quick-ratio fuzzy) / item_monster_rows /
+item_source_segments; FinderTab hosts all three modes with
+the shared Expand footer; TrainingMode.svelte carries the
+bands, rims, yours-vs-est. maths and the merged Best spots
+ranking; VirtualList.svelte is the hand-rolled fixed-height
+engine (box + flow modes) over the pure windowing maths in
+virt.ts; windowExpand.ts ports the v0.9.29 grow/restore
+geometry with a Tauri window adapter (capability
+core:window:allow-set-size added). Bench record:
+`bench/phase4-2026-12-29.md`. Bruno's go-ahead still required
+before Phase 5.
+
+## Phase 5 — Live reader: promotion, Auto scan, session wiring
+
+Build: live shadow runs on BrunoPC; reader promoted to drive the
+session (Start/Pause) once the gate passes; Auto scan discovery
+with the v0.9.19 hardening (anchor search, 3-capture consensus,
+status-strip rejection, checklist UI, no party step, trimmed);
+manual calibration +
+repair-on-load; inventory meso reading + reconciliation; pickup
+fuzzy garble matching + dedupe/outlier rules; digit template
+auto-learn (engine only; no Learn digits UI, trimmed); per-map
+sessions; idle pause; debug snapshot button in Setup (no View
+capture panel, trimmed).
+
+**Status Dec 29, 2026: code complete.** tracker-core gained
+levelmath/gate/exp_tracker/templates/ocr_parse/pickup/autoscan/
+live modules (full Python ports); fixture parity against the
+Python implementation itself is exact (see
+bench/phase5-2026-12-29.md — including the Dec 26 live-log
+replay, event for event, and the real-font EXP crop that
+exposed and fixed the PIL resize and drawn-% ports). Shell
+wiring: live worker + live_start/live_stop/live_status/
+auto_scan/live_debug_snapshot commands, learned-template
+persistence, config repair-on-load; live card in the tracker
+column. Shell modules compile- and test-verified in a stub
+harness (the shell crate itself needs Windows system
+libraries). The four exit criteria below are all BrunoPC-live
+gates and remain open.
+
+Exit criteria:
+
+- [ ] **Shadow promotion gate: ≥98% agreement over ≥200 looks
+      against the Python tracker, live on BrunoPC** (unchanged
+      rule; no promotion on synthetic frames)
+- [ ] Side-by-side grind (≥20 min, same character/map): kills,
+      EXP gained, mesos within ±2% of Python, no Bad EXP events
+- [ ] Auto scan on Bruno's real layout finds EXP/LV/identity/map/
+      pickup/mesos and passes the same acceptance reads Python
+      v0.9.19 required (3 agreeing captures)
+- [ ] Reader CPU budget passes while tracking (Linux build-box
+      numbers: 0.06–0.09% of one core per poll vs the ≤5%
+      budget — BrunoPC confirmation still required)
+
+## Phase 6 — Session completeness, Settings/Setup, migration
+
+Build: rolling 5/15 min rates, session chart, level-up
+banner/sound (no summary card, trimmed), recent-gain ticks, drops
+NPC values, always-on-top. (Goal tracker, potion estimate/net/hr,
+compact mode, and hotkeys are trimmed and NOT built.) Settings
+(Tracking + App groups, Advanced = idle pause + poll only) and
+Setup panels (no Learn digits UI, no View capture panel; debug
+snapshot button instead); hamburger menu (Settings, Setup, Reset
+session, Check for updates); **migration**: first run detects the Python
+install at `C:\Projects\MapleStory Classic Tracker\`, imports
+config (all keys), `sessions-auto.csv`, learned digit templates,
+and quest check-offs, with a report of what was imported; the
+Python files are never modified.
+
+Exit criteria:
+
+- [x] PARITY.md Sections 2 and 8 all Done for non-trimmed items
+      (2.6 session chart included; Best spots verified merged
+      into Finder Training in Phase 4) — Dec 29, 2026, plus the
+      Phase 5 carry-over 1.16 (MonsterDetector) ported with
+      fixture parity
+- [x] Migration test on a copy of Bruno's real data: config
+      values, session history (Best spots identical), quest
+      check-offs all survive; Python install untouched
+      (bench/phase6-2026-12-29.md)
+- [x] Sessions written by Tauri are readable CSV in the same
+      schema (rollback path: Python can still read them —
+      verified with Python's csv module + spot_rankings)
+
+Phase 6 code-complete Dec 29, 2026. Still open, all
+BrunoPC-live: the shell built and run end-to-end on Windows,
+live autosave/banner/beep in a real session, and the migration
+run against the real Python folder from the app (the fixture
+run used a read-only copy of the same files). Phase 7 does not
+start until Bruno's go-ahead after this report.
+
+## Phase 7 — Updates and installer hardening
+
+Build: tauri-plugin-updater wired per RESEARCH.md §5 (keypair
+generated once, private key to Secure Vault, pubkey in config,
+`createUpdaterArtifacts`, own `latest.json` on the Tauri line's
+dedicated releases repo — repos split Dec 30, 2026, see the
+update-system section above — Tauri line versioned from 1.0.0);
+update UX
+(launch + manual checks only, in-app banner, click-to-download
+only, never mid-session; no 6-hourly background check, dot, or
+balloon, trimmed); NSIS installer end-to-end test on a
+clean profile (WebView2 bootstrapper, bundled Tesseract,
+self-check); publish pipeline script extends the existing GitHub
+API helper to upload the Tauri assets + `latest.json` to the
+Tauri releases repo.
+
+**Status Dec 29, 2026: code complete.** The updater is wired
+(Rust plugins + capabilities + config endpoint/pubkey, frontend
+`updater.ts` with launch/manual checks and the passive banner),
+the signing keypair exists (generated once with the minisign
+crate v0.10.0 — the exact library/version tauri-cli 2.13.1's
+signer is built on — because the full CLI is a heavy build for
+this box; keys in `prototype/keys/`, gitignored, private key at
+mode 0600), installer hardening is pinned in config
+(+crt-static in `src-tauri/.cargo/config.toml`), and the
+publish pipeline is written (`scripts/publish-tauri-release.mjs`
++ `scripts/latest-json.mjs`, never run). The tampered-artifact
+negative test PASSES locally against the plugin's own verify
+path (bench/phase7-2026-12-29.md). A draft 1.0.0 asset set sits
+in `../release-draft-1.0.0/` for review; nothing is published.
+
+**Signing key — action for Bruno:** the private key currently
+lives only at `prototype/keys/updater.key` (gitignored, never
+committed, never printed). **It must be moved into the Secure
+Vault before the first signed release**; losing it means
+installed Tauri apps can never update again. It was generated
+with an empty password (the CLI's --ci behaviour), so the file
+itself is the whole secret.
+
+Exit criteria:
+
+- [ ] A test release (v1.0.0-rc on a draft/private basis, or a
+      local latest.json endpoint) updates an installed 0.9.x
+      Tauri build end-to-end: check → prompt → download → verify
+      → swap → relaunch, with a tampered-artifact negative test
+      failing signature verification — the negative test half is
+      PROVEN locally (genuine artifact verifies; one flipped
+      byte and a wrong key both fail, through minisign-verify
+      0.3 exactly as the plugin runs it); the installed-build
+      round trip itself is BrunoPC-only and still open
+- [ ] Fresh-install test: installer on a profile without
+      Tesseract/WebView2 interaction from Bruno completes and the
+      self-check reports all-green — BrunoPC-only, still open
+- [ ] Bruno approves the exact update UX copy and timing — the
+      copy is now concrete for his review: banner "Version
+      {v} available" with [Download & install] [Later];
+      "Downloading update… {n}%"; "Update installed" with
+      [Restart now] [Later]; menu check with no update answers
+      "You are up to date." Launch check runs once at startup,
+      only when Settings → Update notifications is on; the menu
+      check always runs; nothing downloads or restarts without
+      a click
+
+## Cutover — when Tauri replaces Python as the shipped app
+
+All of the following, no exceptions:
+
+1. PARITY.md shows **zero Missing and zero Partial among
+   non-trimmed items** (trimmed items are out of scope per the
+   Dec 29, 2026 decision; or a Partial that Bruno has explicitly
+   accepted in writing in this file's margin).
+2. Phase 5's live gates passed: shadow ≥98%/200, side-by-side
+   grind within ±2%, Auto scan accepted live.
+3. All four performance budgets met on BrunoPC in the final
+   bench record.
+4. Migration from Bruno's real Python data verified (Phase 6).
+5. Updater proven end-to-end (Phase 7), including the negative
+   signature test.
+6. Bruno uses the Tauri build as his only tracker for at least
+   three real sessions and says so; the Python `.update` in
+   `C:\Projects\MapleStory Classic Tracker\` is removed only on
+   his word.
+7. Friends' sharing switches to the Tauri installer only after
+   cutover; the Python share zip stays available on the releases
+   page until then.
+
+After cutover: the Python repo is archived (not deleted), the
+data sync direction flips (Tauri becomes the source of truth for
+guide data), and Python parity notes stop being written.
+
+## Update migration story (summary)
+
+- Separate repos per line (Bruno, Dec 30, 2026): Python keeps
+  `linkey101/maplestory-classic-tracker` +
+  `linkey101/maplestory-classic-tracker-releases`; Tauri gets
+  `linkey101/maplestory-classic-tracker-tauri` +
+  `linkey101/maplestory-classic-tracker-tauri-releases`.
+- Python channel: `update-manifest.json` + `.update` assets on
+  its own releases repo — untouched until cutover, so existing
+  Python installs (including friends') keep updating normally.
+- Tauri channel: `latest.json` + NSIS updater artifacts on its
+  own releases repo, versioned 1.0.0+ (strict semver, required
+  by the plugin). Neither client reads the other's repo, so
+  there is no shared "latest" pointer.
+- There is no in-place Python→Tauri auto-update (different update
+  mechanisms and signature schemes); the switch is one manual
+  install, with data migration (Phase 6) making it lossless.
+
+## Rename (Dec 30, 2026, Bruno approved)
+The app is now plain **MapleStory Classic Tracker**: productName "MapleStory Classic Tracker", identifier `ca.clowdiacreates.maplestory-tracker` (the `.tauri-prototype` suffix dropped before any signed release, so the app data dir is final), window title and page title cleaned. Version stays 1.0.0; updater public key unchanged. Bruno also approved building the BrunoPC build package the same day.

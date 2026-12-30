@@ -1,0 +1,65 @@
+/* Design tokens extracted from the Python app theme
+ * (MapleStoryClassicAutoTracker.py class constants, v0.9.31).
+ * Single source for the Tauri UI (RESEARCH.md §8): components never
+ * hard-code colours, radii, or font sizes — they use these.
+ *
+ * Python constants:
+ *   BG #111418 · CARD #1b2027 · CARD_EDGE #2c343f · FIELD_BG #232a33
+ *   TEXT #f2f4f7 · MUTED #9aa4b2 · ACCENT #ffb454 · ACCENT_TEXT #1a1206
+ *   GREEN #4cc38a · RED #e5534b
+ * Font rule (v0.9.27): one standard body size everywhere; every size
+ * derives from --body. Change note 9 (Dec 30, 2026): the sizes are
+ * FIXED — text never scales with the window size. There is no
+ * --font-scale any more; resizing the window reflows the layout
+ * only, typography stays constant.
+ */
+:root {
+  --bg: #111418;
+  --card: #1b2027;
+  --edge: #2c343f;
+  --field: #232a33;
+  --text: #f2f4f7;
+  --muted: #9aa4b2;
+  --accent: #ffb454;
+  --accent-text: #1a1206;
+  --green: #4cc38a;
+  --red: #e5534b;
+  --rim-dim: #454f5c; /* Training tile rim, below band (v0.9.25) */
+  --map-bg: #0b0e11;
+
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-tile: 10px;
+  --radius-pill: 999px;
+
+  --body: 14px;
+  --small: 12px;
+  --label: 11px;
+  --big: 24px;
+
+  --pad-card: 12px;
+  --gap: 10px;
+  --scrollbar-w: 12px; /* Python pill scrollbar width (v0.9.22) */
+}
+
+/* Pill scrollbars, WebView2/Chromium flavour of the Python look:
+ * slim rounded thumb, no arrows, transparent track. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+*::-webkit-scrollbar { width: var(--scrollbar-w); height: var(--scrollbar-w); }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: var(--edge);
+  border-radius: var(--radius-pill);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: padding-box; border: 3px solid transparent; }
+*::-webkit-scrollbar-button { display: none; }
+*::-webkit-scrollbar-corner { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

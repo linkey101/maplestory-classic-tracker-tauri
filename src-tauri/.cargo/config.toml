@@ -1,0 +1,9 @@
+# Release-build hardening for the Windows/MSVC build (RUNTIME-
+# INSTALLER.md §2): statically link the MSVC C runtime into the exe
+# so friends' machines need no VC++ redistributable install. Scoped
+# to the Windows MSVC target only; the Linux build box is unaffected.
+# The BrunoPC Install.cmd RUSTFLAGS setting is the equivalent belt
+# and braces; this file makes the property hold for any cargo build
+# run from src-tauri, including the publish pipeline.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,0 +1,12 @@
+[package]
+name = "updater-verify"
+version = "0.1.0"
+edition = "2021"
+description = "Phase 7 negative-test harness: replicates tauri-plugin-updater's signature verification exactly (minisign-verify 0.3, the version the plugin itself uses). Test tooling only; never shipped."
+
+[workspace]
+
+[dependencies]
+minisign-verify = "0.3"
+minisign = "=0.10.0"
+base64 = "0.22"

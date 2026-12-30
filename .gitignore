@@ -1,0 +1,11 @@
+target/
+node_modules/
+dist/
+tests/.stress-dist/
+
+# Updater signing keypair (Phase 7). The public key is not a
+# secret, but it lives beside the private key; keep the whole
+# directory out of git. The private key must move to Bruno's
+# Secure Vault before the first signed release (PLAN.md).
+keys/
+*.key

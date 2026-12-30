@@ -1,0 +1,257 @@
+// App-wide UI/session state (Svelte runes module store, RESEARCH.md
+// §4). Session maths live in core.ts Session (mirrored by Rust
+// tracker-core); this module owns the single instance plus UI state
+// and config persistence. UI snapshots re-render off `tick`, bumped
+// by the 1 s UI timer and by every feed action — the frontend never
+// computes rates anywhere else.
+
+import { Session, ShadowCompare, type NpcPrices } from './core';
+import { normalizeConfig, type TrackerConfig } from './config';
+import { inTauri, invoke } from './tauri';
+import type { Build, GuideTab } from './data';
+
+const CONFIG_STORAGE_KEY = 'tracker-config';
+
+export const session = new Session();
+export const shadow = new ShadowCompare();
+
+export const ui = $state({
+  tick: 0,
+  guideOpen: false,
+  tab: 'Skills' as GuideTab,
+  className: '',
+  buildId: '',
+  feedMsg: '',
+  shadowOn: false,
+  shadowStatus: 'off',
+  shadowLast: '',
+  liveOn: false,
+  liveStatus: 'off',
+  liveSnapshot: null as null | LiveSnapshot,
+  scanResult: '',
+  runtimeProblems: [] as string[],
+  runtimeNote: '',
+  menuOpen: false,
+  panel: null as null | 'settings' | 'setup',
+  updateNote: '',
+  levelUpAt: 0,
+  // Phase 7 updater state (driven by updater.ts; the banner in
+  // App.svelte renders from this and nothing else). Statuses:
+  // idle | checking | available | uptodate | downloading |
+  // ready | error | dismissed.
+  update: {
+    status: 'idle' as string,
+    version: '',
+    notes: '',
+    percent: 0,
+    message: '',
+  },
+});
+
+/** Phase 5 live reader snapshot, emitted by Rust once per poll. */
+export interface LiveSnapshot {
+  running: boolean;
+  error?: string | null;
+  promoted: boolean;
+  promoter: {
+    looks: number; agreements: number; disagreements: number;
+    agreement_rate: number; promoted: boolean; disabled: boolean;
+  };
+  level?: number | null;
+  exp?: number | null;
+  percent?: number | null;
+  gained_exp: number;
+  kills: number;
+  pickup_mesos: number;
+  inventory_mesos: number;
+  inventory_mesos_gained: number;
+  exp_per_hour: number;
+  meso_per_hour: number;
+  active_seconds: number;
+  map?: string | null;
+  part_status: string;
+  bad_exp_warning: boolean;
+  level_up: boolean;
+  last_exp_raw: string;
+  // Phase 6 additions.
+  rates5: RatesView;
+  rates15: RatesView;
+  history_samples: Array<[number, number, number]>;
+  drops: DropsView;
+  detection: DetectionView;
+  recent_gains: Array<{ key: string; text: string; at: number }>;
+  session_id: string;
+}
+
+export interface RatesView { exp: number; meso: number; kills: number }
+
+export interface DropsView {
+  items: Array<[string, number]>;
+  total_items: number;
+  last_drop?: string | null;
+}
+
+export interface DetectionView {
+  state: string;
+  name?: string | null;
+  message: string;
+  manual: boolean;
+}
+
+export const cfg = $state<{ value: TrackerConfig }>({ value: normalizeConfig({}) });
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Persist the config through Rust in the app, localStorage in the
+ *  web preview (same normalized shape either way). */
+export function persistConfig(): void {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const snapshot = JSON.parse(JSON.stringify(cfg.value)) as TrackerConfig;
+    if (inTauri()) {
+      invoke('config_save', { config: snapshot }).catch(() => {});
+    } else {
+      try { localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(snapshot)); } catch { /* private mode */ }
+    }
+  }, 150);
+}
+
+export async function loadConfig(): Promise<void> {
+  try {
+    if (inTauri()) {
+      cfg.value = normalizeConfig(await invoke<unknown>('config_load'));
+    } else {
+      const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+      cfg.value = normalizeConfig(raw ? JSON.parse(raw) : {});
+    }
+  } catch {
+    cfg.value = normalizeConfig({});
+  }
+  ui.guideOpen = Boolean(cfg.value.settings.guide_open);
+  if (typeof cfg.value.settings.guide_build === 'string' && cfg.value.settings.guide_build) {
+    pendingBuildId = cfg.value.settings.guide_build;
+  }
+}
+
+/** Build id restored from config, applied once guide data loads. */
+export let pendingBuildId: string | null = null;
+
+export function selectBuild(build: Build | null): void {
+  if (!build) return;
+  ui.buildId = build.id;
+  ui.className = build.family;
+  if (cfg.value.settings.guide_build !== build.id) {
+    cfg.value.settings.guide_build = build.id;
+    persistConfig();
+  }
+}
+
+export function setGuideOpen(open: boolean): void {
+  ui.guideOpen = open;
+  if (cfg.value.settings.guide_open !== open) {
+    cfg.value.settings.guide_open = open;
+    persistConfig();
+  }
+}
+
+/** Quest check-offs for the current character, from the config file
+ *  (settings.quest_done, the Python key). */
+export function questDoneSet(character: string): Set<string> {
+  return new Set(cfg.value.settings.quest_done[character] ?? []);
+}
+
+export function setQuestDone(character: string, id: string, done: boolean): void {
+  const current = new Set(cfg.value.settings.quest_done[character] ?? []);
+  if (done) current.add(id); else current.delete(id);
+  cfg.value.settings.quest_done = {
+    ...cfg.value.settings.quest_done,
+    [character]: [...current].sort(),
+  };
+  persistConfig();
+}
+
+/** Saved-session rows (sessions-auto.csv shape) for the Finder
+ *  Training spot rankings. Phase 6: in the app they come from
+ *  the Rust `sessions_load` command (the same CSV the Python
+ *  app writes, migrated or live-saved); the web preview can
+ *  seed rows via localStorage for development. With no history
+ *  Training falls back to labelled estimates, exactly like
+ *  Python with an empty sessions file. */
+export const sessionData = $state<{ rows: Array<Record<string, string>> }>({ rows: [] });
+
+export async function loadSessionRows(): Promise<void> {
+  if (inTauri()) {
+    try {
+      sessionData.rows = await invoke<Array<Record<string, string>>>('sessions_load');
+    } catch { sessionData.rows = []; }
+    return;
+  }
+  try {
+    const raw = localStorage.getItem('tracker-session-rows');
+    const parsed = raw ? JSON.parse(raw) : [];
+    sessionData.rows = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    sessionData.rows = [];
+  }
+}
+
+export function sessionRows(): Array<Record<string, string>> {
+  if (inTauri()) return sessionData.rows;
+  // Web preview seam: read the localStorage seed at call time
+  // (the stress harness seeds it after mount).
+  try {
+    const raw = localStorage.getItem('tracker-session-rows');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** NPC sell prices (data/npc-prices.json), loaded once by App. */
+export const npcData = $state<{ value: NpcPrices }>({ value: { prices: {}, aliases: {} } });
+
+export function bump(): void { ui.tick++; }
+
+/** Level-up sound: Python beeps 880 Hz for 180 ms (winsound).
+ *  WebAudio is the web equivalent; failures stay silent. */
+function beepLevelUp(): void {
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.2);
+    osc.onended = () => void ctx.close();
+  } catch { /* audio unavailable: the banner still shows */ }
+}
+
+/** The one live-snapshot handler (Setup registers the Tauri
+ *  listener with it): status line, level-up banner + beep. */
+export function handleLiveSnapshot(s: LiveSnapshot): void {
+  ui.liveSnapshot = s;
+  ui.liveStatus = s.error ? s.error
+    : s.promoted ? 'live · render reader promoted'
+    : `live · earning promotion · ${s.promoter.looks}/200 looks · ${(s.promoter.agreement_rate * 100).toFixed(1)}% agreement`;
+  if (s.level_up) {
+    ui.levelUpAt = Date.now();
+    if (cfg.value.settings.level_sound) beepLevelUp();
+  }
+  bump();
+}
+
+export function toggleStart(): void {
+  if (session.running) session.pause(); else session.start();
+  bump();
+}
+
+export function resetSession(): void {
+  session.reset();
+  bump();
+}

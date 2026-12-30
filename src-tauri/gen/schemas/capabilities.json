@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Prototype window permissions. No shell, no fs, no network plugins.","local":true,"windows":["main"],"permissions":["core:default"]}}

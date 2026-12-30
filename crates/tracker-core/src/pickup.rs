@@ -1,0 +1,1191 @@
+//! Pickup feed parsing + occurrence tracking + inventory meso
+//! reconciliation, ported from the Python app.
+//!
+//! The Dec 26, 2026 overcount rules live here: a fading feed
+//! line is identified by fingerprint (kind + canonical item
+//! name, amount removed), credited once at the mode of its
+//! reads, repaired when an unclosed paren glues a digit on, and
+//! held for repeat confirmation when the amount is an outlier
+//! against the recent median. Categories never cross: EXP
+//! events from the feed NEVER add to session EXP (that comes
+//! only from the EXP bar through ExpTracker).
+
+use crate::levelmath::{sequence_quick_ratio, sequence_ratio};
+use regex::Regex;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::LazyLock;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PickupEvent {
+    pub kind: &'static str, // "meso" | "exp" | "item"
+    pub amount: i64,
+    pub name: String,
+    pub raw: String,
+    pub confidence: f64,
+    pub closed: bool,
+    pub is_adjustment: bool,
+}
+
+impl PickupEvent {
+    pub fn new(kind: &'static str, amount: i64) -> PickupEvent {
+        PickupEvent { kind, amount, name: String::new(), raw: String::new(),
+                      confidence: 1.0, closed: true, is_adjustment: false }
+    }
+
+    /// Line identity with the amount removed (Python
+    /// `PickupEvent.fingerprint`).
+    pub fn fingerprint(&self) -> String {
+        let name = normalize_name(&self.name);
+        format!("{}:{}", self.kind, name)
+    }
+
+    /// Category + amount + name (Python `PickupEvent.key`).
+    pub fn key(&self) -> String {
+        let name = normalize_name(&self.name);
+        format!("{}:{}:{}", self.kind, self.amount, name)
+    }
+}
+
+fn normalize_name(name: &str) -> String {
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
+    RE.replace_all(&name.to_lowercase(), " ").trim().to_string()
+}
+
+const GAINED: &str = r"(?:ga[il1]ned|earned|received|obtained|acquired|got)";
+pub const MESO_WORD: &str = r"mes[0o]s?";
+const EXP_WORD: &str = r"(?:exper[il1]ence|exp)";
+const AMOUNT: &str = r"\+?\s*([0-9][0-9,\.]{0,12})";
+const EARNED: &str = r"(?:earned|eared|parted|entod|eanged|searqed|ear\w{0,3}ed|armed|smeared|peathed|earn\s*-\s*d|hed)";
+const CATEGORY_TAG: &str = r"\(\s*[A-Za-z]{2,6}[^)]*\)";
+
+fn ci(pattern: String) -> Regex {
+    regex::RegexBuilder::new(&pattern)
+        .case_insensitive(true)
+        .build()
+        .unwrap()
+}
+
+static ITEM_X_EARNED: LazyLock<Regex> = LazyLock::new(|| {
+    ci(format!(r"(.+?)\s*(?:[x×»]|\bv)\s*([0-9lI]{{1,3}})\s*@?\s*(?:{EARNED})\b"))
+});
+static ITEM_X_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    ci(format!(r"(.+?)\s*[x×»]\s*([0-9lI]{{1,3}})\s*[.!]?\s*{CATEGORY_TAG}"))
+});
+static ITEM_NOQTY: LazyLock<Regex> = LazyLock::new(|| {
+    ci(format!(r"(.+?)[!.\s]+{EARNED}\b[^A-Za-z0-9(]{{0,3}}{CATEGORY_TAG}"))
+});
+static GAINED_ITEM: LazyLock<Regex> = LazyLock::new(|| {
+    ci(format!(r"{GAINED}\s+an?\s+item\s*[:\(]?\s*(.+?)\)?\s*$"))
+});
+static GAINED_ITEM_QTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(.*?)\s*[x×]\s*(\d{1,3})$").unwrap());
+static GAINED_X: LazyLock<Regex> = LazyLock::new(|| {
+    ci(format!(r"{GAINED}\s+(?:an?\s+)?(.+?)\s*[x×]\s*(\d{{1,3}})\b"))
+});
+static EXP_FALLBACK: LazyLock<Regex> = LazyLock::new(|| {
+    ci(format!(r"\b{EXP_WORD}\b[^0-9+]{{0,8}}{AMOUNT}"))
+});
+static AMOUNT_CLOSED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\(\[\{]\s*([+#]?\s*[0-9sSoOlI|BgqZz][0-9sSoOlI|BgqZz\s,\.]{0,8}?)\s*[\)\]\}]")
+        .unwrap()
+});
+static AMOUNT_OPEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[+#]\s*([0-9sSoOlI|BgqZz][0-9sSoOlI|BgqZz\s,\.]{0,8})").unwrap()
+});
+static TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z]+").unwrap());
+static MESO_50S: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:50s|os)\b[^0-9]{0,6}\(\+").unwrap());
+static CLEAN_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
+    ci(format!(r"^you\s+have\s+{GAINED}\s+(?:an?\s+)?"))
+});
+static GAINED_WORD: LazyLock<Regex> = LazyLock::new(|| ci(format!(r"\b{GAINED}\b")));
+static NON_ITEM_CHARS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[^A-Za-z0-9' .\-]").unwrap());
+static WS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+static SQUASH_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
+
+pub const COMMON_ITEMS: &[&str] = &[
+    "Leaf", "Slime Bubble", "Tree Branch", "Squishy Liquid",
+    "Red Potion", "Blue Potion", "Exp Potion", "Orange Potion", "White Potion",
+    "Mana Elixir", "Elixir", "Power Elixir", "Sunrise Dew",
+    "Sunset Dew", "Pure Water", "Unagi", "Watermelon",
+    "Bronze Ore", "Steel Ore", "Mithril Ore", "Adamantium Ore",
+    "Silver Ore", "Gold Ore", "Orihalcon Ore", "Lidium Ore",
+    "Garnet Ore", "Amethyst Ore", "Aquamarine Ore", "Emerald Ore",
+    "Opal Ore", "Sapphire Ore", "Topaz Ore", "Diamond Ore",
+    "Black Crystal Ore", "Power Crystal Ore", "Wisdom Crystal Ore",
+    "DEX Crystal Ore", "LUK Crystal Ore", "Dark Crystal Ore",
+    "Bronze Plate", "Steel Plate", "Mithril Plate",
+    "Adamantium Plate", "Silver Plate", "Gold Plate",
+    "Orihalcon Plate", "Lidium Plate",
+    "Screw", "Spring", "Leather", "Dragon Skin", "Dragon Scale",
+    "Dragon Spirit", "Mystic Powder", "Magic Powder",
+    "Summoning Rock", "Magic Rock", "All Cure Potion",
+    "Drake's Blood", "Drake's Meat", "Wild Boar's Tooth",
+    "Jr. Necki Skin", "Octopus Leg", "Pig's Head", "Ribbon Pig's Head",
+    "Snail Shell", "Blue Snail Shell", "Red Snail Shell",
+    "Mushroom Spore", "Orange Mushroom Cap", "Green Mushroom Cap",
+    "Blue Mushroom Cap", "Horny Mushroom Cap",
+    "Zombie Mushroom Cap", "Bubbling's Huge Bubble", "Stirge Wing",
+    "Firewood", "Evil Eye Tail", "Curse Eye Tail",
+    "Iron Hog's Metal Hoof", "Fairy's Wing", "Ligator Skin",
+    "Fire Boar Tooth", "Lupin Banana", "Cursed Doll",
+    "Wraith's Cloth", "Jr. Wraith's Cloth", "Drake Skull",
+    "Tauromacis Horn", "Taurospear Horn", "Stone Golem Rubble",
+    "Dark Stone Golem Rubble", "Wooden Mask", "Rocky Mask",
+];
+
+/// Known item dictionary: COMMON_ITEMS plus monster drops from
+/// monsters.json (Python `known_item_names`).
+#[derive(Debug)]
+pub struct KnownItems {
+    pub names: Vec<String>,
+    squashes: Vec<(String, String)>,
+    cache: std::cell::RefCell<HashMap<String, (String, f64)>>,
+}
+
+impl KnownItems {
+    pub fn new(monster_drops: &[String]) -> KnownItems {
+        let mut names: Vec<String> = COMMON_ITEMS.iter().map(|s| s.to_string()).collect();
+        for drop in monster_drops {
+            let d = drop.trim();
+            if !d.is_empty() && !names.iter().any(|n| n == d) {
+                names.push(d.to_string());
+            }
+        }
+        let squashes = names.iter().map(|n| (n.clone(), squash(n))).collect();
+        KnownItems { names, squashes, cache: Default::default() }
+    }
+
+    pub fn from_monsters_json(text: &str) -> KnownItems {
+        let mut drops = Vec::new();
+        if let Ok(doc) = serde_json::from_str::<serde_json::Value>(text) {
+            if let Some(monsters) = doc.get("monsters").and_then(|m| m.as_array()) {
+                for monster in monsters {
+                    if let Some(list) = monster.get("drops").and_then(|d| d.as_array()) {
+                        for drop in list {
+                            if let Some(s) = drop.as_str() {
+                                drops.push(s.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        KnownItems::new(&drops)
+    }
+
+    /// Python `canonical_item_name` (cached).
+    pub fn canonical(&self, raw_name: &str) -> (String, f64) {
+        if let Some(hit) = self.cache.borrow().get(raw_name) {
+            return hit.clone();
+        }
+        let result = self.canonical_uncached(raw_name);
+        let mut cache = self.cache.borrow_mut();
+        if cache.len() > 512 {
+            cache.clear();
+        }
+        cache.insert(raw_name.to_string(), result.clone());
+        result
+    }
+
+    fn canonical_uncached(&self, raw_name: &str) -> (String, f64) {
+        let cleaned0 = clean_item_name(raw_name);
+        let cleaned = NON_ITEM_CHARS.replace_all(&cleaned0, " ");
+        let cleaned = WS_RE.replace_all(&cleaned, " ");
+        let cleaned = cleaned.trim_matches(|c| c == ' ' || c == '.' || c == '-').to_string();
+        if cleaned.is_empty() {
+            return (String::new(), 0.0);
+        }
+        let words: Vec<&str> = cleaned.split(' ').filter(|w| !w.is_empty()).collect();
+        let mut candidates: Vec<String> = (1..=4.min(words.len()))
+            .map(|n| words[words.len() - n..].join(" "))
+            .collect();
+        candidates.push(cleaned.clone());
+        let cand_squashes: Vec<String> =
+            candidates.iter().map(|c| squash(c)).filter(|s| !s.is_empty()).collect();
+        let mut best_name = String::new();
+        let mut best_ratio = 0.0f64;
+        for (known, known_squash) in &self.squashes {
+            for cand_squash in &cand_squashes {
+                let ratio = if cand_squash == known_squash {
+                    return (known.clone(), 1.0);
+                } else if known_squash.len() >= 4 && cand_squash.contains(known_squash.as_str()) {
+                    0.95
+                } else {
+                    let (shorter, longer) = if cand_squash.len() <= known_squash.len() {
+                        (cand_squash.len(), known_squash.len())
+                    } else {
+                        (known_squash.len(), cand_squash.len())
+                    };
+                    if longer > 0
+                        && (2.0 * shorter as f64 / (shorter + longer) as f64)
+                            < f64::max(0.60, best_ratio)
+                    {
+                        continue;
+                    }
+                    if sequence_quick_ratio(cand_squash, known_squash)
+                        < 0.60f64.max(best_ratio)
+                    {
+                        continue;
+                    }
+                    sequence_ratio(cand_squash, known_squash)
+                };
+                if cand_squash.len() < 4 && ratio < 0.75 {
+                    continue;
+                }
+                if ratio > best_ratio {
+                    best_name = known.clone();
+                    best_ratio = ratio;
+                }
+            }
+        }
+        if best_ratio >= 0.60 {
+            return (best_name, best_ratio);
+        }
+        (words[words.len().saturating_sub(4)..].join(" "), 0.5)
+    }
+}
+
+fn squash(text: &str) -> String {
+    SQUASH_RE.replace_all(&text.to_lowercase(), "").to_string()
+}
+
+fn word_similar(token: &str, target: &str, threshold: f64) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    if token == target || token.contains(target) || target.contains(token) {
+        return true;
+    }
+    sequence_ratio(token, target) >= threshold
+}
+
+/// Python `_clean_item_name`.
+pub fn clean_item_name(name: &str) -> String {
+    let stripped = CLEAN_PREFIX.replace(name.trim(), "");
+    let trimmed = stripped.trim_matches(|c| " .:-+()[]!¥".contains(c));
+    WS_RE.replace_all(trimmed, " ").to_string()
+}
+
+fn valid_item_name(name: &str) -> bool {
+    if !(2..=60).contains(&name.chars().count()) {
+        return false;
+    }
+    let lowered = name.to_lowercase();
+    if ["meso", "mesos", "exp", "experience", "item"].contains(&lowered.as_str()) {
+        return false;
+    }
+    if GAINED_WORD.is_match(&lowered) {
+        return false;
+    }
+    if name.contains(':') || name.contains('[') {
+        return false;
+    }
+    name.chars().any(|c| c.is_alphabetic())
+}
+
+fn repair_amount_char(c: char) -> char {
+    match c {
+        's' | 'S' => '5',
+        'O' | 'o' => '0',
+        'l' | 'I' | '|' => '1',
+        'B' => '8',
+        'g' | 'q' => '9',
+        'Z' | 'z' => '2',
+        _ => c,
+    }
+}
+
+/// Python `_parse_amount_token`: (value) with digit repair and
+/// the leading-4-is-a-plus rule.
+pub fn parse_amount_token(token: &str) -> Option<i64> {
+    let text = token.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let has_plus = text.starts_with('+') || text.starts_with('#');
+    let mut digits: String = text
+        .chars()
+        .map(repair_amount_char)
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    if !has_plus && digits.len() >= 3 && digits.starts_with('4') {
+        digits.remove(0);
+    }
+    if digits.len() > 7 {
+        return None;
+    }
+    let value: i64 = digits.parse().ok()?;
+    if value > 0 && value < 10_000_000 {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+/// Python `_amount_details`: (amount, closed).
+pub fn amount_details(raw: &str) -> (Option<i64>, bool) {
+    if let Some(m) = AMOUNT_CLOSED.captures(raw) {
+        return (parse_amount_token(m.get(1).unwrap().as_str()), true);
+    }
+    if let Some(m) = AMOUNT_OPEN.captures(raw) {
+        let token = format!("+{}", m.get(1).unwrap().as_str());
+        return (parse_amount_token(&token), false);
+    }
+    (None, true)
+}
+
+/// (has_meso, has_exp, gained_like, received_like), Python
+/// `_segment_signals`.
+pub fn segment_signals(raw: &str) -> (bool, bool, bool, bool) {
+    let lower = raw.to_lowercase();
+    let tokens: Vec<&str> = TOKEN_RE.find_iter(&lower).map(|m| m.as_str()).collect();
+    let has_meso = tokens.iter().any(|t| {
+        word_similar(t, "mesos", 0.5) || t.ends_with("mesos") || t.ends_with("mesas")
+    });
+    let has_exp = tokens.iter().any(|t| {
+        ["exp", "erp", "exf", "eap", "herp", "experience"].contains(t)
+            || t.contains("exp")
+            || t.contains("herp")
+    });
+    let gained_like = tokens
+        .iter()
+        .any(|t| word_similar(t, "gained", 0.55) || *t == "have" || *t == "gaine");
+    let received_like = tokens
+        .iter()
+        .any(|t| word_similar(t, "received", 0.55) || t.contains("ceiv"));
+    let mut has_meso = has_meso;
+    if !has_meso && gained_like && MESO_50S.is_match(&lower) {
+        has_meso = true;
+    }
+    (has_meso, has_exp, gained_like, received_like)
+}
+
+fn item_event(known: &KnownItems, name: &str, qty: i64, raw: &str) -> Option<PickupEvent> {
+    if name.contains(':') || name.contains('[') {
+        return None;
+    }
+    let (canonical, confidence) = known.canonical(name);
+    if !canonical.is_empty() && valid_item_name(&canonical) && (1..=99).contains(&qty) {
+        let mut ev = PickupEvent::new("item", qty);
+        ev.name = canonical;
+        ev.raw = raw.to_string();
+        ev.confidence = confidence;
+        return Some(ev);
+    }
+    None
+}
+
+/// Parse one pickup-feed segment (Python `parse_pickup_line`).
+pub fn parse_pickup_line(known: &KnownItems, line: &str) -> Option<PickupEvent> {
+    let raw = line.trim();
+    if raw.is_empty() || raw.contains(':') || raw.contains('：') {
+        return None;
+    }
+    let (has_meso, has_exp, gained_like, received_like) = segment_signals(raw);
+    if has_meso && has_exp {
+        return None;
+    }
+
+    if let Some(item) = ITEM_X_EARNED.captures(raw).or_else(|| ITEM_X_TAG.captures(raw)) {
+        let qty_text = item.get(2).unwrap().as_str().to_lowercase()
+            .replace('l', "1").replace('i', "1");
+        let qty: i64 = qty_text.parse().ok()?;
+        return item_event(known, item.get(1).unwrap().as_str(), qty, raw);
+    }
+
+    if let Some(item) = ITEM_NOQTY.captures(raw) {
+        if !has_meso && !has_exp {
+            return item_event(known, item.get(1).unwrap().as_str(), 1, raw);
+        }
+        // Signals say meso/EXP: fall through like Python does.
+    }
+
+    let (amount, amount_closed) = amount_details(raw);
+    if has_meso && (gained_like || received_like || amount.is_some()) {
+        if let Some(amount) = amount {
+            if amount < 10_000_000 {
+                let mut ev = PickupEvent::new("meso", amount);
+                ev.raw = raw.to_string();
+                ev.confidence = if gained_like { 0.9 } else { 0.7 };
+                ev.closed = amount_closed;
+                return Some(ev);
+            }
+        }
+        return None;
+    }
+
+    if has_exp || (received_like && amount.is_some()) {
+        let mut amount = amount;
+        let mut amount_closed = amount_closed;
+        if amount.is_none() {
+            if let Some(m) = EXP_FALLBACK.captures(raw) {
+                amount = parse_amount_token(m.get(1).unwrap().as_str());
+                amount_closed = true;
+            }
+        }
+        if let Some(amount) = amount {
+            if amount < 10_000_000 {
+                let mut ev = PickupEvent::new("exp", amount);
+                ev.raw = raw.to_string();
+                ev.confidence = if has_exp { 0.95 } else { 0.7 };
+                ev.closed = amount_closed;
+                return Some(ev);
+            }
+        }
+        return None;
+    }
+
+    if let Some(item) = GAINED_ITEM.captures(raw) {
+        let mut name = clean_item_name(item.get(1).unwrap().as_str());
+        let mut qty = 1i64;
+        if let Some(qm) = GAINED_ITEM_QTY.captures(&name) {
+            let g1 = qm.get(1).unwrap().as_str().to_string();
+            let g2 = qm.get(2).unwrap().as_str().to_string();
+            name = clean_item_name(&g1);
+            qty = g2.parse().unwrap_or(1);
+        }
+        return item_event(known, &name, qty, raw);
+    }
+
+    if let Some(item) = GAINED_X.captures(raw) {
+        let qty: i64 = item.get(2).unwrap().as_str().parse().ok()?;
+        return item_event(known, item.get(1).unwrap().as_str(), qty, raw);
+    }
+
+    None
+}
+
+/// Python `parse_pickup_text`: lines, then " | " segments.
+pub fn parse_pickup_text(known: &KnownItems, text: &str) -> Vec<PickupEvent> {
+    let mut events = Vec::new();
+    for line in text.lines() {
+        for segment in line.split(" | ") {
+            if let Some(event) = parse_pickup_line(known, segment) {
+                events.push(event);
+            }
+        }
+    }
+    events
+}
+
+// ------------------------------------------------------------ PickupTotals
+
+/// Session totals from confirmed pickup events (Python
+/// `PickupTotals`). EXP here counts pickup EXP LINES only; the
+/// headline EXP gained never comes from this struct.
+#[derive(Debug, Default, Clone)]
+pub struct PickupTotals {
+    pub meso_total: i64,
+    pub exp_total: i64,
+    pub exp_events: u64,
+    pub items: BTreeMap<String, i64>,
+    pub last_drop_name: String,
+    pub last_drop_qty: i64,
+    seq: u64,
+    last_seen: HashMap<String, u64>,
+}
+
+impl PickupTotals {
+    pub fn reset(&mut self) {
+        *self = PickupTotals::default();
+    }
+
+    pub fn total_items(&self) -> i64 {
+        self.items.values().sum()
+    }
+
+    pub fn apply(&mut self, event: &PickupEvent) -> bool {
+        match event.kind {
+            "meso" => self.meso_total += event.amount,
+            "exp" => {
+                self.exp_total += event.amount;
+                if !event.is_adjustment {
+                    self.exp_events += 1;
+                }
+            }
+            "item" if !event.name.is_empty() => {
+                let entry = self.items.entry(event.name.clone()).or_insert(0);
+                *entry += event.amount;
+                if *entry <= 0 {
+                    self.items.remove(&event.name);
+                }
+                if !event.is_adjustment {
+                    self.seq += 1;
+                    self.last_seen.insert(event.name.clone(), self.seq);
+                    self.last_drop_name = event.name.clone();
+                    self.last_drop_qty = event.amount;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Top drops by count, most recently picked up first on ties.
+    pub fn sorted_drops(&self, limit: usize) -> Vec<(String, i64)> {
+        let mut ranked: Vec<(String, i64)> =
+            self.items.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        ranked.sort_by(|a, b| {
+            (a.1, self.last_seen.get(&a.0).copied().unwrap_or(0))
+                .cmp(&(b.1, self.last_seen.get(&b.0).copied().unwrap_or(0)))
+                .reverse()
+        });
+        ranked.truncate(limit);
+        ranked
+    }
+}
+
+/// Python `meso_source`: (amount, label).
+pub fn meso_source(pickup_total: i64, inventory_gained: i64) -> (i64, &'static str) {
+    if pickup_total > 0 && inventory_gained > 0 {
+        let divergence = (pickup_total - inventory_gained).abs() as f64
+            / pickup_total.max(inventory_gained) as f64;
+        if divergence > 0.25 {
+            return (inventory_gained, "inventory");
+        }
+        return (pickup_total, "pickup feed");
+    }
+    if pickup_total > 0 {
+        return (pickup_total, "pickup feed");
+    }
+    if inventory_gained > 0 {
+        return (inventory_gained, "inventory");
+    }
+    (0, "none yet")
+}
+
+/// Python `inventory_rate_delta`.
+pub fn inventory_rate_delta(previous_gained: i64, new_gained: i64, pickup_total: i64) -> i64 {
+    if pickup_total > 0 {
+        return 0;
+    }
+    (new_gained - previous_gained).max(0)
+}
+
+/// Python `current_mesos_estimate`: (estimate, picked since read).
+pub fn current_mesos_estimate(
+    inventory_last: Option<i64>,
+    picked_total: i64,
+    picked_at_read: Option<i64>,
+) -> Option<(i64, i64)> {
+    let last = inventory_last?;
+    let since = picked_at_read.map_or(0, |at| (picked_total - at).max(0));
+    Some((last + since, since))
+}
+
+// ------------------------------------------------------------ FrameLineTracker
+
+#[derive(Debug, Clone)]
+struct Occurrence {
+    fingerprint: String,
+    kind: &'static str,
+    name: String,
+    first_seen: f64,
+    last_seen: f64,
+    amounts: Vec<(i64, u64)>,
+    clean_reads: Vec<(i64, u64)>,
+    frames: u64,
+    credited: Option<i64>,
+    confidence: f64,
+}
+
+fn counter_add(counter: &mut Vec<(i64, u64)>, amount: i64) {
+    if let Some(entry) = counter.iter_mut().find(|(a, _)| *a == amount) {
+        entry.1 += 1;
+    } else {
+        counter.push((amount, 1));
+    }
+}
+
+fn counter_get(counter: &[(i64, u64)], amount: i64) -> u64 {
+    counter.iter().find(|(a, _)| *a == amount).map(|(_, c)| *c).unwrap_or(0)
+}
+
+/// Repeated OCR frames of a fading pickup feed -> credited
+/// occurrences only (Python `FrameLineTracker`, v0.4.9 rules).
+#[derive(Debug)]
+pub struct FrameLineTracker {
+    pub confirm_frames: u32,
+    pub occurrences: Vec<Occurrence>,
+    pub decisions: Vec<String>,
+    history: HashMap<&'static str, VecDeque<i64>>,
+    clock: f64,
+}
+
+impl Default for FrameLineTracker {
+    fn default() -> Self {
+        let mut history = HashMap::new();
+        history.insert("meso", VecDeque::new());
+        history.insert("exp", VecDeque::new());
+        FrameLineTracker {
+            confirm_frames: 2,
+            occurrences: Vec::new(),
+            decisions: Vec::new(),
+            history,
+            clock: 0.0,
+        }
+    }
+}
+
+impl FrameLineTracker {
+    pub fn reset(&mut self) {
+        *self = FrameLineTracker { confirm_frames: self.confirm_frames, ..Default::default() };
+    }
+
+    pub fn drain_decisions(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.decisions)
+    }
+
+    fn median(&self, kind: &str) -> Option<f64> {
+        let history = self.history.get(kind)?;
+        if history.len() < 2 {
+            return None;
+        }
+        let mut ordered: Vec<i64> = history.iter().copied().collect();
+        ordered.sort();
+        Some(ordered[ordered.len() / 2] as f64)
+    }
+
+    fn repair_amount(
+        &mut self,
+        event: &PickupEvent,
+        active: &[(Option<i64>, Vec<(i64, u64)>)],
+    ) -> i64 {
+        let amount = event.amount;
+        if event.closed || amount < 100 {
+            return amount;
+        }
+        let stripped = amount / 10;
+        if stripped <= 0 {
+            return amount;
+        }
+        let median = self.median(event.kind);
+        let cap = median.map_or(200.0, |m| 200.0f64.max(8.0 * m));
+        let matches_active = active.iter().any(|(credited, amounts)| {
+            *credited == Some(stripped) || counter_get(amounts, stripped) > 0
+        });
+        let median_rule = median.map_or(false, |m| {
+            amount as f64 > 3.0 * m && 3.0 * m >= stripped as f64
+        });
+        if matches_active || amount as f64 > cap || median_rule {
+            self.decisions.push(format!(
+                "repair {} {}->{} (unclosed paren) fp={}",
+                event.kind,
+                amount,
+                stripped,
+                event.fingerprint()
+            ));
+            return stripped;
+        }
+        amount
+    }
+
+    fn outlier_need(&self, kind: &str, amount: i64) -> u32 {
+        Self::outlier_need_with_median(kind, amount, self.median(kind))
+    }
+
+    fn outlier_need_with_median(kind: &str, amount: i64, median: Option<f64>) -> u32 {
+        if kind == "item" {
+            return 1;
+        }
+        let Some(median) = median else { return 1 };
+        if amount as f64 > f64::max(200.0, 8.0 * median) {
+            return 3;
+        }
+        if amount as f64 > 3.0 * median || (amount as f64) * 3.0 < median {
+            return 2;
+        }
+        1
+    }
+
+    fn mode(amounts: &[(i64, u64)]) -> i64 {
+        let top = amounts.iter().map(|(_, c)| *c).max().unwrap_or(0);
+        let candidates: Vec<i64> = amounts
+            .iter()
+            .filter(|(_, c)| *c == top)
+            .map(|(a, _)| *a)
+            .collect();
+        if candidates.len() == 1 {
+            return candidates[0];
+        }
+        let mut reads: Vec<i64> = amounts
+            .iter()
+            .flat_map(|(a, c)| std::iter::repeat(*a).take(*c as usize))
+            .collect();
+        reads.sort();
+        let median = reads[reads.len() / 2];
+        *candidates
+            .iter()
+            .min_by_key(|a| ((**a - median).abs(), **a))
+            .unwrap()
+    }
+
+    fn similar(first: i64, second: i64) -> bool {
+        if first == second {
+            return true;
+        }
+        (first - second).abs() as f64 <= 2.0f64.max(0.25 * first.max(second) as f64)
+    }
+
+    fn clean_similar_count(occ: &Occurrence, mode: i64) -> u64 {
+        occ.clean_reads
+            .iter()
+            .filter(|(a, _)| Self::similar(*a, mode))
+            .map(|(_, c)| *c)
+            .sum()
+    }
+
+    /// Identical frame hash: lines are still on screen (Python
+    /// `touch_unchanged`).
+    pub fn touch_unchanged(&mut self, events: &[PickupEvent], now: f64) -> Vec<PickupEvent> {
+        self.update(events, Some(now), true)
+    }
+
+    pub fn update(
+        &mut self,
+        events: &[PickupEvent],
+        now: Option<f64>,
+        unchanged: bool,
+    ) -> Vec<PickupEvent> {
+        let now = match now {
+            Some(n) => {
+                self.clock = n;
+                n
+            }
+            None => {
+                self.clock += 0.7;
+                self.clock
+            }
+        };
+        let mut credited: Vec<PickupEvent> = Vec::new();
+        if unchanged {
+            for occ in &mut self.occurrences {
+                occ.last_seen = now;
+            }
+            if events.is_empty() {
+                return credited;
+            }
+        } else {
+            self.occurrences
+                .retain(|occ| now - occ.last_seen <= 2.5);
+        }
+
+        // Group by fingerprint, preserving first-seen order.
+        let mut groups: Vec<(String, Vec<PickupEvent>)> = Vec::new();
+        for event in events {
+            let fp = event.fingerprint();
+            if let Some((_, group)) = groups.iter_mut().find(|(f, _)| *f == fp) {
+                group.push(event.clone());
+            } else {
+                groups.push((fp, vec![event.clone()]));
+            }
+        }
+
+        for (fingerprint, group) in groups {
+            let active_idx: Vec<usize> = self
+                .occurrences
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| o.fingerprint == fingerprint)
+                .map(|(i, _)| i)
+                .collect();
+            let active_facts: Vec<(Option<i64>, Vec<(i64, u64)>)> = active_idx
+                .iter()
+                .map(|&i| {
+                    let occ = &self.occurrences[i];
+                    (occ.credited, occ.amounts.clone())
+                })
+                .collect();
+            let mut reads: Vec<(PickupEvent, i64)> = group
+                .iter()
+                .map(|e| (e.clone(), self.repair_amount(e, &active_facts)))
+                .collect();
+            let n_active = active_idx.len();
+            let mut unmatched: Vec<usize> = active_idx.clone();
+            // pairs: (event, amount, occurrence index)
+            let mut pairs: Vec<(PickupEvent, i64, Option<usize>)> =
+                reads.drain(..).map(|(e, a)| (e, a, None)).collect();
+            for exact in [true, false] {
+                for pi in 0..pairs.len() {
+                    if pairs[pi].2.is_some() {
+                        continue;
+                    }
+                    let amount = pairs[pi].1;
+                    let mut found: Option<usize> = None;
+                    for (pos, &oi) in unmatched.iter().enumerate() {
+                        let occ = &self.occurrences[oi];
+                        let known = occ.credited.unwrap_or_else(|| Self::mode(&occ.amounts));
+                        let hit = if exact {
+                            amount == known
+                        } else {
+                            Self::similar(amount, known)
+                        };
+                        if hit {
+                            found = Some(pos);
+                            break;
+                        }
+                    }
+                    if let Some(pos) = found {
+                        let oi = unmatched.remove(pos);
+                        pairs[pi].2 = Some(oi);
+                    }
+                }
+            }
+            let mut spare = unmatched.clone();
+            for pi in 0..pairs.len() {
+                if pairs[pi].2.is_none() && !spare.is_empty() {
+                    let (event, amount, _) = &pairs[pi];
+                    if pairs.len() <= n_active
+                        && (!event.closed
+                            || event.confidence < 0.9
+                            || self.outlier_need(event.kind, *amount) > 1)
+                    {
+                        pairs[pi].2 = Some(spare.remove(0));
+                    }
+                }
+            }
+
+            for (event, amount, occ_idx) in pairs {
+                let median_before = self.median(event.kind);
+                let oi = match occ_idx {
+                    Some(i) => i,
+                    None => {
+                        self.occurrences.push(Occurrence {
+                            fingerprint: fingerprint.clone(),
+                            kind: event.kind,
+                            name: event.name.clone(),
+                            first_seen: now,
+                            last_seen: now,
+                            amounts: Vec::new(),
+                            clean_reads: Vec::new(),
+                            frames: 0,
+                            credited: None,
+                            confidence: event.confidence,
+                        });
+                        self.occurrences.len() - 1
+                    }
+                };
+                let (mode, need, clean_similar, was_credited, conf_now, frames_now) = {
+                    let occ = &mut self.occurrences[oi];
+                    occ.last_seen = now;
+                    occ.frames += 1;
+                    counter_add(&mut occ.amounts, amount);
+                    if event.closed {
+                        counter_add(&mut occ.clean_reads, amount);
+                    }
+                    occ.confidence = occ.confidence.max(event.confidence);
+                    let mode = Self::mode(&occ.amounts);
+                    let need = Self::outlier_need_with_median(event.kind, mode, median_before);
+                    let clean_similar = Self::clean_similar_count(occ, mode);
+                    (mode, need, clean_similar, occ.credited, occ.confidence, occ.frames)
+                };
+                if need > 1 && clean_similar < need as u64 {
+                    self.decisions.push(format!(
+                        "outlier-hold {} +{} mode={} clean={}/{} fp={}",
+                        event.kind, amount, mode, clean_similar, need, fingerprint
+                    ));
+                    continue;
+                }
+                match was_credited {
+                    None => {
+                        let strong = conf_now >= 0.6;
+                        if !strong && frames_now < self.confirm_frames as u64 {
+                            continue;
+                        }
+                        self.occurrences[oi].credited = Some(mode);
+                        if let Some(history) = self.history.get_mut(event.kind) {
+                            history.push_back(mode);
+                            while history.len() > 20 {
+                                history.pop_front();
+                            }
+                        }
+                        self.decisions.push(format!(
+                            "credit {} +{} fp={}",
+                            event.kind, mode, fingerprint
+                        ));
+                        let mut ev = PickupEvent::new(event.kind, mode);
+                        ev.name = event.name.clone();
+                        ev.raw = event.raw.clone();
+                        ev.confidence = event.confidence;
+                        ev.closed = event.closed;
+                        credited.push(ev);
+                    }
+                    Some(previous) if mode != previous => {
+                        let delta = mode - previous;
+                        if counter_get(&self.occurrences[oi].amounts, mode) >= 2 {
+                            self.occurrences[oi].credited = Some(mode);
+                            self.decisions.push(format!(
+                                "adjust {} {:+} to +{} fp={}",
+                                event.kind, delta, mode, fingerprint
+                            ));
+                            let mut ev = PickupEvent::new(event.kind, delta);
+                            ev.name = event.name.clone();
+                            ev.raw = event.raw.clone();
+                            ev.confidence = event.confidence;
+                            ev.closed = event.closed;
+                            ev.is_adjustment = true;
+                            credited.push(ev);
+                        } else {
+                            self.decisions.push(format!(
+                                "duplicate {} +{} (mode wobble, credited +{}) fp={}",
+                                event.kind, amount, previous, fingerprint
+                            ));
+                        }
+                    }
+                    Some(_) => {
+                        self.decisions.push(format!(
+                            "duplicate {} +{} fp={}",
+                            event.kind, amount, fingerprint
+                        ));
+                    }
+                }
+            }
+        }
+        credited
+    }
+}
+
+// ------------------------------------------------------------ MesoInventoryTracker
+
+/// Inventory meso total acceptance (Python
+/// `MesoInventoryTracker`): repeat tiers 2 / 3 / 8, excluded
+/// shop-window reads re-baseline so a sale never credits.
+#[derive(Debug, Default, Clone)]
+pub struct MesoInventoryTracker {
+    pub baseline: Option<i64>,
+    pub last: Option<i64>,
+    pub readings: u64,
+    pub excluded_reads: u64,
+    pending: Option<i64>,
+    pending_count: u32,
+    rebaseline_pending: bool,
+}
+
+impl MesoInventoryTracker {
+    pub fn gained(&self) -> i64 {
+        match (self.baseline, self.last) {
+            (Some(b), Some(l)) => l - b,
+            _ => 0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = MesoInventoryTracker::default();
+    }
+
+    pub fn update(&mut self, value: Option<i64>, excluded: bool) -> bool {
+        if excluded {
+            self.excluded_reads += 1;
+            self.pending = None;
+            self.pending_count = 0;
+            self.rebaseline_pending = true;
+            return false;
+        }
+        let Some(value) = value else { return false };
+        let value = value.clamp(0, 2_147_483_647);
+        if value == self.last.unwrap_or(i64::MIN) && self.last.is_some() {
+            self.pending = None;
+            self.pending_count = 0;
+            self.rebaseline_pending = false;
+            return true;
+        }
+        if self.pending == Some(value) {
+            self.pending_count += 1;
+        } else {
+            self.pending = Some(value);
+            self.pending_count = 1;
+        }
+        let mut needed = 2u32;
+        if let Some(last) = self.last {
+            if last > 0 {
+                let ratio = (value.max(1) as f64) / (last.max(1) as f64);
+                if ratio >= 10.0 || ratio <= 0.1 {
+                    needed = 8;
+                } else if (value - last).abs() > 10_000_000
+                    || value.to_string().len() != last.to_string().len()
+                {
+                    needed = 3;
+                }
+            }
+        }
+        if self.pending_count < needed {
+            return false;
+        }
+        self.pending = None;
+        self.pending_count = 0;
+        if self.baseline.is_none() {
+            self.baseline = Some(value);
+        } else if self.rebaseline_pending && self.last.is_some() {
+            let base = self.baseline.unwrap();
+            self.baseline = Some(base + value - self.last.unwrap());
+        }
+        self.rebaseline_pending = false;
+        self.last = Some(value);
+        self.readings += 1;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn known() -> KnownItems {
+        KnownItems::new(&[
+            "Orange Mushroom Cap".to_string(),
+            "Green Mushroom Cap".to_string(),
+        ])
+    }
+
+    #[test]
+    fn headline_lines_parse() {
+        let k = known();
+        let ev = parse_pickup_line(&k, "You received EXP (+12)").unwrap();
+        assert_eq!((ev.kind, ev.amount), ("exp", 12));
+        let ev = parse_pickup_line(&k, "You have gained mesos (+29)").unwrap();
+        assert_eq!((ev.kind, ev.amount), ("meso", 29));
+        let ev = parse_pickup_line(&k, "Red Potion earned. (Use)").unwrap();
+        assert_eq!((ev.kind, ev.amount, ev.name.as_str()), ("item", 1, "Red Potion"));
+        let ev = parse_pickup_line(&k, "Tree Branch x1 earned. (Etc)").unwrap();
+        assert_eq!((ev.kind, ev.amount, ev.name.as_str()), ("item", 1, "Tree Branch"));
+        assert!(parse_pickup_line(&k, "PlayerOne: selling mesos (+50)").is_none());
+    }
+
+    #[test]
+    fn garble_lines_parse() {
+        let k = known();
+        // Live-log garbles from Dec 26, 2026.
+        let ev = parse_pickup_line(&k, "You have gained mesogh+24)").unwrap();
+        assert_eq!((ev.kind, ev.amount), ("meso", 24));
+        let ev = parse_pickup_line(&k, "Leatx1 earned. (Etc)").unwrap();
+        assert_eq!((ev.kind, ev.name.as_str()), ("item", "Leaf"));
+        let ev = parse_pickup_line(&k, "Squishy Lignin! earned! (Etc)").unwrap();
+        assert_eq!((ev.kind, ev.name.as_str()), ("item", "Squishy Liquid"));
+    }
+
+    #[test]
+    fn v049_replay_credits_195() {
+        // Exact Python v0.4.9 suite replay of the live
+        // Dec 26, 2026 23:22-23:23 evidence. Hand count:
+        // 16 + (32+33) + 22 + 15 + (14+34+29) = 195.
+        let k = known();
+        let seq: Vec<(f64, &str)> = vec![
+            (0.0, "You have gained mesos (+16)"),
+            (0.7, "You have gained mesos (+16)"),
+            (4.0, "You have gained mesos (+32)"),
+            (4.7, "You have gained mesos (+32)\nYou have gained mesos (+33)"),
+            (5.4, "You have gained mesos (+33)"),
+            (6.1, "YOU have gained mesos (+334"),
+            (6.8, "You have gained mesos (+33)"),
+            (10.0, "You have gained mesos (+224"),
+            (10.7, "You have gained mesos (+22)"),
+            (14.0, "You have gained mesos (+15)"),
+            (14.7, "You have gained mesos (+3)"),
+            (15.4, "You have gained mesos (+15)"),
+            (19.0, "You have gained mesos (+14)\nYou have gained mesos (+34)"),
+            (19.7, "You have gained mesos (+14)\nYou have gained mesos (+34)\n\
+                    You have gained mesos (+29)"),
+            (20.4, "You have gained mesos (+29)"),
+        ];
+        let mut tracker = FrameLineTracker::default();
+        let mut totals = PickupTotals::default();
+        let mut credited = Vec::new();
+        for (now, frame) in &seq {
+            for ev in tracker.update(&parse_pickup_text(&k, frame), Some(*now), false) {
+                totals.apply(&ev);
+                credited.push(ev.amount);
+            }
+        }
+        assert_eq!(credited, vec![16, 32, 33, 22, 15, 14, 34, 29]);
+        assert_eq!(totals.meso_total, 195);
+        assert!(tracker.decisions.iter().any(|d| d.contains("repair meso 334->33")));
+        assert!(tracker.decisions.iter().any(|d| d.contains("duplicate")));
+    }
+
+    #[test]
+    fn v049_wobble_outlier_and_dedupe() {
+        let k = known();
+        // Amount wobble settles by mode adjustment, not recount.
+        let mut tracker = FrameLineTracker::default();
+        let mut totals = PickupTotals::default();
+        for (now, amt) in [(0.0, 32), (0.7, 33), (1.4, 33), (2.1, 33)] {
+            let text = format!("You have gained mesos (+{amt})");
+            for ev in tracker.update(&parse_pickup_text(&k, &text), Some(now), false) {
+                totals.apply(&ev);
+            }
+        }
+        assert_eq!(totals.meso_total, 33);
+        // Outlier cap: huge clean amount needs 3 clean repeats.
+        let mut tracker = FrameLineTracker::default();
+        let mut totals = PickupTotals::default();
+        for (now, amt) in [(0.0, 20), (4.0, 22), (8.0, 21),
+                            (12.0, 900), (12.7, 900), (13.4, 900)] {
+            let text = format!("You have gained mesos (+{amt})");
+            for ev in tracker.update(&parse_pickup_text(&k, &text), Some(now), false) {
+                totals.apply(&ev);
+            }
+        }
+        assert_eq!(totals.meso_total, 20 + 22 + 21 + 900);
+        // Item + EXP occurrences dedupe, then re-count after expiry.
+        let mut tracker = FrameLineTracker::default();
+        let mut totals = PickupTotals::default();
+        for now in [0.0, 0.7, 1.4] {
+            for ev in tracker.update(
+                &parse_pickup_text(&k, "Leaf x1 earned. (Etc)\nYou received EXP (+26)"),
+                Some(now),
+                false,
+            ) {
+                totals.apply(&ev);
+            }
+        }
+        assert_eq!(totals.total_items(), 1);
+        assert_eq!(totals.exp_events, 1);
+        for ev in tracker.update(
+            &parse_pickup_text(&k, "Leaf x1 earned. (Etc)\nYou received EXP (+26)"),
+            Some(5.0),
+            false,
+        ) {
+            totals.apply(&ev);
+        }
+        assert_eq!(totals.total_items(), 2);
+        assert_eq!(totals.exp_events, 2);
+        // Amount digit repair + unclosed flag (Python asserts).
+        let ev = parse_pickup_line(&k, "You have gained mesos (+3s)").unwrap();
+        assert_eq!((ev.amount, ev.closed), (35, true));
+        let ev = parse_pickup_line(&k, "YOU have gained mesos (+334").unwrap();
+        assert_eq!((ev.amount, ev.closed), (334, false));
+    }
+
+    #[test]
+    fn inventory_tracker_tiers_and_rebaseline() {
+        let mut t = MesoInventoryTracker::default();
+        assert!(!t.update(Some(1000), false));
+        assert!(t.update(Some(1000), false));
+        assert_eq!(t.gained(), 0);
+        assert!(!t.update(Some(1250), false));
+        assert!(t.update(Some(1250), false));
+        assert_eq!(t.gained(), 250);
+        // Shop open: excluded read, then a sale drops the total;
+        // the clean read re-baselines instead of going negative.
+        assert!(!t.update(Some(900), true));
+        assert!(!t.update(Some(900), false));
+        // Digit count changed (1250 -> 900): the 3-read tier.
+        assert!(!t.update(Some(900), false));
+        assert!(t.update(Some(900), false));
+        assert_eq!(t.gained(), 250);
+        assert_eq!(t.last, Some(900));
+    }
+
+    #[test]
+    fn meso_source_divergence() {
+        assert_eq!(meso_source(1000, 700), (700, "inventory")); // 30% > 25%
+        assert_eq!(meso_source(1000, 800), (1000, "pickup feed"));
+        assert_eq!(meso_source(0, 500), (500, "inventory"));
+        assert_eq!(meso_source(0, 0), (0, "none yet"));
+    }
+}

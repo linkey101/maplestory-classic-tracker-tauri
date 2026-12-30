@@ -1,0 +1,141 @@
+{
+  "fields": {
+    "character": "BadFrog",
+    "job": "Magician",
+    "level": "17",
+    "map_name": "Victoria Road : Henesys Market",
+    "monster": "Ribbon Pig",
+    "monster_exp": "19",
+    "exp_needed": "",
+    "loot_value": "",
+    "potion_cost": "",
+    "idle_timeout": "60",
+    "poll_ms": "300",
+    "tesseract_path": "",
+    "goal_target": "",
+    "casts_per_kill": "2",
+    "potion_mp": "100",
+    "potion_price": "200"
+  },
+  "settings": {
+    "kill_mode": "Estimated from monster EXP",
+    "auto_meso": true,
+    "auto_detect": true,
+    "guide_build": "il-standard",
+    "goal_type": "Off",
+    "level_sound": false,
+    "potion_in_net": false,
+    "auto_regions": true,
+    "ui_size_mode": "Default",
+    "hotkeys": true,
+    "compact_shape": "Square",
+    "reader_shadow": true,
+    "shadow_promoted": false,
+    "guide_open": true,
+    "compact": false,
+    "always_on_top": false,
+    "quest_done": {
+      "BadFrog": [
+        "citizenship-henesys",
+        "citizenship-kerning",
+        "crafting-apprentice",
+        "im-bored",
+        "job-1-magician",
+        "nella-request",
+        "olaf-training",
+        "pia-blue-mushroom",
+        "resident-greetings",
+        "teo-collection"
+      ]
+    },
+    "last_known_level": 17,
+    "update_notifications": true,
+    "update_dismissed_version": "",
+    "update_notified_version": "",
+    "update_etag": "W/\"2264084276dcfb26eed8cfffb43a1a0d414fbd10d527bead4be38d40e2533eb1\"",
+    "window_size": [
+      1307,
+      1421
+    ],
+    "window_pos": [
+      1243,
+      0
+    ]
+  },
+  "regions": {
+    "exp": null,
+    "pickup": null,
+    "meso": null,
+    "level": [
+      3596,
+      1190,
+      3654,
+      1216
+    ]
+  },
+  "regions_relative": {
+    "level": [
+      0.20919421487603307,
+      0.96045197740113,
+      0.23915289256198347,
+      0.9814366424535916
+    ]
+  },
+  "discovered_regions_relative": {
+    "exp_search": [
+      0.32334710743801653,
+      0.8853914447134786,
+      0.7231404958677686,
+      1.0
+    ],
+    "meso_search": [
+      0.0,
+      0.7853107344632768,
+      0.6002066115702479,
+      1.0
+    ],
+    "minimap": [
+      0.0,
+      0.0,
+      0.18336776859504134,
+      0.24051654560129138
+    ],
+    "party": [
+      0.0,
+      0.2542372881355932,
+      0.1709710743801653,
+      0.5601291364003228
+    ],
+    "identity": [
+      0.02324380165289256,
+      0.9322033898305084,
+      0.15857438016528927,
+      0.9975786924939467
+    ],
+    "status_search": [
+      0.0,
+      0.9241323648103309,
+      0.1709710743801653,
+      1.0
+    ],
+    "exp": [
+      0.4674586776859504,
+      0.9451170298627926,
+      0.6275826446280992,
+      0.9798224374495561
+    ],
+    "level": [
+      0.20919421487603307,
+      0.96045197740113,
+      0.23915289256198347,
+      0.9814366424535916
+    ],
+    "pickup": [
+      0.6756198347107438,
+      0.6513317191283293,
+      0.996900826446281,
+      0.9112187247780468
+    ]
+  },
+  "remembered_spots": {}
+}

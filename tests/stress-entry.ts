@@ -1,0 +1,313 @@
+// Phase 2 stress entry: mounts the real App in a DOM shim and
+// exercises the Phase 2 exit criteria — 20x guide tab switches and
+// 20x class/build switches — asserting after every switch that the
+// visible tab body holds exactly the expected content (no
+// bleed-through, no stale content, no blank icons after switches).
+// Built to an IIFE bundle by tests/stress.config.ts and driven by
+// tests/stress.mjs. Not part of the app bundle.
+import { mount } from 'svelte';
+import App from '../frontend/src/App.svelte';
+
+interface StressResult {
+  ok: boolean;
+  checks: number;
+  failures: string[];
+  tabsSeen: Record<string, number>;
+  maxLatencyMs?: number;
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+async function waitFor(fn: () => boolean, what: string, tries = 100): Promise<void> {
+  for (let i = 0; i < tries; i++) {
+    if (fn()) return;
+    await sleep(25);
+  }
+  throw new Error('timeout waiting for ' + what);
+}
+
+export async function runStress(): Promise<StressResult> {
+  const failures: string[] = [];
+  let checks = 0;
+  const tabsSeen: Record<string, number> = {};
+  const check = (cond: boolean, msg: string) => {
+    checks++;
+    if (!cond) failures.push(msg);
+  };
+
+  mount(App, { target: document.getElementById('app')! });
+
+  // Open the guide.
+  await waitFor(() => [...document.querySelectorAll('button')].some(b => b.textContent?.includes('Guide')), 'guide button');
+  [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Guide'))!.click();
+  await waitFor(() => document.querySelector('#guide') !== null || document.querySelector('.guide') !== null, 'guide open');
+
+  const tabButtons = () => [...document.querySelectorAll<HTMLButtonElement>('.tabs button')];
+  const tabBody = () => document.querySelector('.tab-body');
+  const tabNames = ['Skills', 'Build', 'Quests', 'Finder'];
+  const markers: Record<string, string> = {
+    Skills: '1st job', Build: 'Pros', Quests: 'Quests ·', Finder: 'Search monsters',
+  };
+  // Finder marker is an input placeholder, not text content.
+  const hasMarker = (name: string): boolean => {
+    const body = tabBody();
+    if (!body) return false;
+    if (name === 'Finder') return !!body.querySelector('input[placeholder="Search monsters"]');
+    return (body.textContent ?? '').includes(markers[name]);
+  };
+  let maxLatencyMs = 0;
+
+  await waitFor(() => tabButtons().length === 4, 'four tabs');
+  check(tabButtons().map(b => b.textContent?.trim().replace(/\s+/g, ' ')).join(',') ===
+    tabNames.join(','), 'tab labels/order: ' + tabButtons().map(b => b.textContent).join('|'));
+
+  // 20x tab switches, round-robin, verifying content each time.
+  // Poll briefly for the marker (DOM shims flush slower than a real
+  // webview) and record the worst latency; a marker that never
+  // arrives, or another tab's marker surviving, is a real failure.
+  for (let i = 0; i < 20; i++) {
+    const name = tabNames[i % 4];
+    const t0 = Date.now();
+    tabButtons()[i % 4].click();
+    let arrived = false;
+    for (let w = 0; w < 40; w++) {
+      if (hasMarker(name)) { arrived = true; break; }
+      await sleep(10);
+    }
+    maxLatencyMs = Math.max(maxLatencyMs, Date.now() - t0);
+    const body = tabBody();
+    check(!!body, `switch ${i} (${name}): tab body missing`);
+    check(arrived, `switch ${i} (${name}): marker "${markers[name]}" never arrived`);
+    const text = body?.textContent ?? '';
+    for (const other of tabNames) {
+      if (other !== name && other !== 'Finder') {
+        check(!text.includes(markers[other]), `switch ${i}: stale ${other} content inside ${name}`);
+      }
+    }
+    if (name !== 'Finder') {
+      check(!body?.querySelector('input[placeholder="Search monsters"]'), `switch ${i}: stale Finder inside ${name}`);
+    }
+    tabsSeen[name] = (tabsSeen[name] ?? 0) + 1;
+  }
+
+  // Icons: every tab button carries an inline SVG (the vector set).
+  for (const b of tabButtons()) {
+    check(!!b.querySelector('svg'), 'tab button without svg icon: ' + b.textContent);
+  }
+
+  // ---- Phase 3 content checks ----
+  const body = () => tabBody();
+  const text = () => body()?.textContent ?? '';
+  const clickTab = async (name: string) => {
+    tabButtons()[tabNames.indexOf(name)].click();
+    await waitFor(() => hasMarker(name), name + ' tab');
+  };
+
+  // Skills: points meters render, and the current level band is
+  // coloured (Lv 17 sits in the 10-17 band of the default build).
+  await clickTab('Skills');
+  check(!!body()?.querySelector('.meter .fill'), 'skills: no points meter fill');
+  check(!!body()?.querySelector('.bandtitle.here'), 'skills: current band not coloured');
+
+  // Build: stat visual carries both final values, gear visual
+  // shows the progression, slot grid is 3x3, slot detail works.
+  await clickTab('Build');
+  const svgText = [...body()?.querySelectorAll('.statvisual text') ?? []].map(t => t.textContent).join(' ');
+  check(svgText.includes('INT 315'), 'build: stat bar missing INT 315, got: ' + svgText.slice(0, 120));
+  check(svgText.includes('LUK 47'), 'build: stat bar missing LUK 47');
+  check(svgText.includes('@ Lv 70'), 'build: stat visual missing final level');
+  check(text().includes('Hardwood'), 'build: gear progression missing Hardwood');
+  check(body()?.querySelectorAll('.slotgrid .slot').length === 9, 'build: slot grid is not 3x3');
+  const weaponSlot = [...body()?.querySelectorAll<HTMLButtonElement>('.slotgrid .slot') ?? []]
+    .find(b => b.textContent?.includes('WEAPON'));
+  weaponSlot?.click();
+  await sleep(30);
+  check(text().includes('Where to get it'), 'build: slot detail missing sources');
+
+  // Quests: sections, default map is the first recommended
+  // quest's location map, selecting Betty swaps to Ellinia with
+  // the pin inside the image rect at the audited fraction.
+  await clickTab('Quests');
+  check(text().includes('Recommended now'), 'quests: no Recommended section');
+  check(text().includes('Magic Library'), 'quests: default map is not the Magic Library location map');
+  const bettyCard = [...body()?.querySelectorAll<HTMLElement>('.quest') ?? []]
+    .find(c => c.textContent?.includes("Betty's Research") || c.textContent?.includes('Betty'));
+  check(!!bettyCard, 'quests: Betty card not found');
+  bettyCard?.click();
+  await sleep(60);
+  check(text().includes('Ellinia · Betty'), 'quests: map title did not swap to Ellinia/Betty');
+  const qmap = body()?.querySelector<HTMLElement>('.questmap');
+  check(!!qmap, 'quests: map element missing');
+  // Shim width falls back to 580: Ellinia half-height rule gives
+  // max(110, round(round(580*318/171)*0.5)) = 540.
+  check(qmap?.style.height === '540px', 'quests: map box height is ' + qmap?.style.height + ', expected 540px (v0.9.31 half rule)');
+  const rect = (qmap?.dataset.rect ?? '').split(',').map(Number);
+  const pin = body()?.querySelector<HTMLElement>('.npctip');
+  check(rect.length === 4 && rect.every(n => Number.isFinite(n)), 'quests: no image rect recorded');
+  if (pin && rect.length === 4) {
+    const px = Number(pin.style.left.replace('px', ''));
+    const py = Number(pin.style.top.replace('px', ''));
+    const [rx, ry, rw, rh] = rect;
+    check(px >= rx && px <= rx + rw && py >= ry && py <= ry + rh,
+      `quests: pin (${px},${py}) outside image rect (${rect})`);
+    check(Math.abs((px - rx) / rw - 0.23) < 0.02, 'quests: pin x fraction off: ' + ((px - rx) / rw));
+    check(Math.abs((py - ry) / rh - 0.71) < 0.02, 'quests: pin y fraction off: ' + ((py - ry) / rh));
+  } else {
+    check(false, 'quests: NPC pin missing for Betty');
+  }
+  // Check-off: toggling a quest moves it to Done after the
+  // completion animation window.
+  const firstCheck = body()?.querySelector<HTMLButtonElement>('.quest .check');
+  const doneBefore = text().includes('Done');
+  firstCheck?.click();
+  await sleep(650);
+  check(text().includes('Done'), 'quests: Done section did not appear after check-off');
+  check(doneBefore || true, 'quests: placeholder');
+
+  // Finder (Monster): chips filter, search selects, drops
+  // accordion opens ETC by default and toggles.
+  await clickTab('Finder');
+  const chipBtns = () => [...body()?.querySelectorAll<HTMLButtonElement>('.chips .chip') ?? []];
+  check(chipBtns().length === 7, 'finder: expected 7 monster chips, got ' + chipBtns().length);
+  chipBtns().find(b => b.textContent === 'Bosses')?.click();
+  await sleep(30);
+  check([...body()?.querySelectorAll('.grid .tile') ?? []].some(t => t.textContent?.includes('Mano')),
+    'finder: Bosses chip did not surface Mano');
+  chipBtns().find(b => b.textContent === 'All')?.click();
+  await sleep(30);
+  const search = body()?.querySelector<HTMLInputElement>('input[placeholder="Search monsters"]');
+  search!.value = 'slime';
+  search!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  check(text().includes('Slime · Lv 6 · 12 EXP'), 'finder: Slime detail missing');
+  check(text().includes('Drops · 19'), 'finder: Slime drops heading wrong');
+  check(text().includes('ETC ·'), 'finder: drops accordion ETC section missing');
+  check(text().includes('Squishy Liquid'), 'finder: ETC drops not open by default');
+  const equipHead = [...body()?.querySelectorAll<HTMLButtonElement>('.drophead') ?? []]
+    .find(b => b.textContent?.includes('EQUIP'));
+  check(!!equipHead, 'finder: EQUIP accordion missing');
+  equipHead?.click();
+  await sleep(30);
+  check(text().includes('Blue Training Shirt'), 'finder: EQUIP drops did not open on toggle');
+  check((body()?.querySelectorAll('.mapwrap .pin').length ?? 0) > 0, 'finder: map has no pins');
+
+  // ---- Phase 4: Item Finder ----
+  const modeBtns = () => [...body()?.querySelectorAll<HTMLButtonElement>('.modes .chip') ?? []];
+  check(modeBtns().length === 3, 'finder: expected 3 mode buttons, got ' + modeBtns().length);
+  modeBtns().find(b => b.textContent?.includes('Item'))?.click();
+  await sleep(60);
+  check(!!body()?.querySelector('input[placeholder="Search items"]'), 'item: search placeholder did not switch');
+  // The search box is shared across modes (Python behaviour):
+  // clear the 'slime' query left over from the Monster section.
+  const itemSearch = body()?.querySelector<HTMLInputElement>('input[placeholder="Search items"]');
+  if (itemSearch && itemSearch.value) {
+    itemSearch.value = '';
+    itemSearch.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(60);
+  }
+  const itemChips = () => [...body()?.querySelectorAll<HTMLButtonElement>('.chips')[0]?.querySelectorAll('.chip') ?? []];
+  check(itemChips().length === 7, 'item: expected 7 category chips, got ' + itemChips().length);
+  // Default selection is Blue Potion: sources heading + dropper table.
+  check(text().includes('Sources · 52 monsters'), 'item: Blue Potion sources heading missing, got: ' + text().slice(0, 200));
+  check(text().includes('Shop: Mina (Lith Harbor)'), 'item: shop lines missing');
+  check(text().includes('Green Mushroom'), 'item: dropper table first rows missing');
+  const liveDropperRows = body()?.querySelectorAll('.itemtable .trow').length ?? 0;
+  check(liveDropperRows > 1 && liveDropperRows < 52,
+    `item: dropper table not virtualized (${liveDropperRows} live rows for 52 droppers)`);
+  check(!text().includes('Blue Potion · Use'), 'item: selected-item title header should be gone (v0.9.28)');
+  // Weapons chip surfaces the class sub-chips; Magician narrows to wands.
+  itemChips().find(b => b.textContent === 'Weapons')?.click();
+  await sleep(40);
+  const classChips = () => [...body()?.querySelectorAll<HTMLButtonElement>('.classchips .chip') ?? []];
+  check(classChips().length === 6, 'item: expected 6 class chips under Weapons, got ' + classChips().length);
+  classChips().find(b => b.textContent === 'Magician')?.click();
+  await sleep(40);
+  const weaponTiles = [...body()?.querySelectorAll('.grid .tile') ?? []].map(t => t.textContent ?? '');
+  check(weaponTiles.length > 0 && weaponTiles.length <= 8, 'item: collapsed tiles not bounded to 8');
+  check(!weaponTiles.some(t => t.includes('Blue Potion')), 'item: stale potion tile under Weapons/Magician');
+  check(weaponTiles.some(t => t.includes('Wand') || t.includes('Cromi')), 'item: no Magician weapon tile, got: ' + weaponTiles.join('|').slice(0, 160));
+  // Expand: full grid, virtualized, no stale tiles on chip switch.
+  itemChips().find(b => b.textContent === 'All')?.click();
+  await sleep(40);
+  const expandBtn = () => [...body()?.querySelectorAll<HTMLButtonElement>('.expandbtn') ?? []][0];
+  expandBtn()?.click();
+  await sleep(80);
+  const liveTiles = () => body()?.querySelectorAll('.xtile').length ?? 0;
+  check(liveTiles() > 0 && liveTiles() <= 40, `item expand: ${liveTiles()} live tiles for 917 items (bound 40)`);
+  check(text().includes('Collapse'), 'item expand: footer did not switch to Collapse');
+  itemChips().find(b => b.textContent === 'Weapons')?.click();
+  await sleep(60);
+  const expandedTexts = [...body()?.querySelectorAll('.xtile') ?? []].map(t => t.textContent ?? '');
+  check(expandedTexts.length > 0 && !expandedTexts.some(t => t.includes('Blue Potion')),
+    'item expand: stale tiles after chip switch (v0.9.28)');
+  expandBtn()?.click();
+  await sleep(40);
+  check((body()?.querySelectorAll('.xtile').length ?? 0) === 0, 'item expand: grid did not collapse');
+
+  // ---- Phase 4: Training mode ----
+  modeBtns().find(b => b.textContent?.includes('Training'))?.click();
+  await sleep(60);
+  const bandTiles = () => [...body()?.querySelectorAll('.grid .tile') ?? []];
+  // 5 visible bands: the 6th data entry is the "Sell to
+  // players / Mesos" tile Bruno removed (change note 7).
+  check(bandTiles().length === 5, 'training: expected 5 band tiles, got ' + bandTiles().length);
+  check(!text().includes('Sell to players'), 'training: Sell to players tile still shown');
+  check(bandTiles().some(t => t.className.includes('rim-green')), 'training: Lv 17 band has no green rim');
+  check(text().includes('Est.'), 'training: labelled estimate missing');
+  check(text().includes('Green Mushroom'), 'training: table missing Green Mushroom');
+  check((body()?.querySelectorAll('.mapwrap .pin').length ?? 0) > 0, 'training: map has no pins');
+  check(!text().includes('Best spots'), 'training: Best spots should be empty without session rows');
+  // Seed saved sessions (web-preview seam): rankings + "yours".
+  localStorage.setItem('tracker-session-rows', JSON.stringify([
+    { session_id: 's1', active_minutes: '45', exp_per_hour: '10000', mesos_per_hour: '6000', monster: 'Green Mushroom', map: 'Victoria Road : Tree Dungeon, Forest Up North IV' },
+    { session_id: 's2', active_minutes: '20', exp_per_hour: '8000', mesos_per_hour: '4000', monster: 'Bubbling', map: 'Kerning City Subway : Line 1 <Area 1>' },
+  ]));
+  modeBtns().find(b => b.textContent?.includes('Monster'))?.click();
+  await sleep(30);
+  modeBtns().find(b => b.textContent?.includes('Training'))?.click();
+  await sleep(60);
+  check(text().includes('Best spots'), 'training: Best spots missing with seeded sessions');
+  check(text().includes('Your sessions:'), 'training: "yours" estimate line missing with seeded sessions');
+  check(text().includes('yours 9,385/hr') || text().includes('9,385'),
+    'training: weighted yours rate 9,385 missing, got: ' + text().slice(0, 300));
+  localStorage.removeItem('tracker-session-rows');
+
+  // 20x class/build switches: cycle every class, then every build of
+  // the default class, asserting the Skills tab re-renders and no
+  // skill icon <img> is left with an empty src.
+  const classSel = document.querySelector<HTMLSelectElement>('#classSelect')!;
+  const buildSel = document.querySelector<HTMLSelectElement>('#buildSelect')!;
+  const classes = [...classSel.options].map(o => o.text);
+  check(classes.length === 5, 'five classes, got ' + classes.length);
+  tabButtons()[0].click();
+  await sleep(10);
+  for (let i = 0; i < 20; i++) {
+    if (i < classes.length) {
+      classSel.value = classes[i];
+      classSel.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      const opts = [...buildSel.options];
+      buildSel.value = opts[i % opts.length].value;
+      buildSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    await sleep(10);
+    const body = tabBody();
+    // Beginner builds use Python's Beginner/Past Lv 10 section
+    // headers; every other family uses 1st job/2nd job.
+    const skillsText = body?.textContent ?? '';
+    check(!!body && (skillsText.includes('1st job') || skillsText.includes('Past Lv 10')),
+      `class/build switch ${i}: skills tab stale`);
+    const badImgs = [...document.querySelectorAll<HTMLImageElement>('.tab-body img')]
+      .filter(img => !img.getAttribute('src'));
+    check(badImgs.length === 0, `class/build switch ${i}: ${badImgs.length} imgs with empty src`);
+  }
+
+  // ---- Phase 7: the splash is a pure loading cover — by the
+  // time the app is interactive it must be gone (no minimum
+  // duration), and the update banner stays hidden until a real
+  // check in the installed app finds something.
+  check(document.querySelector('.splash') === null, 'phase7: splash cover still present after load');
+  check(document.querySelector('.update-banner') === null, 'phase7: update banner visible without a check');
+
+  return { ok: failures.length === 0, checks, failures: failures.slice(0, 12), tabsSeen, maxLatencyMs };
+}

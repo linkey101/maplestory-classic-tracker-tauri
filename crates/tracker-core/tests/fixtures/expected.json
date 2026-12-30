@@ -1,0 +1,421 @@
+{
+ "frames": {
+  "exp-status-crop": {
+   "width": 220,
+   "height": 55
+  },
+  "status-strip-crop": {
+   "width": 1300,
+   "height": 60
+  },
+  "anchor-window": {
+   "width": 1600,
+   "height": 1000
+  },
+  "anchor-clipped": {
+   "width": 200,
+   "height": 45
+  },
+  "meso-window": {
+   "width": 640,
+   "height": 300
+  },
+  "meso-strip": {
+   "width": 640,
+   "height": 100
+  }
+ },
+ "exp_crop_render": {
+  "exp": 2513,
+  "percent": 59.83,
+  "score": 0.9282159422947314
+ },
+ "exp_crop_template": {
+  "exp": 2513,
+  "percent": 59.83
+ },
+ "strip_badge_level": 13,
+ "template_coverage": "123589",
+ "exp_crop_bar": [
+  128,
+  14,
+  195,
+  25
+ ],
+ "exp_crop_template_number": {
+  "value": null,
+  "confidence": 0.0
+ },
+ "anchor_clipped_render": {
+  "exp": 807,
+  "percent": 52.6
+ },
+ "anchor": {
+  "reading": {
+   "exp": 5807,
+   "percent": 52.6
+  },
+  "region": [
+   714,
+   939,
+   1010,
+   986
+  ],
+  "confidence": 0.9980891024553891
+ },
+ "meso_scan_vetoed": {
+  "value": 822097,
+  "bbox": [
+   40,
+   100,
+   265,
+   123
+  ]
+ },
+ "meso_scan_strip_only": null,
+ "meso_scan_plain": {
+  "value": 822097,
+  "bbox": [
+   16,
+   265,
+   241,
+   286
+  ],
+  "excluded": false
+ },
+ "parse_exp_text": [
+  {
+   "text": "LV. 59  EXP 406,627 [35.45%]",
+   "exp": 406627,
+   "percent": 35.45,
+   "level": 59
+  },
+  {
+   "text": "EXP. 16,756 [13.65%]",
+   "exp": 16756,
+   "percent": 13.65,
+   "level": null
+  },
+  {
+   "text": "[35.45%]",
+   "exp": null,
+   "percent": 35.45,
+   "level": null
+  },
+  {
+   "text": "EXP 1.234.567 [88.10%]",
+   "exp": 1234567,
+   "percent": 88.1,
+   "level": null
+  },
+  {
+   "text": "EXP s.006 (91.68%)",
+   "exp": 5006,
+   "percent": 91.68,
+   "level": null
+  },
+  {
+   "text": "EXP 2.157130.60%",
+   "exp": 2157,
+   "percent": 30.6,
+   "level": null
+  },
+  {
+   "text": "EXP 4.4983163.59%",
+   "exp": 4498,
+   "percent": 63.59,
+   "level": null
+  },
+  {
+   "text": "EXP 2-610",
+   "exp": 2610,
+   "percent": null,
+   "level": null
+  },
+  {
+   "text": "EXP 9,141 [10.34%]",
+   "exp": 914,
+   "percent": 10.34,
+   "level": null
+  },
+  {
+   "text": "EXP 914 [10.34%]",
+   "exp": 914,
+   "percent": 10.34,
+   "level": null
+  },
+  {
+   "text": "EXP 5,807 [52.60%]",
+   "exp": 5807,
+   "percent": 52.6,
+   "level": null
+  },
+  {
+   "text": "garbage with no numbers",
+   "exp": null,
+   "percent": null,
+   "level": null
+  },
+  {
+   "text": "EXP 31 [7.53%]",
+   "exp": 31,
+   "percent": 7.53,
+   "level": null
+  },
+  {
+   "text": "LV 14 EXP 2,513 [59.83%]",
+   "exp": 2513,
+   "percent": 59.83,
+   "level": 14
+  }
+ ],
+ "live_log_replay": {
+  "frames": [
+   "77 | per | Sy ~~ | \u00ae | eo | Ne Ne | (f | + Fa, | PZ | - | et | W",
+   "a ~ | Dark Stum | ( | J | 7 | if | et\u2019 | MEY oe | REZ | mm; | al a | 1 > | iL | r\u00a5 | }",
+   "wi a . | Abt ee \u2018Yqutec\u00e9ived EXP. G21) | . eZ \"uP | Fy | erry | Bi 4 | tate! * \u00a7",
+   "ay \u201cft . , \\ | \u00b0 2 San ee Tree Branch x1 earned.\u00a5Etc) | fe \u2014 You have gained mesogh+24) | vf uf + } b Leafx1 earned. (Etc) | VdArsy yf an | st 1 talole .",
+   "\u2122~\u2122 | v | Fi | at | \u201ca | v4 | (( | Tree Branch x1 \u00a2 | ed. (Etc) | aft | fou have gained m | 1S (+24) | at | Leatx1 earned. (Etc) | ad | t | Baa] | A | \u201c35 | ('s",
+   "XX \u201c \u2018s . | 4 7 | 7 i! \u201coe Brat ied. (Etch | \\ \u2018 Wo fave: ied OS (+84) | Lv.6 Slime fab t Laatal Rained. (Ete | \u2018 \u2018 | cane) \u2018,/ 7 | eases | |OUfCl CS",
+   "a | if | \\ | se | WE a, alt a\u201d | & | RAS e | \u201cGf",
+   "me | \\S | ( | ty | .\u00bb | oX | Paks",
+   "i | S| | 1 | iA | 5 Md Wi | -N | rf | eS | /",
+   "\u201cyf | A | (\\ | ni | A | CA -s | Baa] | d / | SQ a-\u00a5,",
+   ") | ~ | | i | | | EXP, | At | - | g | 21s | AF | f/",
+   "ys | Epp? | MN | ae | ) | ow | i! | \u00a2 | He | PLZ | ro] | | in a | = | _ i | if | ee",
+   "ee | a | | | \u2018a | ea | dr | they | tes. | a | wwe va 4 | \\ saa | \u2014 Ww | PZ | Vm 4 | I | 5 | Fo | ew\u201d | - i",
+   "\u201ca | Ww | a7 | \u2018om | Pay | a: | a8 | ore | + afk. | Hu | ry | i +s | my | 4 | GEA: | Wales | \u201cy | \"LF yy | \u00a5 | ang | -, | a]",
+   "ae | i | Party | ya: | me | a7 r | 1 | \u00ab a | a a | 5 | ae | vo. | \u00bb% | \u201cae | - | Be FH yy, \u00e9 | eyne | na | Vales | EN | Sal | MES | a] | i | a",
+   ". is ay i5= | $s rae * 4 i wm\u201d | j H ee | '\"S \u2014\u2014 | \u00a2 FF iat , | - \u201cve . u received EXP {+1 2) | . +) u regeived EXP (+12) | RAE Oh yp weve | { A 1 oo iY vy \u2014_\u2014 .",
+   "\u2018 swe ae (ON ee | Seema th S | i end | \u2018 _ . i aaane uy pecetrd oF 0 ni | ; 4 Pru recened ERP +1 | oN hapriave gained medes (+14) | \u2018 7 wou received EXP (+12), | \u2122 SUMP PRiuid x1 earned. | rl Iabel tlie",
+   "i dl at Om PT ze | eae th 3 | i end | \u2018 a oe OS el Bee dained riesas (+14 | 4 fru recened EXP (+12) | a BONE iy Liquid x1 parted, fEte) | 4 ry vou received EXP (+12), | 7 alminye Gained mesos (+ | : ps . | Tate! flee",
+   "R ; vote ie \u201d | Re 1 | G 1 ye pew samretn ie xT eared. ih) | | Af a - \u2014 \u2014_\u2014 Y \u201cou received EXP i+ 2] | We gin OF & 4 ome? gained ie ie) | : You receive dear (+12) | . roe aeesubile x1 earned. (Etc) | a BO Meraciguid x1 earned. (Etc) | n ot \u2014 \u00a5 \u20184, Red We va | Hall ited Ja pt | | ae )",
+   "eee | \u201d WW fF Vy \u00a5 | vureccwetE,  -i2y | . dda re ay) | \u201c You recen\u00ae dle 5 (4125 | + , lige Gubble ~ earn -d. (Etc) | x. ' BE Liguis Part ed. (Ete! | ~\u00a5 Ari yy ay if wwe a | | Y wy? fi . @ t | RR . | ba) MM ae ARES a",
+   "CABh---. f | \u2014 , | Fy y | | wish pu ante As) | , ; yep jal Pyee f p | = received EXP (#21 | WZ \u201c| | RS",
+   "ae | dae | J | | | ON | a I Sy | U | | | reeewved E | \u00aet | ; | PZ | y atl | yw we va | PA,",
+   "PEAY a t } | Fu ved ED (44 \u2019 | = Leatx1 earned. (Ete | a Stee",
+   "f oe | Stet an Ae tf F- re | I a Hin * UH q | 1 ad ; . e | A ie \u201cTU | fay | ifed riesos (+14) | i gt | we. | Ake | it x | Cts) ve | \u201cal oh ho etl aa a",
+   "y 4 | i. ap | ayer, 0 wget WEA YY | aw , | \u00b0 t Sane | = \" | eA Lats ra",
+   "mal | aq | ahs. | ae | \u2018wwe | Se | wr LF yg | as | a: | an | oe | an: | roan | nd HY | Aae | ann | uu | i BP | iF] | Ax | -, | Ss | \u00a7 | a | vs",
+   "oN PEN | * | apy\u201c | 4. | a | Paty | \" | iy | \\ | rTy | oe ie ad | na | Vales | EN | YOR | Sal | MES | a] | OF yy! | ane\u201d",
+   "- \u2018 | wt : a | we rio \u2014 | A ne | an) ' ry \u2018 & al | ayy ee tad | *%, wy anh | gti lg a. ae i Br ewFY yy, J | -_ | wee eu e b | Pick: | ee me, a ab fi",
+   "a VS aaa | f | 2 2 wa | . ~ \u00a2 A . P. \u2014\u2014 it | Lh OE ag! J | aa \u201c 4 | en .\u00b0 eae (ou received See | & bay , | 5 .* sy toG | BT] Oy of | ow ef: | a ry \u2018 e",
+   "\u2018Lew | Pe ad | < | can F | f | 9 | 3 | 4 | ww | me e | t: | non | At | ae | hey U received Bop OP | ra | Rae | ale | EN",
+   "em Foe N Wf % _ | hae \u201csg 2 | i ct | < 4 , CC \u2014_\u2014 4 | Pees ype) | | e | fof yh 7\" (ou receives | WZ | | \u201cTetolh",
+   "A ee Mn oe oe | \\ e mi. pe, / | \\ a meee 2d EXP 12) | : (bee an folper=ived EXP (+42) | i } oe MbremeEyied mesos (+15). | f i a Sauistiy Liu F (Etc) | MEAs ~ | | Zn . rn EE : ~ bs \u2018",
+   "a; | ate \\ | 5 Si | e ' p a | , 4 YOUMECEIVERHERP (412) | i Youlhave Gainedimesos (+15) | ea Squishy Lignin! earned! (Etc) | ts G Wa, Ti",
+   "ah at : yp\" | SE = i 7\u00b0 | \u2014_\u2014 | at You ti od f geet\" | . ff A ., Squis sy Ligul \u00bb1@ hed (Ft) | a) | <7) sg EG PS - a 4 ie",
+   "es | \u2018tb Se | \u00a5: | (| | _\u201d | wea 38 \u00abee | ya | S | &: | af | ry | iy\u201c | You have gaine | 50s (+25) | we | Pe | armed. (Etc) | i Leaf | Bae | UW | iF] | -, | 2] | a) | 4",
+   "f MW oF \" | wee | ( _ | 3 A , peat oy amped mesos +25) | fz: ; is ts eat xl earned. (Etc) | mace, 7",
+   "AS Nee | = 4 \\ | | 3 i Tow have gained mesos (+26 | a eats! earned. (Et | RdFPa\u201d",
+   "if N ue Hi ae received EXP (+12) | a ae i A Ae",
+   "tn ho ; , | fe . 2 i de Out ceived EXP (+12) | legee)/ | jzgee fF og",
+   "ag) L \u2019| | | | . \" i / [ l' oveied EXP (+12) | RAne yO | eees fF oa",
+   "\\ / i / TOUveceived EXP (+1 2) | ai",
+   "j by a | | 4) ' a __pitou received EXP (+12) | Y . d / Squis Ligwia x1 earned. (Etc) | RZne ao",
+   "mn tf , fe ei \u201cPE + (3) | iva \u2018 J tipve gained mesos (+14) | x { d / ih You received EXP ia 2) | RA88 ra | ieees| fF oa",
+   "ahd | at You nage ined mesas (+16) | as i diffeceived ExP (+12) | > 4 *  Yotingvelpined mesos (+16) | \u201c3% \u00a2 Squiz Al tid x1 earned. (Etc) | A & , Ypultiave daiped mesos (+15) | a t XN ine i ime Buble yt earned. (Etc) | Jes fF gi",
+   "4 | \u2018 Tay tt | \\ mou feceived EXP (elZ | > Tou Have gained mesos (416) | \u00e9 SOSH uid x1 earned. (Etc) | ij Tou Waveweined mesos (+15 | \\ ae f Sime BOGE xisearqed, (Et | ) | dy | jarr y",
+   "i yf, / | # 7 : [ if \u201cfies er | srece- | | T 1-1) .Labelig 7",
+   "Lk\u2019 Ff \u2122 | 3 ; . (if , | - . i ho ft : Wy You reffgiyed EXP O12) | qoenee- ) \u00a5 | rlt total:",
+   "ay? - [ ie | f N iS i / \u00a3 : Valieoeied EXF ied) | J2Z38/ 2 | memes fF A",
+   "ao Vi | iagal | e y | % squishy Liqniagpeathed: (Etc) | ij Red Potionea eanged\u2019 (Use) | x ) Yousiavelgained mesos (+1\\6) | die G Wa, Tis",
+   "738 0 4 Syiraom 3 / . | 7 fe | ca af | ae Ss. Bop iy Liguid 1 ea 4 te: | i pag Potion | eared. (Dee) | . f a fe on ZB have (h: \u201ced me Os C4455, | Ane \u2014_",
+   "oo aa | a \\ | > v } | a  _ You [3 EXP. (+495 | Vaasa !",
+   "aa ray | Se oy | a | 4 | \u2014 | le | Loe ae | .\u00a2 | U | OY \u201canepiad & | re | \u201cA | TOUTE | 2 qained mesos fe | 4) | by | Baa] | > | od | ae",
+   ". py te Sn J | = ge VR | bt ery 6 is | ot Ages} oer | - 1 | \\? * afl  \u2014 | \\ et a! DBE fF a] } \u2019 | ae ey? * ) | \u00b0 A \u201c4\u00b0 tee : ta Qained ace fel)",
+   "a | Pad | te | ea | 4 | on | af | as | Bret yy | 4, | a. | Sa | \u201cdy, | fou received | 4) | A haf | A | 4! | (EZ | Waws | i | oe",
+   "sy | ie | to | van | | | sk | i | Stes | i | \u20184 | \u00a5, | ~w | yor | four | ry ands | re | on ane | sly pence yz ned eae: (+1 43, | aw | Baa] | ay | /\u2122 ?)",
+   "iq . . \\ ) YomHave yained mesos (+1. | , = You received EXP (+1 | Q2dAlez io | JBmRr",
+   "= | i a | a7 | q | 4, we | \u00bb | . | . | - | S ae | rte: | . | \"Faves | ye = | 7 | , | You received EX | } | Yau received Ex | WIZ | \u2018 es | a he | I!",
+   ". ae . . as : . | tae\u00bb 2 IE fe Bee ohancd v1 earned, ete | ad Pe +, You have gained mesosg+1 2) | F LA YOu received Ee RM) | fos . ( ij Zi Wen Liquid x1 earnBay (Ei: | a4 Aan of 7 U have gained rrie+ iia | a . aj b You lave gained mesdpmeaiay | = it | NOAem) , | \u00a5 . :. t | Teta (k \u00a7",
+   "] x | bi be x You recelved EXP (+10) | \\ | Raney Y (a | rao af",
+   "q | 4S ws 74 | wrt se | 2 NET ape | wy aw Jo. | Neae | ae | fe: - Lae | ot",
+   "| sf 4 A VI You received EXP (+12) | or Vn | | eeeee /",
+   "\u00bb | = | a 4 oh) You received EXP (+12) | ' : You fecelved EXP (+4 0} | \u00a2 4 4 \u00bb You received EXP (+70) | (EZ a | A otto | >) ees GE 242 |",
+   "a. ; a ey \u00a2 | o a WL aw | _ : pene a. is | . GL Teg ips Cope t ah | \u00a5 . . Tou regpived EXP (+10) | \u2019 4 E You have galfed mesos (+14) | sf 4 je Bubble x1 earned. (Etc) | y i f } \u2018 | (ane, , /\u00a7 | \u2018\u201c|\\BReee fi | | ee a ha - oe",
+   "\u00bb | = | ( we | ' \\ OU reteteaiikyt roy | 4 + YOu fepeived EXP (+10) | \u2018 a : b You have gained mesos (+1 4) | \" \u00a2 4 : ime BUBBIEX1 earned. (Etc) | ) | \\euue | Totals | >) es WE B44 |",
+   "q | 4; | A | Pe Be | Se Oe, | if | afded wf, | 14 | ud | ya Vi | -- \u00a2 Bubble x* ented Ete) | RAs | ZZ | fo",
+   "\u2018ug | Mem 4 | wv | ge ot ME | A a pc | i | oe \\ | Bae | wT tol | E Tale | i;",
+   "BY | Cu | & | 4 | | | mae a | mnt | \u201cx | wr | ~ ye we | yar | an | OH a | Magacaprad er | 121 | PZ | , | 5 | Fo | 2 | | i",
+   "amy. | Ca | wt * | yea | a | eet | ~\u00a5\u00a3 | fae | ah as hie | 4s | \u20act | Kyu) poe | \u2018eal | as | fou | bz] ae ri | wo | Bae | UW | iF] | is | 2 [ex",
+   "aa | 2 Ea ecg | > Re | vill 3! | REZ | ge | eeu | H Lele) | Pa | if",
+   "gos UY \u201c8, | v aie vy | \\ my | 4 4 cab | i | il | lle",
+   "ae | et 2 | wt | ~ q | Lv! Sturmp | m0 a fe | qs | #t | VW | 3401 | TOR | Pepe) tore | recelWen iaatamaal | _ val d! | K | BAe | ji | 2 ex",
+   "\u20ac 6 is b/ | | | y Oy es i | \u00e9 wif (Ops F4 iT; , ate ij . ee | : py) ) : | Lo OU Reis desea | L a \u00a5) a ,' 3 rece Had EAP Ce 10) | j ~ C | (Rane | Aat ata \u201c\u00e9",
+   "Cy Sener | pail, \u00a5, Saat 2. keg | 7 ie h 1 AG dimesos (+12) | , EZ : | (ESR )",
+   "| j 1 . Branch smeared (Etc) | , \u2019 Bar ave Gaineainesrs (+ 1 2) | \u00e9 4 : ou Wave gained mesos (#11) | 4 | , 2Ane | JAR | - yl! _\u2014 oh, |",
+   "ie 2 wah 4 \"G | (el | eo | PR pe \u2122 | qwre | nef r | 4 | 2 gained reer a y | aM me | RAs | ZZ | fe: - Le | aid | fe f | of | ak",
+   "1 | 2 NT gene =~ | 4; ae | .* | y- \u00ab ~ | OE\u00bb > | wy a \u201d | RAs | ZZ | fe: - Le",
+   "xy | hes | : | 4 ee | wrt = PM ivountan | 3 BEE as i | avast / | a7] Te | a? | Mt",
+   "1 | 2 NT gene =~ | 4; ae | .* | y- \u00ab ~ | OE\u00bb > | wy a \u201d | RAs | ZZ | fe: - Le"
+  ],
+  "credited": [
+   {
+    "kind": "exp",
+    "amount": 21,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Tree Branch"
+   },
+   {
+    "kind": "meso",
+    "amount": 24,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Leaf"
+   },
+   {
+    "kind": "meso",
+    "amount": 5,
+    "name": ""
+   },
+   {
+    "kind": "exp",
+    "amount": 12,
+    "name": ""
+   },
+   {
+    "kind": "exp",
+    "amount": 12,
+    "name": ""
+   },
+   {
+    "kind": "meso",
+    "amount": 14,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Squishy Liquid"
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Slime Bubble"
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Leaf"
+   },
+   {
+    "kind": "meso",
+    "amount": 14,
+    "name": ""
+   },
+   {
+    "kind": "exp",
+    "amount": 12,
+    "name": ""
+   },
+   {
+    "kind": "meso",
+    "amount": 15,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Squishy Liquid"
+   },
+   {
+    "kind": "meso",
+    "amount": 10,
+    "name": ""
+   },
+   {
+    "kind": "exp",
+    "amount": 12,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Squishy Liquid"
+   },
+   {
+    "kind": "meso",
+    "amount": 14,
+    "name": ""
+   },
+   {
+    "kind": "meso",
+    "amount": 16,
+    "name": ""
+   },
+   {
+    "kind": "meso",
+    "amount": 15,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Slime Bubble"
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Red Potion"
+   },
+   {
+    "kind": "meso",
+    "amount": 12,
+    "name": ""
+   },
+   {
+    "kind": "exp",
+    "amount": 10,
+    "name": ""
+   },
+   {
+    "kind": "exp",
+    "amount": 2,
+    "name": ""
+   },
+   {
+    "kind": "meso",
+    "amount": 14,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Slime Bubble"
+   },
+   {
+    "kind": "exp",
+    "amount": -2,
+    "name": ""
+   },
+   {
+    "kind": "meso",
+    "amount": 12,
+    "name": ""
+   },
+   {
+    "kind": "item",
+    "amount": 1,
+    "name": "Tree Branch"
+   }
+  ],
+  "meso_total": 165,
+  "exp_total": 79,
+  "exp_events": 6,
+  "items": {
+   "Tree Branch": 2,
+   "Leaf": 2,
+   "Squishy Liquid": 3,
+   "Slime Bubble": 3,
+   "Red Potion": 1
+  }
+ }
+}

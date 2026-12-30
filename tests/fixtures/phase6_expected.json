@@ -1,0 +1,729 @@
+{
+ "detector_sequences": {
+  "slime_x3": [
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Slime \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Slime \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "detected",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 3,
+    "message": "3 kills \u00b7 100% \u00b7 drop will confirm"
+   }
+  ],
+  "green_mushroom_watch": [
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Green Mushroom \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Green Mushroom \u00b7 2/3 kills \u00b7 drop will confirm"
+   }
+  ],
+  "tie_broken_by_drop": [
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Green Mushroom \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Green Mushroom \u00b7 1/3 kills"
+   },
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Green Mushroom \u00b7 2/3 kills"
+   },
+   {
+    "state": "detected",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 3,
+    "message": "3 kills \u00b7 100%"
+   }
+  ],
+  "buff_2x_with_level": [
+   {
+    "state": "watching",
+    "monster": "Iron Hog",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 52.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Iron Hog \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Iron Hog",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 52.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Iron Hog \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "detected",
+    "monster": "Iron Hog",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 52.0,
+    "confidence": 1.0,
+    "votes": 3,
+    "message": "3 kills \u00b7 100% \u00b7 drop will confirm"
+   }
+  ],
+  "unmatched": [
+   {
+    "state": "watching",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 7.0,
+    "confidence": 0.0,
+    "votes": 1,
+    "message": "+7 EXP \u00b7 watching"
+   },
+   {
+    "state": "watching",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 7.0,
+    "confidence": 0.0,
+    "votes": 2,
+    "message": "+7 EXP \u00b7 watching"
+   },
+   {
+    "state": "unmatched",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 7.0,
+    "confidence": 1.0,
+    "votes": 3,
+    "message": "+7 EXP \u00b7 no match \u00b7 set manually"
+   },
+   {
+    "state": "unmatched",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 7.0,
+    "confidence": 1.0,
+    "votes": 4,
+    "message": "+7 EXP \u00b7 no match \u00b7 set manually"
+   }
+  ],
+  "mixed": [
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Slime \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 0.5,
+    "votes": 1,
+    "message": "Maybe Slime \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 0.6666666666666666,
+    "votes": 2,
+    "message": "Maybe Slime \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "mixed",
+    "monster": null,
+    "monsters": [
+     [
+      "Slime",
+      2
+     ],
+     [
+      "Orange Mushroom",
+      2
+     ]
+    ],
+    "multiplier": 1.0,
+    "effective_exp": 13.5,
+    "confidence": 1.0,
+    "votes": 4,
+    "message": "Mixed \u00b7 ~14 EXP/kill"
+   },
+   {
+    "state": "mixed",
+    "monster": null,
+    "monsters": [
+     [
+      "Slime",
+      3
+     ],
+     [
+      "Orange Mushroom",
+      2
+     ]
+    ],
+    "multiplier": 1.0,
+    "effective_exp": 13.2,
+    "confidence": 1.0,
+    "votes": 5,
+    "message": "Mixed \u00b7 ~13 EXP/kill"
+   },
+   {
+    "state": "mixed",
+    "monster": null,
+    "monsters": [
+     [
+      "Slime",
+      3
+     ],
+     [
+      "Orange Mushroom",
+      3
+     ]
+    ],
+    "multiplier": 1.0,
+    "effective_exp": 13.5,
+    "confidence": 1.0,
+    "votes": 6,
+    "message": "Mixed \u00b7 ~14 EXP/kill"
+   }
+  ],
+  "bar_only": [
+   {
+    "state": "unknown",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 0.0,
+    "confidence": 0.0,
+    "votes": 0,
+    "message": "Waiting for EXP lines"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Slime \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Slime \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Slime \u00b7 2/3 kills \u00b7 drop will confirm"
+   }
+  ],
+  "bar_confirms_feed": [
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Green Mushroom \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Green Mushroom \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Green Mushroom \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "detected",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 1.0,
+    "votes": 3,
+    "message": "3 kills \u00b7 100% \u00b7 bar \u2713 \u00b7 drop will confirm"
+   }
+  ],
+  "manual_override": [
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Slime \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "manual",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 19.0,
+    "confidence": 1.0,
+    "votes": 0,
+    "message": "Manual \u00b7 19 EXP"
+   },
+   {
+    "state": "manual",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 19.0,
+    "confidence": 1.0,
+    "votes": 0,
+    "message": "Manual \u00b7 19 EXP"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 0.5,
+    "votes": 1,
+    "message": "Maybe Slime \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 0.6666666666666666,
+    "votes": 2,
+    "message": "Maybe Slime \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "detected",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 0.75,
+    "votes": 3,
+    "message": "3 kills \u00b7 75% \u00b7 drop will confirm"
+   }
+  ],
+  "switch": [
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Slime \u00b7 1/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "watching",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Slime \u00b7 2/3 kills \u00b7 drop will confirm"
+   },
+   {
+    "state": "detected",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 1.0,
+    "votes": 3,
+    "message": "3 kills \u00b7 100% \u00b7 drop will confirm"
+   },
+   {
+    "state": "detected",
+    "monster": "Slime",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 12.0,
+    "confidence": 0.75,
+    "votes": 3,
+    "message": "3 kills \u00b7 75% \u00b7 drop will confirm"
+   },
+   {
+    "state": "mixed",
+    "monster": null,
+    "monsters": [
+     [
+      "Slime",
+      3
+     ],
+     [
+      "Green Mushroom",
+      2
+     ]
+    ],
+    "multiplier": 1.0,
+    "effective_exp": 17.6,
+    "confidence": 1.0,
+    "votes": 5,
+    "message": "Mixed \u00b7 ~18 EXP/kill"
+   },
+   {
+    "state": "mixed",
+    "monster": null,
+    "monsters": [
+     [
+      "Slime",
+      3
+     ],
+     [
+      "Green Mushroom",
+      3
+     ]
+    ],
+    "multiplier": 1.0,
+    "effective_exp": 19.0,
+    "confidence": 1.0,
+    "votes": 6,
+    "message": "Mixed \u00b7 ~19 EXP/kill"
+   },
+   {
+    "state": "mixed",
+    "monster": null,
+    "monsters": [
+     [
+      "Green Mushroom",
+      4
+     ],
+     [
+      "Slime",
+      3
+     ]
+    ],
+    "multiplier": 1.0,
+    "effective_exp": 20.0,
+    "confidence": 1.0,
+    "votes": 7,
+    "message": "Mixed \u00b7 ~20 EXP/kill"
+   },
+   {
+    "state": "mixed",
+    "monster": null,
+    "monsters": [
+     [
+      "Green Mushroom",
+      5
+     ],
+     [
+      "Slime",
+      3
+     ]
+    ],
+    "multiplier": 1.0,
+    "effective_exp": 20.8,
+    "confidence": 1.0,
+    "votes": 8,
+    "message": "Mixed \u00b7 ~21 EXP/kill"
+   },
+   {
+    "state": "detected",
+    "monster": "Green Mushroom",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 26.0,
+    "confidence": 0.6666666666666666,
+    "votes": 6,
+    "message": "6 kills \u00b7 67% \u00b7 drop will confirm"
+   }
+  ],
+  "drop_first": [
+   {
+    "state": "unknown",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 0.0,
+    "confidence": 0.0,
+    "votes": 0,
+    "message": "Waiting for EXP lines \u00b7 drops: Slime"
+   }
+  ],
+  "shared_drop": [
+   {
+    "state": "unknown",
+    "monster": null,
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 0.0,
+    "confidence": 0.0,
+    "votes": 0,
+    "message": "Waiting for EXP lines \u00b7 drops: Stump"
+   },
+   {
+    "state": "watching",
+    "monster": "Stump",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 10.0,
+    "confidence": 1.0,
+    "votes": 1,
+    "message": "Maybe Stump \u00b7 1/3 kills"
+   },
+   {
+    "state": "watching",
+    "monster": "Stump",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 10.0,
+    "confidence": 1.0,
+    "votes": 2,
+    "message": "Maybe Stump \u00b7 2/3 kills"
+   },
+   {
+    "state": "detected",
+    "monster": "Stump",
+    "monsters": [],
+    "multiplier": 1.0,
+    "effective_exp": 10.0,
+    "confidence": 1.0,
+    "votes": 3,
+    "message": "3 kills \u00b7 100%"
+   }
+  ]
+ },
+ "spot_rankings_top6": [
+  {
+   "monster": "Ribbon Pig",
+   "map": "Victoria Road : Henesys Market",
+   "sessions": 1,
+   "minutes": 19.42,
+   "exp_per_hour": 22214.7,
+   "mesos_per_hour": 2588.8
+  },
+  {
+   "monster": "Blue Mushroom",
+   "map": "",
+   "sessions": 2,
+   "minutes": 20.689999999999998,
+   "exp_per_hour": 6922.189801836637,
+   "mesos_per_hour": 3858.8704688255198
+  },
+  {
+   "monster": "Ribbon Pig",
+   "map": "",
+   "sessions": 2,
+   "minutes": 25.98,
+   "exp_per_hour": 6899.682640492687,
+   "mesos_per_hour": 5679.977059276365
+  }
+ ],
+ "spot_rankings_all": [
+  {
+   "monster": "Ribbon Pig",
+   "map": "Victoria Road : Henesys Market",
+   "sessions": 1,
+   "minutes": 19.42,
+   "exp_per_hour": 22214.7,
+   "mesos_per_hour": 2588.8
+  },
+  {
+   "monster": "Blue Mushroom",
+   "map": "",
+   "sessions": 2,
+   "minutes": 20.689999999999998,
+   "exp_per_hour": 6922.189801836637,
+   "mesos_per_hour": 3858.8704688255198
+  },
+  {
+   "monster": "Ribbon Pig",
+   "map": "",
+   "sessions": 2,
+   "minutes": 25.98,
+   "exp_per_hour": 6899.682640492687,
+   "mesos_per_hour": 5679.977059276365
+  }
+ ],
+ "session_history": {
+  "adds": [
+   false,
+   true,
+   false,
+   true,
+   true
+  ],
+  "samples": [
+   [
+    35.0,
+    6000.0,
+    2500.0
+   ],
+   [
+    80.0,
+    7000.0,
+    3000.0
+   ],
+   [
+    200.0,
+    6500.0,
+    2800.0
+   ]
+  ],
+  "series_exp": [
+   [
+    6.0,
+    20.0
+   ],
+   [
+    111.81818181818181,
+    6.0
+   ],
+   [
+    394.0,
+    13.0
+   ]
+  ],
+  "series_meso": [
+   [
+    6.0,
+    22.33333333333333
+   ],
+   [
+    111.81818181818181,
+    6.0
+   ],
+   [
+    394.0,
+    12.533333333333331
+   ]
+  ]
+ },
+ "drop_value_sample": [
+  82,
+  8,
+  5
+ ],
+ "session_fields": [
+  "saved_at",
+  "character",
+  "class",
+  "map",
+  "monster",
+  "kill_mode",
+  "active_minutes",
+  "kills",
+  "kills_per_hour",
+  "exp_gained",
+  "exp_per_hour",
+  "percent_gained",
+  "mesos_picked_up",
+  "mesos_per_hour",
+  "net_per_hour",
+  "inventory_mesos_gained",
+  "level_ups",
+  "items",
+  "session_id",
+  "autosave",
+  "party_size",
+  "deaths",
+  "death_loss",
+  "map_deltas"
+ ],
+ "fixture_rows": 33
+}
