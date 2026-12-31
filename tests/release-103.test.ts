@@ -16,7 +16,9 @@ import {
 //     guide gear-slot records the Build tab renders;
 //  6. Training rates are labelled EXP/hr and Mesos/hr, and
 //     the Start/Setup row sits at the top of the tracker
-//     column, directly above the Session chart, left-aligned;
+//     column, directly above the Session chart (left-aligned
+//     in 1.0.3; centred in 1.0.4 at Bruno's word, see the
+//     controls test below);
 //  7. the Setup and Settings panels fit their 340 px column:
 //     rows wrap, groups shrink, long text wraps — no clipping;
 //  8. maps keep a fixed maximum box size and centre, however
@@ -155,7 +157,7 @@ test('1.0.3 training: tile rates are labelled EXP/hr, yours and est. alike', () 
   assert.ok(src.includes('visibleTrainingBands'), 'Training lost the band filter');
 });
 
-test('1.0.3 controls: Start/Setup sit above the Session chart, one row, left-aligned', () => {
+test('1.0.3 controls, as amended in 1.0.4: Start/Setup above the Session chart, one row, centred', () => {
   const col = read('../frontend/src/TrackerColumn.svelte');
   const controlsAt = col.indexOf('class="card controls"');
   const chartAt = col.indexOf('class="card chart-card"');
@@ -164,10 +166,13 @@ test('1.0.3 controls: Start/Setup sit above the Session chart, one row, left-ali
   const row = col.slice(controlsAt, chartAt);
   assert.ok(row.includes('toggleLive') && row.includes('runOneClickSetup'),
     'Start and Setup are not together in the top row');
-  // Left-aligned is the row's natural flow: no centering was
-  // added (Bruno's "top left" superseded "center them").
-  assert.ok(!row.includes('justify-content: center'), 'controls row was centred after all');
-  assert.ok(!col.includes('.row.center'), 'a centering modifier was left behind');
+  // Centred since v1.0.4 (Bruno: "please center the buttons
+  // start and setup"), superseding the v1.0.3 left alignment:
+  // the row carries the center modifier and the stylesheet
+  // centres it.
+  assert.ok(row.includes('class="row center"'), 'controls row lost its centering modifier');
+  assert.ok(col.includes('.row.center'), 'a centering rule was left behind');
+  assert.ok(col.includes('justify-content: center'), 'controls row is not centred');
 });
 
 // ---- 7. Panels fit their column. The panel column is

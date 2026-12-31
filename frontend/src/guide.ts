@@ -49,7 +49,25 @@ export const STAT_NAMES = ['STR', 'DEX', 'INT', 'LUK'] as const;
 export type StatName = (typeof STAT_NAMES)[number];
 export type StatPoint = [number, Partial<Record<StatName, number>>];
 
-export interface StatPlan { main: StatName | null; points: StatPoint[] }
+/** A stat fact stated WITHOUT a level: a fixed value held
+ *  forever ("STR 5 forever"), a held base range ("base DEX
+ *  hold ~25-35"), or a total-stat target ("Slain only at
+ *  total DEX 50"). Builds whose plans state only these render
+ *  the standing-facts visual in StatVisual instead of the
+ *  milestone bar/timeline (v1.0.4). */
+export interface StandingFact {
+  stat: StatName;
+  kind: 'fixed' | 'hold' | 'target';
+  value?: number;
+  range?: [number, number];
+  note?: string;
+}
+
+export interface StatPlan {
+  main: StatName | null;
+  points: StatPoint[];
+  standing: StandingFact[];
+}
 
 /** Python parse_stat_plan: milestone points parsed from the
  *  build's own stat_plan text. Nothing is invented; builds whose
@@ -62,7 +80,16 @@ export interface StatPlan { main: StatName | null; points: StatPoint[] }
  *  milestone is written in the text. The extra alternative
  *  below parses exactly that phrasing (continuing the last
  *  named stat, like Python's bare "v at Lv"); no other build's
- *  text contains it, and no value is invented. */
+ *  text contains it, and no value is invented.
+ *  v1.0.4 extensions, same rule (only what the text states):
+ *  the standard Warrior texts state a SECOND milestone as
+ *  "~46 base/50 total keeping Lv 50 weapon" — base/total pair
+ *  whose level is the weapon's; it parses to the base value
+ *  (46) at that level, keeping the series in base values like
+ *  the "27 base at 30" milestone before it. And plans that
+ *  state their stats without levels (held ranges, total
+ *  targets, fixed values) yield `standing` facts so those
+ *  builds get a visual too, instead of plain text. */
 export function parseStatPlan(text: unknown): StatPlan {
   const src = String(text ?? '');
   let main: StatName | null = null;
@@ -102,6 +129,21 @@ export function parseStatPlan(text: unknown): StatPlan {
       consumed.push([m.index, m.index + m[0].length]);
     }
   }
+  // "~46 base/50 total keeping Lv 50 weapon": a base/total
+  // pair whose level is the weapon's level. The stat is the
+  // last one named before the phrase ("DEX only to next
+  // weapon total (…)"); the value is the base figure, so the
+  // milestone series stays in base values throughout.
+  for (const m of src.matchAll(/~?(\d+)\s+base\s*\/\s*~?(\d+)\s+total\s+keeping\s+Lv\s+(\d+)/g)) {
+    let stat: StatName | null = null;
+    for (const s of src.slice(0, m.index).matchAll(/\b(STR|DEX|INT|LUK)\b/g)) {
+      stat = s[1] as StatName;
+    }
+    if (stat) {
+      add(m[3], stat, m[1]);
+      consumed.push([m.index, m.index + m[0].length]);
+    }
+  }
   let last: StatName | null = null;
   const re = /(STR|DEX|INT|LUK)|~?(\d+)\s*@\s*(\d+)|(\d+)\s+(STR|DEX|INT|LUK)\s+at\s+(\d+)|(\d+)\s+at\s+(\d+)|~?(\d+)\s+(STR|DEX|INT|LUK)\s*@\s*(\d+)|(\d+)\s+(?:base|total)\s+at\s+(\d+)/g;
   for (const m of src.matchAll(re)) {
@@ -115,7 +157,35 @@ export function parseStatPlan(text: unknown): StatPlan {
     else if (m[12]) add(m[13], last, m[12]);
   }
   const sorted = [...points.entries()].sort((a, b) => a[0] - b[0]) as StatPoint[];
-  return { main, points: sorted };
+
+  // Standing facts: stat guidance stated without a level.
+  // Collected in text order; only the phrasings above, only
+  // the numbers written in the text.
+  const found: Array<StandingFact & { at: number }> = [];
+  for (const m of src.matchAll(/base\s+(STR|DEX|INT|LUK)\s+hold\s+~?(\d+)\s*[-–]\s*(\d+)/g)) {
+    found.push({
+      stat: m[1] as StatName, kind: 'hold',
+      range: [Math.trunc(Number(m[2])), Math.trunc(Number(m[3]))], at: m.index,
+    });
+  }
+  for (const m of src.matchAll(/(?:(\w+)\s+only\s+at\s+)?total\s+(STR|DEX|INT|LUK)\s+~?(\d+)/g)) {
+    const fact: StandingFact & { at: number } = {
+      stat: m[2] as StatName, kind: 'target',
+      value: Math.trunc(Number(m[3])), at: m.index,
+    };
+    if (m[1]) fact.note = m[1];
+    found.push(fact);
+  }
+  for (const m of src.matchAll(/(STR|DEX|INT|LUK)\s+~?(\d+)\s+forever\b/g)) {
+    found.push({
+      stat: m[1] as StatName, kind: 'fixed',
+      value: Math.trunc(Number(m[2])), at: m.index,
+    });
+  }
+  const standing = found
+    .sort((a, b) => a.at - b.at)
+    .map(({ at: _at, ...fact }) => fact);
+  return { main, points: sorted, standing };
 }
 
 // ---------------------------------------------------------------------------

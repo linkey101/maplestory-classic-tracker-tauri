@@ -2,7 +2,8 @@
   // Tracker column: the main controls (Start/Pause +
   // one-click Setup, 1.0.2) at the very top, above the session
   // chart (Bruno, v1.0.3: "top left, just above the session
-  // graph"), then the session chart and the session cards. With the live reader running, the cards are
+  // graph"; the buttons centred in v1.0.4 at his word), then
+  // the session chart and the session cards. With the live reader running, the cards are
   // fed by the Rust snapshot (validated reads only); before it
   // starts they show the idle session. The old Manual Feed
   // (type-in EXP / pickup lines) was removed in 1.0.2 at
@@ -133,13 +134,14 @@
 {/if}
 
 <!-- Main controls (1.0.2, change notes I + J; moved to the
-     very top of the column in v1.0.3 at Bruno's word):
-     exactly one Start/Pause on the main screen, beside the
-     one-click Setup button, left-aligned above the session
+     very top of the column in v1.0.3 at Bruno's word, and
+     centred in v1.0.4, superseding the v1.0.3 left alignment
+     at his word): exactly one Start/Pause on the main screen,
+     beside the one-click Setup button, above the session
      chart so Pause is the first thing in reach. The header's
      old Start button and the Manual Feed are gone. -->
 <div class="card controls">
-  <div class="row">
+  <div class="row center">
     <button class="btn primary" onclick={() => { setupMsg = ''; void toggleLive(); }}>
       <Icon name={ui.liveOn ? 'pause' : 'play'} size={14} />{ui.liveOn ? 'Pause' : 'Start'}</button>
     <button class="btn" onclick={runOneClickSetup} disabled={setupBusy}>
@@ -253,8 +255,11 @@
   .drops li { background: var(--field); border-radius: var(--radius-pill); padding: 3px 10px; font-size: var(--small); }
   .controls { margin-bottom: var(--gap); display: grid; gap: 8px; min-width: 0; }
   /* Controls row (change note 1 discipline kept): children
-   * may shrink instead of overflowing the 420 px column. */
+   * may shrink instead of overflowing the 420 px column.
+   * Centred since v1.0.4 (Bruno: "please center the buttons
+   * start and setup"), superseding the v1.0.3 left alignment. */
   .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .row.center { justify-content: center; }
   .row .btn { flex: none; }
   .controls .muted { min-width: 0; overflow-wrap: break-word; }
   .cards > .card { min-width: 0; }

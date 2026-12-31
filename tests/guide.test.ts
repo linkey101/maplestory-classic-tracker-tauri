@@ -37,22 +37,29 @@ test('levelRange parses band spans', () => {
 
 // --- Build: stat plan (Python parse_stat_plan, all 25 builds) ---
 // Expected values produced by running Python's parse_stat_plan on
-// the synced guide-data.json (Dec 29, 2026 cross-check), with one
-// documented divergence (v1.0.3 audit): the five standard Warrior
-// builds state their DEX milestone as "27 base at 30", a phrasing
-// Python's parser misses (it returns [] and an empty Stats box).
-// The TS parser's extra "v base/total at Lv" alternative reads
-// the milestone that is in the text: [[30, { DEX: 27 }]].
+// the synced guide-data.json (Dec 29, 2026 cross-check), with
+// documented divergences where Python's parser misses phrasing
+// that IS in the text (v1.0.3 audit, v1.0.4 completion):
+//  - the five standard Warrior builds state their DEX milestones
+//    as "27 base at 30" and "~46 base/50 total keeping Lv 50
+//    weapon"; the TS parser reads both, as base values:
+//    [[30, { DEX: 27 }], [50, { DEX: 46 }]]. Python returns [].
+//  - plans stating stats without levels yield `standing` facts
+//    (held range / total target / fixed value) so those builds
+//    render a visual instead of plain text.
 
-const EXPECTED_STAT_PLANS: Record<string, { main: string | null; points: unknown }> = {
+const EXPECTED_STAT_PLANS: Record<string, { main: string | null; points: unknown; standing?: unknown }> = {
   'beginner-standard': { main: null, points: [] },
-  'fighter-sword': { main: 'STR', points: [[30, { DEX: 27 }]] },
-  'fighter-axe': { main: 'STR', points: [[30, { DEX: 27 }]] },
-  'page-blunt': { main: 'STR', points: [[30, { DEX: 27 }]] },
+  'fighter-sword': { main: 'STR', points: [[30, { DEX: 27 }], [50, { DEX: 46 }]] },
+  'fighter-axe': { main: 'STR', points: [[30, { DEX: 27 }], [50, { DEX: 46 }]] },
+  'page-blunt': { main: 'STR', points: [[30, { DEX: 27 }], [50, { DEX: 46 }]] },
   'page-sword-shield': { main: 'STR', points: [[30, { DEX: 25 }], [50, { DEX: 45 }]] },
-  'spearman-polearm': { main: 'STR', points: [[30, { DEX: 27 }]] },
-  'spearman-spear': { main: 'STR', points: [[30, { DEX: 27 }]] },
-  'page-dexless-blunt': { main: null, points: [[30, { STR: 157 }], [70, { STR: 357 }]] },
+  'spearman-polearm': { main: 'STR', points: [[30, { DEX: 27 }], [50, { DEX: 46 }]] },
+  'spearman-spear': { main: 'STR', points: [[30, { DEX: 27 }], [50, { DEX: 46 }]] },
+  'page-dexless-blunt': {
+    main: null, points: [[30, { STR: 157 }], [70, { STR: 357 }]],
+    standing: [{ stat: 'DEX', kind: 'fixed', value: 5 }],
+  },
   'il-standard': { main: 'INT', points: [[30, { LUK: 20 }], [50, { LUK: 40 }], [70, { LUK: 47, INT: 315 }]] },
   'il-thunder-mobbing': { main: 'INT', points: [[30, { LUK: 20 }], [50, { LUK: 40 }], [70, { LUK: 47, INT: 315 }]] },
   'fp-standard': { main: 'INT', points: [[30, { LUK: 20 }], [50, { LUK: 40 }], [70, { LUK: 47, INT: 315 }]] },
@@ -64,21 +71,31 @@ const EXPECTED_STAT_PLANS: Record<string, { main: string | null; points: unknown
   'hunter-double-shot': { main: 'DEX', points: [[30, { STR: 30, DEX: 134 }], [50, { STR: 50 }], [70, { STR: 48, DEX: 314 }]] },
   'crossbowman-standard': { main: 'DEX', points: [[30, { STR: 20, DEX: 144 }], [50, { STR: 40 }], [70, { STR: 60, DEX: 314 }]] },
   'crossbowman-iron-arrow-first': { main: 'DEX', points: [[30, { STR: 20, DEX: 144 }], [50, { STR: 40 }], [70, { STR: 60, DEX: 314 }]] },
-  'crossbowman-strless': { main: null, points: [] },
+  'crossbowman-strless': {
+    main: null, points: [],
+    standing: [{ stat: 'STR', kind: 'fixed', value: 5 }],
+  },
   'assassin-standard': { main: 'LUK', points: [[30, { DEX: 30, LUK: 132 }], [70, { LUK: 313 }]] },
-  'assassin-low-dex': { main: 'LUK', points: [] },
+  'assassin-low-dex': {
+    main: 'LUK', points: [],
+    standing: [
+      { stat: 'DEX', kind: 'hold', range: [25, 35] },
+      { stat: 'DEX', kind: 'target', value: 50, note: 'Slain' },
+    ],
+  },
   'bandit-sindit': { main: 'LUK', points: [[30, { DEX: 30 }], [40, { DEX: 35 }], [50, { DEX: 45 }], [70, { LUK: 316 }]] },
   'bandit-no-reset': { main: 'LUK', points: [[15, { DEX: 10 }], [30, { DEX: 25, LUK: 137 }], [40, { DEX: 35 }], [50, { DEX: 45 }]] },
   'bandit-str-dagger': { main: 'LUK', points: [[30, { STR: 17, LUK: 144 }], [70, { STR: 65, LUK: 296 }]] },
 };
 
-test('parseStatPlan for every build (Python parity + Warrior "base at" extension)', () => {
+test('parseStatPlan for every build (Python parity + Warrior/standing extensions)', () => {
   for (const build of guide.builds) {
     const expected = EXPECTED_STAT_PLANS[build.id];
     assert.ok(expected, `no expectation for ${build.id}`);
     const parsed = parseStatPlan(build.stat_plan);
     assert.equal(parsed.main, expected.main, `${build.id} main`);
     assert.deepEqual(parsed.points, expected.points, `${build.id} points`);
+    assert.deepEqual(parsed.standing, expected.standing ?? [], `${build.id} standing`);
   }
 });
 

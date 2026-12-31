@@ -22,36 +22,79 @@ import type { GuideData } from '../frontend/src/data.ts';
 const dataDir = fileURLToPath(new URL('../frontend/public/data/', import.meta.url));
 const guide = JSON.parse(readFileSync(dataDir + 'guide-data.json', 'utf8')) as GuideData;
 
-/** Builds whose stat_plan text states a rule rather than
- *  levelled milestones, so parseStatPlan legitimately yields
- *  no points; StatVisual shows the plan text itself for these
- *  instead of an empty card. */
-const STAT_POINT_EXCEPTIONS: Record<string, string> = {
+/** The one build whose stat_plan text contains NO stat
+ *  numbers at all, so neither the milestone visual nor the
+ *  standing-facts visual has anything to draw; StatVisual
+ *  shows the plan text itself for it instead of an empty
+ *  card. The exception is self-invalidating: if the data or
+ *  parser ever starts producing points or standing facts for
+ *  it, this fails instead of silently masking it.
+ *  (v1.0.3 listed STR-less Crossbowman and low-DEX Assassin
+ *  here too; v1.0.4 parses their stated numbers — a fixed
+ *  STR 5, a held DEX range and a total-DEX target — as
+ *  standing facts, so they render the visual now.) */
+const TEXT_ONLY_PLANS: Record<string, string> = {
   'beginner-standard':
-    'plan sends all AP to a future job stat; the only number (57@10) is total AP, not a stat value',
-  'crossbowman-strless':
-    'plan is a rule (STR 5 forever, every AP into DEX) with no levelled milestones',
-  'assassin-low-dex':
-    'plan gives a DEX range/cap (~25-35, total 50 for Slain) with no levelled milestones',
+    'plan sends all AP to a future job stat; the only number (57@10) is total AP, not a stat value, so there is genuinely nothing to visualise',
 };
 
-test('every build has Stats data, or a documented text-only plan', () => {
+test('every build renders a Stats visual, or is the documented text-only plan', () => {
   assert.equal(guide.builds.length, 25);
   for (const build of guide.builds) {
-    const { points } = parseStatPlan(build.stat_plan);
-    if (build.id in STAT_POINT_EXCEPTIONS) {
+    const { points, standing } = parseStatPlan(build.stat_plan);
+    if (build.id in TEXT_ONLY_PLANS) {
       assert.equal(points.length, 0,
-        `${build.id}: exception is stale, the plan now parses to ${JSON.stringify(points)}; remove the exception`);
+        `${build.id}: exception is stale, the plan now parses to points ${JSON.stringify(points)}; remove the exception`);
+      assert.equal(standing.length, 0,
+        `${build.id}: exception is stale, the plan now parses to standing ${JSON.stringify(standing)}; remove the exception`);
       assert.ok(build.stat_plan.trim().length > 0,
         `${build.id}: text-fallback build must carry plan text for StatVisual to show`);
     } else {
-      assert.ok(points.length > 0,
-        `${build.id}: Stats visual would be empty (stat_plan: ${build.stat_plan})`);
+      assert.ok(points.length > 0 || standing.length > 0,
+        `${build.id}: Stats box would fall back to plain text (stat_plan: ${build.stat_plan})`);
     }
   }
-  for (const id of Object.keys(STAT_POINT_EXCEPTIONS)) {
+  for (const id of Object.keys(TEXT_ONLY_PLANS)) {
     assert.ok(guide.builds.some(b => b.id === id), `exception names a missing build: ${id}`);
   }
+});
+
+test('Warrior builds expose their full stated milestone set (v1.0.4)', () => {
+  const byId = new Map(guide.builds.map(b => [b.id, b]));
+  // The five standard Warrior builds share one text: "27 base
+  // at 30, ~46 base/50 total keeping Lv 50 weapon". BOTH stated
+  // milestones must parse (base values, one consistent series);
+  // Bruno's v1.0.3 screenshot showed only the first.
+  for (const id of ['fighter-sword', 'fighter-axe', 'page-blunt',
+    'spearman-polearm', 'spearman-spear']) {
+    assert.deepEqual(parseStatPlan(byId.get(id)!.stat_plan).points,
+      [[30, { DEX: 27 }], [50, { DEX: 46 }]], `${id}: incomplete Warrior milestones`);
+  }
+  // The other two Warriors state different numbers entirely;
+  // each build's visual must carry its OWN text's figures.
+  assert.deepEqual(parseStatPlan(byId.get('page-sword-shield')!.stat_plan).points,
+    [[30, { DEX: 25 }], [50, { DEX: 45 }]], 'page-sword-shield milestones');
+  assert.deepEqual(parseStatPlan(byId.get('page-dexless-blunt')!.stat_plan).points,
+    [[30, { STR: 157 }], [70, { STR: 357 }]], 'page-dexless-blunt milestones');
+});
+
+test('Assassin Low-DEX renders the standing visual path, not text (v1.0.4)', () => {
+  const build = guide.builds.find(b => b.id === 'assassin-low-dex')!;
+  const { points, standing } = parseStatPlan(build.stat_plan);
+  assert.equal(points.length, 0, 'low-DEX plan states no levelled milestones');
+  // Every number below is written in the build's own text:
+  // "base DEX hold ~25-35" and "Slain only at total DEX 50".
+  assert.deepEqual(standing, [
+    { stat: 'DEX', kind: 'hold', range: [25, 35] },
+    { stat: 'DEX', kind: 'target', value: 50, note: 'Slain' },
+  ]);
+});
+
+test('STR-less Crossbowman renders its stated fixed STR (v1.0.4)', () => {
+  const build = guide.builds.find(b => b.id === 'crossbowman-strless')!;
+  const { points, standing } = parseStatPlan(build.stat_plan);
+  assert.equal(points.length, 0, 'STR-less plan states no levelled milestones');
+  assert.deepEqual(standing, [{ stat: 'STR', kind: 'fixed', value: 5 }]);
 });
 
 test('every build renders Skills rows in both job sections', () => {
