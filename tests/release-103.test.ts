@@ -134,7 +134,10 @@ test('1.0.3 stats: the Finder detail renders a stats block from the slot records
   const finder = read('../frontend/src/FinderTab.svelte');
   assert.ok(finder.includes('buildSlotStats'), 'Finder ignores the selected build record');
   assert.ok(finder.includes('itemStatsLine'), 'Finder ignores the index record');
-  assert.ok(finder.includes('{#if itemStats}'), 'stats block is not gated on a record');
+  // Amended in 1.0.5: the tooltip layout renders first when
+  // the record parses into fields; the single-line block
+  // remains as the else-branch, still gated on a record.
+  assert.ok(finder.includes('{:else if itemStats}'), 'stats block is not gated on a record');
   assert.ok(finder.includes('>STATS<'), 'stats block heading missing');
   const guide = read('../frontend/src/Guide.svelte');
   assert.ok(guide.includes('<FinderTab {guide} {monsters} {build} />'),

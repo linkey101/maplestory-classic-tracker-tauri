@@ -331,6 +331,40 @@ export function searchItems(query: string, items: ItemEntry[]): ItemEntry[] {
   return scored.map(s => s[3]);
 }
 
+/** Selection membership by NAME, never object identity. The
+ *  Finder's selected entry is read back through Svelte's
+ *  $state proxy, whose identity differs from the raw index
+ *  entry sitting in the result list, so Array.includes on the
+ *  object itself is ALWAYS false for items (v1.0.5 field bug:
+ *  the selection-keep effect concluded a valid selection had
+ *  fallen out of the list, kept "resetting" it, and the
+ *  effect loop hit Svelte's update-depth abort — after which
+ *  clicks in the expanded grid never landed). Names are the
+ *  stable key: the index holds exactly one entry per name. */
+export function itemInList(
+  entry: ItemEntry | null | undefined, list: ItemEntry[],
+): boolean {
+  if (!entry) return false;
+  return list.some(e => e.name === entry.name);
+}
+
+/** Resolve a drop/source display name to its index entry:
+ *  exact normalized match first, then the Finder's own search
+ *  (the mp-pot style aliases, then the fuzzy pass) — the same
+ *  matching a user typing the name would get. Null when
+ *  nothing matches. Used by the Monster -> Item navigation
+ *  (v1.0.5): clicking a drop in Monster mode opens the item
+ *  in Item mode. */
+export function resolveItemEntry(
+  name: string, index: ItemEntry[],
+): ItemEntry | null {
+  const key = normalizeName(name);
+  if (!key) return null;
+  const exact = index.find(e => (e.norm || normalizeName(e.name)) === key);
+  if (exact) return exact;
+  return searchItems(name, index)[0] ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Item detail (Python: item_monster_rows, item_source_segments)
 // ---------------------------------------------------------------------------
@@ -427,6 +461,203 @@ export function buildSlotStats(
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Item tooltip layout (v1.0.5): the Finder item detail follows
+// the in-game item tooltip's layout — requirements block,
+// class row, one stat per line — parsed from the SAME guide
+// gear record (the selected build's slot, else the index
+// record) the single-line rendering uses, so Finder and Build
+// never disagree. Only fields the record actually states
+// become rows: a requirement or stat the data does not carry
+// is omitted, never invented (there is no fame row, and the
+// enhancement count appears only when the record states its
+// scroll slots). Segments that do not parse into a field are
+// kept verbatim as notes at the bottom of the card; when
+// NOTHING parses into a field, buildItemTooltip returns null
+// and the caller falls back to the single-line rendering, so
+// no information is dropped either way.
+// ---------------------------------------------------------------------------
+
+export interface TooltipReqStat { stat: string; value: number }
+export interface TooltipLine { label: string; value: string }
+export interface ItemTooltip {
+  reqLevel: number | null;
+  reqStats: TooltipReqStat[];
+  classes: string[];
+  lines: TooltipLine[];
+  slots: number | null;
+  notes: string[];
+}
+
+/** The game's class order for the tooltip class row. */
+export const TOOLTIP_CLASS_ORDER = ['Beginner', 'Warrior', 'Magician', 'Bowman', 'Thief'] as const;
+
+const STAT_REQ_ORDER = ['STR', 'DEX', 'INT', 'LUK'];
+
+/** The classes that can use the item, from the same evidence
+ *  the class sub-chips classify with: an explicit required
+ *  class recorded on a guide slot wins; otherwise the item's
+ *  computed class; a Common item (no class evidence anywhere
+ *  in the data) is usable by all five. Empty for non-equips,
+ *  which have no class row. */
+export function itemUsableClasses(entry: ItemEntry | null | undefined): string[] {
+  if (!entry || entry.category !== 'equip') return [];
+  if (entry.reqClasses.size) {
+    return TOOLTIP_CLASS_ORDER.filter(c => entry.reqClasses.has(c));
+  }
+  const cls = entry.item_class || itemClassFor(entry);
+  if (!cls || cls === 'Common') return [...TOOLTIP_CLASS_ORDER];
+  return TOOLTIP_CLASS_ORDER.filter(c => c === cls);
+}
+
+/** Split a req/stats string on its own separators (·, comma,
+ *  semicolon, sentence stops), with the dotted abbreviations
+ *  protected so 'W.ATK' itself never splits. */
+function statSegments(text: string): string[] {
+  const guarded = text
+    .replaceAll('W.ATK', 'W§ATK').replaceAll('M.ATK', 'M§ATK')
+    .replaceAll('W.DEF', 'W§DEF').replaceAll('M.DEF', 'M§DEF');
+  return guarded.split(/·|,\s|;\s|\.\s/)
+    .map(s => s.replaceAll('§', '.').trim().replace(/\.$/, ''))
+    .filter(Boolean);
+}
+
+type StatPattern = [string, RegExp, (m: RegExpMatchArray) => string];
+const plus = (m: RegExpMatchArray) => `+${m[1]}`;
+const bare = (m: RegExpMatchArray) => m[1];
+const STAT_PATTERNS: StatPattern[] = [
+  ['Weapon Atk', /^W\.ATK \+(\d+)$/, plus],
+  ['Weapon Atk', /^(\d+) W\.ATK$/, bare],
+  ['Magic Atk', /^(?:M\.ATK|Magic Atk) \+(\d+)$/, plus],
+  ['Magic Atk', /^(\d+) Magic Atk$/, bare],
+  ['Weapon Def.', /^W\.DEF \+(\d+)$/, plus],
+  ['Weapon Def.', /^(\d+) W\.DEF$/, bare],
+  ['Weapon Def.', /^DEF \+(\d+)$/, plus],
+  ['Magic Def.', /^M\.DEF \+(\d+)$/, plus],
+  ['Magic Def.', /^\+(\d+) M\.DEF$/, plus],
+  ...(['STR', 'DEX', 'INT', 'LUK', 'HP', 'MP'] as const).flatMap<StatPattern>(s => [
+    [s, new RegExp(`^${s} \\+(\\d+)$`), plus],
+    [s, new RegExp(`^\\+(\\d+) ${s}$`), plus],
+  ]),
+  ['Accuracy', /^(?:ACC|Accuracy) \+(\d+)$/, plus],
+  ['Accuracy', /^\+(\d+) Accuracy$/, plus],
+  ['Avoidability', /^Avoid \+(\d+)$/, plus],
+  ['Avoidability', /^\+(\d+) Avoid$/, plus],
+  ['Critical Rate', /^\+(\d+)% Critical Rate$/, m => `+${m[1]}%`],
+  ['Critical Rate', /^Crit \+(\d+)%$/, m => `+${m[1]}%`],
+  ['Critical Damage', /^\+(\d+)% Critical Damage$/, m => `+${m[1]}%`],
+  ['Critical Damage', /^Crit DMG \+(\d+)$/, plus],
+  ['All Stats', /^All stats \+(\d+)$/, plus],
+];
+
+function parseStatSegments(stats: string): { lines: TooltipLine[]; slots: number | null; notes: string[] } {
+  const lines: TooltipLine[] = [];
+  const notes: string[] = [];
+  let slots: number | null = null;
+  for (const raw of statSegments(stats)) {
+    // A trailing parenthetical is a variant qualifier, e.g.
+    // 'INT +1 (White)': the stat line is the record's claim
+    // for that variant, and the variant prose itself lands
+    // in the notes via its own segments.
+    const seg = raw.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const slotM = seg.match(/^(\d+) slots(?: to scroll)?$/);
+    if (slotM) { slots = parseInt(slotM[1], 10); continue; }
+    if (/^(Very Fast|Fast|Normal|Slow|Very Slow) \(\d\)$/.test(raw)) {
+      lines.push({ label: 'Attack Speed', value: raw });
+      continue;
+    }
+    let hit: TooltipLine | null = null;
+    for (const [label, re, val] of STAT_PATTERNS) {
+      const m = seg.match(re);
+      if (m) { hit = { label, value: val(m) }; break; }
+    }
+    if (hit) lines.push(hit);
+    else notes.push(raw);
+  }
+  return { lines, slots, notes };
+}
+
+const REQ_DESCRIPTORS = new Set([
+  'overall', '(m)', '(f)', 'm/f', 'none', 'low', 'lv',
+  'beginner', 'warrior', 'magician', 'bowman', 'thief',
+]);
+
+function parseReqSegments(req: string): { level: number | null; stats: TooltipReqStat[]; notes: string[] } {
+  let level: number | null = null;
+  const byStat = new Map<string, number>();
+  const notes: string[] = [];
+  for (const raw of statSegments(req)) {
+    let seg = raw;
+    const lv = seg.match(/~?Lv\s*(\d+)/);
+    if (lv) {
+      level = parseInt(lv[1], 10);
+      seg = seg.replace(/~?Lv\s*\d+/, '').trim();
+      if (!seg) continue;
+    }
+    const named = seg.match(/^(STR|DEX|INT|LUK)\s+(\d+)$/);
+    if (named) { byStat.set(named[1], parseInt(named[2], 10)); continue; }
+    const valued = seg.match(/^(\d+)\s+(STR|DEX|INT|LUK)$/);
+    if (valued) { byStat.set(valued[2], parseInt(valued[1], 10)); continue; }
+    // Pure descriptors ('overall (M)', a class name, 'None',
+    // 'Low Lv') carry no requirement row of their own — the
+    // class name is the class row's data. Anything else is
+    // kept verbatim as a note rather than dropped.
+    const words = seg.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length && words.every(w => REQ_DESCRIPTORS.has(w))) continue;
+    if (seg) notes.push(raw);
+  }
+  return {
+    level,
+    stats: STAT_REQ_ORDER.filter(s => byStat.has(s)).map(s => ({ stat: s, value: byStat.get(s)! })),
+    notes,
+  };
+}
+
+const TYPE_WORDS = new Set([
+  'Helmet', 'Top', 'Overall', 'Bottom', 'Gloves', 'Shoes', 'Cape', 'Earrings', 'Shield',
+]);
+
+/** The tooltip's Type line, from the item's recorded sub:
+ *  the weapon type after '·' for weapons, the slot word for
+ *  armor. Null when the sub carries no type word. */
+function itemTypeLine(entry: ItemEntry): string | null {
+  const sub = String(entry.sub ?? '');
+  if (sub.includes('·')) return sub.slice(sub.indexOf('·') + 1).trim() || null;
+  return TYPE_WORDS.has(sub) ? sub : null;
+}
+
+/** The structured tooltip for the selected item, from the
+ *  same record the single-line rendering prefers (the
+ *  selected build's slot, else the index record). Null when
+ *  there is no record, or when nothing in it parses into a
+ *  field — the caller then falls back to the single line. */
+export function buildItemTooltip(
+  entry: ItemEntry | null | undefined, build?: Build | null,
+): ItemTooltip | null {
+  if (!entry || entry.category !== 'equip') return null;
+  const rec = buildSlotStats(build, entry.name)
+    ?? (entry.stats || entry.req ? { req: entry.req, stats: entry.stats } : null);
+  if (!rec || !String(rec.stats ?? '').trim()) return null;
+  const req = parseReqSegments(String(rec.req ?? ''));
+  const st = parseStatSegments(String(rec.stats ?? ''));
+  // The gate is the STATS string: when it parses into no
+  // field (no stat line, no stated slots), the caller falls
+  // back to the single-line rendering for the item. The
+  // requirements, class row and Type line ride along when —
+  // and only when — the stats themselves parse.
+  if (!st.lines.length && st.slots == null) return null;
+  const type = itemTypeLine(entry);
+  const lines = type ? [{ label: 'Type', value: type }, ...st.lines] : st.lines;
+  return {
+    reqLevel: req.level,
+    reqStats: req.stats,
+    classes: itemUsableClasses(entry),
+    lines,
+    slots: st.slots,
+    notes: [...req.notes, ...st.notes],
+  };
 }
 
 /** Python item_source_segments: shop/quest/craft/free/drop

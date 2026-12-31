@@ -4,7 +4,9 @@
   //
   // Monster mode (Phase 3): fuzzy search, filter chips, top-8
   // tiles, detail head, Monster | EXP | Location table, the
-  // Victoria map above the drops, drops accordion.
+  // Victoria map above the drops, drops accordion. Since
+  // v1.0.5 a drop cell is a button: clicking it opens the
+  // item in Item mode (goToItem).
   //
   // Item mode (Phase 4): the 917-item index (items.ts), category
   // chips with the v0.9.25 counts, class sub-chips under
@@ -28,10 +30,10 @@
     MONSTER_FILTERS, pinLabelSuffix, searchMonsters,
   } from './guide';
   import {
-    buildItemIndex, buildSlotStats, formatItemStats, itemFilterMatch,
-    itemMonsterRows, itemSourceSegments, itemStatsLine,
-    searchItems, ITEM_CLASS_FILTERS, ITEM_FILTERS, type ItemEntry,
-    type ItemMonsterRow,
+    buildItemIndex, buildItemTooltip, buildSlotStats, formatItemStats,
+    itemFilterMatch, itemInList, itemMonsterRows, itemSourceSegments,
+    itemStatsLine, resolveItemEntry, searchItems, TOOLTIP_CLASS_ORDER,
+    ITEM_CLASS_FILTERS, ITEM_FILTERS, type ItemEntry, type ItemMonsterRow,
   } from './items';
   import { mapBoxHeight } from './core';
   import { cfg, session } from './state.svelte';
@@ -112,6 +114,13 @@
     formatItemStats(buildSlotStats(build, selectedItem?.name ?? ''))
     ?? itemStatsLine(selectedItem));
 
+  // Tooltip layout (v1.0.5): the same record, presented like
+  // the in-game item tooltip — requirements block, class row,
+  // one stat per line (items.ts buildItemTooltip). When the
+  // record parses into no field at all, the single-line
+  // rendering above stays as the fallback.
+  const tooltip = $derived(buildItemTooltip(selectedItem, build));
+
   // "+N more spots" expansion per dropper row (v0.9.8/v0.8.9).
   let expandedSpots = $state<Set<number>>(new Set());
   $effect(() => { void selectedItem; expandedSpots = new Set(); });
@@ -145,12 +154,36 @@
     if (on === expanded) return;
     expanded = on;
     if (on) {
-      // Land on the current selection, like Python's expand pick.
+      // Land on the current selection, like Python's expand
+      // pick. Items are located by NAME: the selection is a
+      // $state proxy, so indexOf on the object never matches
+      // the raw list entries (see items.ts itemInList).
       const idx = mode === 'item'
-        ? (selectedItem ? allItems.indexOf(selectedItem) : -1)
+        ? (selectedItem ? allItems.findIndex(e => e.name === selectedItem.name) : -1)
         : (selectedMonster ? allMonsters.indexOf(selectedMonster) : -1);
       if (idx > 0) requestAnimationFrame(() => expandVL?.scrollToIndex(idx));
     }
+  }
+
+  // Monster -> Item navigation (v1.0.5): clicking a drop in
+  // Monster mode opens that item in Item mode, selected, with
+  // its dropper table, stats and sources — exactly what
+  // selecting it in the Item grid shows. Search and filters
+  // are cleared so the item is in the result list, and the
+  // grid lands EXPANDED on it: the selection effect only
+  // keeps a programmatic selection in expanded mode (in
+  // collapsed mode it follows the result list to the first
+  // match), and expanding scrolls the item into view.
+  function goToItem(name: string) {
+    const entry = resolveItemEntry(name, itemIndex);
+    if (!entry) return;
+    if (expanded) setExpanded(false);
+    query = '';
+    itemFilter = 'All';
+    itemClassFilter = 'All classes';
+    mode = 'item';
+    selectedItem = entry;
+    setExpanded(true);
   }
 
   // Icon decode warm-up (change note 5): when a result set is on
@@ -210,11 +243,22 @@
 
   // Selection follows the result list (Python refresh): keep
   // the selection while it survives a filter change in the
-  // expanded grid, otherwise show the first match.
+  // expanded grid, otherwise show the first match. Membership
+  // is by NAME, never object identity (v1.0.5): the selection
+  // is read back through Svelte's $state proxy, whose
+  // identity differs from the raw entries in these lists, so
+  // Array.includes on the object was always false for items —
+  // in the expanded grid (the only place the guard reads the
+  // selection) this effect kept "resetting" a valid selection
+  // until Svelte aborted the flush
+  // (effect_update_depth_exceeded), and tile clicks stopped
+  // landing at all. In collapsed mode the guard short-circuits
+  // before reading the selection, which is why only the
+  // expanded grid was affected.
   $effect(() => {
     void mode; void query; void chip;
     if (mode === 'monster') {
-      if (!(expanded && selectedMonster && allMonsters.includes(selectedMonster))) {
+      if (!(expanded && selectedMonster && allMonsters.some(m => m.name === selectedMonster.name))) {
         selectedMonster = allMonsters[0] ?? null;
       }
     }
@@ -222,7 +266,7 @@
   $effect(() => {
     void mode; void query; void itemFilter; void itemClassFilter;
     if (mode === 'item') {
-      if (!(expanded && selectedItem && allItems.includes(selectedItem))) {
+      if (!(expanded && selectedItem && itemInList(selectedItem, allItems))) {
         selectedItem = allItems[0] ?? null;
       }
     }
@@ -435,11 +479,11 @@
                   {#snippet row(_r: number, first: number, last: number)}
                     <div class="dropgrid">
                       {#each sub.rows.slice(first, last) as d (d.name)}
-                        <span class="dropcell">
+                        <button class="dropcell" onclick={() => goToItem(d.name)}>
                           <img src={assetUrl(d.icon)} alt=""
                             onerror={(ev) => (ev.currentTarget as HTMLImageElement).remove()} />
                           <span>{d.name}</span>
-                        </span>
+                        </button>
                       {/each}
                     </div>
                   {/snippet}
@@ -470,7 +514,33 @@
       {/if}
     </div>
 
-    {#if itemStats}
+    {#if tooltip}
+      <div class="card statscard">
+        <p class="seghead">STATS</p>
+        {#if tooltip.reqLevel != null}
+          <p class="ttrow"><span class="ttlabel">REQ LEV</span><span>{tooltip.reqLevel}</span></p>
+        {/if}
+        {#each tooltip.reqStats as r (r.stat)}
+          <p class="ttrow"><span class="ttlabel">REQ {r.stat}</span><span>{r.value}</span></p>
+        {/each}
+        {#if tooltip.classes.length}
+          <p class="ttclasses">
+            {#each TOOLTIP_CLASS_ORDER as c (c)}
+              <span class:on={tooltip.classes.includes(c)}>{c.toUpperCase()}</span>
+            {/each}
+          </p>
+        {/if}
+        {#each tooltip.lines as l, i (i)}
+          <p class="ttrow"><span class="ttlabel">{l.label}:</span><span>{l.value}</span></p>
+        {/each}
+        {#if tooltip.slots != null}
+          <p class="ttrow"><span class="ttlabel">Remaining Enhancements:</span><span>{tooltip.slots}</span></p>
+        {/if}
+        {#each tooltip.notes as n, i (i)}
+          <p class="ttnote">{n}</p>
+        {/each}
+      </div>
+    {:else if itemStats}
       <div class="card statscard">
         <p class="seghead">STATS</p>
         <p class="srclabel">{itemStats}</p>
@@ -547,6 +617,18 @@
   .extraloc { display: block; margin-top: 3px; }
   .srccard { margin-bottom: 8px; min-height: 12px; }
   .statscard { margin-bottom: 8px; padding: 6px 10px; }
+  /* Tooltip layout (v1.0.5): label/value rows in the game's
+   * order — requirements, class row, stat lines, remaining
+   * enhancements — in the app's own styling and text sizes. */
+  .ttrow { display: flex; gap: 8px; margin: 0 0 2px; }
+  .ttlabel { color: var(--muted); flex: 0 1 175px; }
+  .ttclasses {
+    display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0;
+    font-size: var(--small); font-weight: 700; letter-spacing: .04em;
+  }
+  .ttclasses span { color: var(--muted); opacity: .45; }
+  .ttclasses span.on { color: var(--accent); opacity: 1; }
+  .ttnote { color: var(--muted); font-size: var(--small); margin: 2px 0 0; }
   /* Atlas tile icon (v1.0.3): the same 64 px box the <img>
    * path uses; the sheet slice is positioned by the inline
    * style, so mounting the tile is paint-only. */
@@ -570,7 +652,19 @@
   .dropgrid {
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; height: 100%;
   }
-  .dropcell { display: inline-flex; gap: 5px; align-items: center; font-size: var(--small); min-width: 0; }
+  /* Drop cells are buttons since v1.0.5 (click -> the item
+   * in Item mode): the negative margin repays the padding so
+   * the cell's layout size — and the 36 px flow-row height —
+   * is unchanged from the span it replaces. */
+  .dropcell {
+    display: inline-flex; gap: 5px; align-items: center; font-size: var(--small);
+    min-width: 0; justify-self: start; text-align: left;
+    background: none; border: 0; border-radius: 6px; cursor: pointer;
+    padding: 2px 4px; margin: -2px -4px; color: inherit; font: inherit;
+  }
+  .dropcell:hover { background: var(--field); }
+  .dropcell:hover > span { color: var(--accent); }
+  .dropcell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .dropcell > span { min-width: 0; overflow-wrap: break-word; }
   .dropcell img { width: 28px; height: 28px; image-rendering: pixelated; object-fit: contain; flex: none; }
   p { margin: 0; }

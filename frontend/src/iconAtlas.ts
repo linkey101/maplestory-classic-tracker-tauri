@@ -23,6 +23,17 @@
 // tile whose icon is not in the sheet (decode failed, or the
 // sheet is still building) keeps the ordinary <img> path.
 //
+// The sheet is published as a data: URL, NEVER a blob: URL
+// (v1.0.5): the app CSP (src-tauri/tauri.conf.json) is
+// "img-src 'self' data:" — blob: is not in it, so WebView2
+// blocked the blob-backed background-image and every atlas
+// tile painted blank in the real app (Bruno's v1.0.4 report:
+// expanded Item grid showed names with no icons), while the
+// DOM harness — no CSP, and no canvas, so the atlas never
+// even built there — showed nothing wrong. data: is allowed
+// by the CSP as written; do not "optimize" this back to a
+// blob URL without changing the CSP too.
+//
 // The layout and style maths are pure functions (unit tested,
 // and driven by bench/grid-fling.mjs); only buildIconAtlas
 // touches the DOM, and it degrades to null anywhere canvas or
@@ -100,7 +111,8 @@ export function currentIconAtlas(): IconAtlas | null {
 
 /** Build the sheet once per session (memoized): waits for
  *  the background preload to settle, composites every decoded
- *  icon into one canvas, and publishes it as a blob URL. */
+ *  icon into one canvas, and publishes it as a data: URL
+ *  (see the header note: blob: is blocked by the app CSP). */
 export function ensureIconAtlas(urls: string[]): Promise<IconAtlas | null> {
   if (atlasNow) return Promise.resolve(atlasNow);
   if (!atlasPromise) {
@@ -135,9 +147,14 @@ export async function buildIconAtlas(urls: string[]): Promise<IconAtlas | null> 
     const r = layout.rects.get(e.url)!;
     ctx.drawImage(e.img, r.x, r.y, e.w, e.h);
   }
-  const blob = await new Promise<Blob | null>(res => canvas.toBlob(res, 'image/png'));
-  if (!blob) return null;
-  return { ...layout, url: URL.createObjectURL(blob) };
+  let url: string;
+  try {
+    url = canvas.toDataURL('image/png');
+  } catch {
+    return null; // tainted canvas: tiles keep the <img> path
+  }
+  if (!url.startsWith('data:image/')) return null;
+  return { ...layout, url };
 }
 
 /** Test hook: forget the built sheet (production never does). */

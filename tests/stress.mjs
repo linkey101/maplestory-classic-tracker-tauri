@@ -32,6 +32,37 @@ window.fetch = (url, init) => nodeFetch(new URL(String(url), base), init);
 window.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0);
 window.cancelAnimationFrame = id => clearTimeout(id);
 
+// Icon atlas stubs (v1.0.5): happy-dom has no Image decode and
+// no 2d canvas, so without these the v1.0.3 sprite atlas could
+// never build in this harness and the expanded Item grid was
+// only ever exercised through the <img> fallback — while the
+// real app took the atlas path and broke twice there (blob:
+// sheet blocked by the app CSP; selection loop). FakeImage
+// "decodes" instantly at a fixed size; the canvas stub draws
+// nothing and publishes a 1x1 data: URL, which is all the
+// tile-style assertions need.
+class FakeImage {
+  constructor() { this.naturalWidth = 30; this.naturalHeight = 30; this._src = ''; }
+  set src(v) { this._src = v; }
+  get src() { return this._src; }
+  decode() { return Promise.resolve(); }
+}
+window.Image = FakeImage;
+// The 2d context is an absorbing stub: QuestMap draws pin
+// labels through it (measureText included) and degrades
+// gracefully only when getContext returns null — a partial
+// stub would throw mid-render. Every call returns the stub
+// itself; measureText(...).width reads as 0.
+const ctxStub = new Proxy(function () {}, {
+  get: (_t, prop) => (prop === 'width' ? 0 : ctxStub),
+  apply: () => ctxStub,
+  set: () => true,
+});
+window.HTMLCanvasElement.prototype.getContext = function () { return ctxStub; };
+window.HTMLCanvasElement.prototype.toDataURL = function () {
+  return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+};
+
 import { readdirSync } from 'node:fs';
 const bundleFile = readdirSync(join(root, 'tests', '.stress-dist')).find(f => f.endsWith('.iife.js'));
 if (!bundleFile) { console.error('no iife bundle in tests/.stress-dist'); process.exit(2); }

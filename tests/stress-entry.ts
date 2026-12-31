@@ -35,6 +35,15 @@ export async function runStress(): Promise<StressResult> {
     if (!cond) failures.push(msg);
   };
 
+  // v1.0.5: any window error during the run fails the suite.
+  // The expanded-grid selection loop surfaced ONLY as an
+  // unhandled effect_update_depth_exceeded error while every
+  // content check still passed — nothing asserted on errors.
+  const domErrors: string[] = [];
+  window.addEventListener('error', (ev) => {
+    domErrors.push(String((ev as ErrorEvent).message ?? ev));
+  });
+
   mount(App, { target: document.getElementById('app')! });
 
   // Open the guide.
@@ -250,9 +259,28 @@ export async function runStress(): Promise<StressResult> {
   itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(60);
   check(text().includes('STATS'), 'item stats: no stats block for Razor');
-  check(text().includes('W.ATK +23'), 'item stats: Razor does not show its W.ATK line');
+  // Tooltip layout (v1.0.5): the record renders as game-style
+  // rows — REQ LEV, the class row, one stat per line — not the
+  // raw source string.
+  const razorCard = body()?.querySelector('.statscard')?.textContent ?? '';
+  check(razorCard.includes('REQ LEV') && razorCard.includes('Weapon Atk') && razorCard.includes('+23'),
+    'item stats: Razor tooltip rows missing, got: ' + razorCard.slice(0, 160));
+  check(razorCard.includes('Attack Speed'), 'item stats: Razor attack speed line missing');
   itemChips().find(b => b.textContent === 'All')?.click();
   await sleep(40);
+  // Blue Plain Robe (Bruno's reference tooltip): its record
+  // states only Lv 15 and INT +3 — the card must show those
+  // and must NOT invent the game's Weapon/Magic Def values.
+  itemSearch!.value = 'blue plain robe';
+  itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  const robeCard = body()?.querySelector('.statscard')?.textContent ?? '';
+  check(robeCard.includes('REQ LEV') && robeCard.includes('15'),
+    'tooltip: robe requirements block missing, got: ' + robeCard.slice(0, 160));
+  check(robeCard.includes('MAGICIAN'), 'tooltip: robe class row missing');
+  check(robeCard.includes('INT') && robeCard.includes('+3'), 'tooltip: robe INT line missing');
+  check(!robeCard.includes('Weapon Def') && !robeCard.includes('Magic Def'),
+    'tooltip: robe shows def stats its record does not state');
   itemSearch!.value = 'blue potion';
   itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(60);
@@ -260,6 +288,79 @@ export async function runStress(): Promise<StressResult> {
   check(!text().includes('STATS'), 'item stats: Blue Potion gained a stats block');
   itemSearch!.value = '';
   itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(40);
+
+  // ---- v1.0.5: the expanded Item grid under a search filter
+  // — Bruno's exact v1.0.4 report (Gear chip + 'lo' search +
+  // Expand): tiles showed names with no icons and clicks did
+  // not select. Two real-app-only causes, both now covered
+  // here: the atlas sheet was a blob: URL the app CSP blocks
+  // (this harness only takes the atlas path at all because
+  // tests/stress.mjs stubs Image/canvas), and the selection
+  // effect compared the $state-proxied selection against raw
+  // list entries by identity, looped, and ate the clicks.
+  itemChips().find(b => b.textContent === 'Gear')?.click();
+  await sleep(40);
+  itemSearch!.value = 'lo';
+  itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  expandBtn()?.click();
+  const xTiles = () => [...body()?.querySelectorAll<HTMLElement>('.xtile') ?? []];
+  const tileIconOk = (t: Element): boolean => {
+    const span = t.querySelector<HTMLElement>('span.tileicon');
+    if (span) return (span.getAttribute('style') ?? '').includes('url("data:image/');
+    const img = t.querySelector<HTMLImageElement>('img');
+    return !!img && !!img.getAttribute('src');
+  };
+  await waitFor(() => xTiles().length > 0 && xTiles().every(tileIconOk)
+    && xTiles().some(t => !!t.querySelector('span.tileicon')),
+    'expanded Gear/lo tiles painted from the atlas');
+  check(xTiles().every(tileIconOk),
+    'item expand (search): a live tile has no painted icon');
+  const redTile = xTiles().find(t => (t.textContent ?? '').includes('Red Loosecap'));
+  check(!!redTile, 'item expand (search): Red Loosecap tile missing under Gear/lo');
+  redTile?.click();
+  await waitFor(() => (body()?.querySelector('.itemtable')?.textContent ?? '').includes('Octopus'),
+    'expanded click selects Red Loosecap (Octopus dropper)');
+  check(redTile?.classList.contains('on') ?? false,
+    'item expand (search): clicked tile did not gain the selected style');
+  check(text().includes('Sources · 1 monster'),
+    'item expand (search): detail did not follow the click');
+  expandBtn()?.click();
+  await sleep(40);
+  check(xTiles().length === 0, 'item expand (search): grid did not collapse after the click checks');
+
+  // ---- v1.0.5: Monster -> Item drop navigation. Clicking a
+  // drop in Monster mode opens that item in Item mode,
+  // expanded on the item, showing the item's own detail.
+  modeBtns().find(b => b.textContent?.includes('Monster'))?.click();
+  await sleep(60);
+  const monsterSearch = body()?.querySelector<HTMLInputElement>('input[placeholder="Search monsters"]');
+  check(!!monsterSearch, 'drop nav: monster search missing after mode switch');
+  monsterSearch!.value = 'slime';
+  monsterSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  check(text().includes('Slime · Lv 6 · 12 EXP'), 'drop nav: Slime not selected');
+  let shirtBtn = [...body()?.querySelectorAll<HTMLButtonElement>('.dropcell') ?? []]
+    .find(b => (b.textContent ?? '').includes('Blue Training Shirt'));
+  if (!shirtBtn) {
+    [...body()?.querySelectorAll<HTMLButtonElement>('.drophead') ?? []]
+      .find(b => b.textContent?.includes('EQUIP'))?.click();
+    await sleep(60);
+    shirtBtn = [...body()?.querySelectorAll<HTMLButtonElement>('.dropcell') ?? []]
+      .find(b => (b.textContent ?? '').includes('Blue Training Shirt'));
+  }
+  check(!!shirtBtn, 'drop nav: Blue Training Shirt drop cell is not a clickable button');
+  shirtBtn?.click();
+  await waitFor(() => !!body()?.querySelector('input[placeholder="Search items"]'),
+    'drop nav: click did not switch to Item mode');
+  check(text().includes('Sources · 2 monsters'),
+    'drop nav: detail is not Blue Training Shirt (Sources heading)');
+  check((body()?.querySelector('.itemtable')?.textContent ?? '').includes('Slime'),
+    'drop nav: dropper table does not list Slime');
+  await waitFor(() => xTiles().some(t => (t.textContent ?? '').includes('Blue Training Shirt')
+    && t.classList.contains('on')), 'drop nav: expanded grid landed on Blue Training Shirt');
+  expandBtn()?.click();
   await sleep(40);
 
   // ---- Phase 4: Training mode ----
@@ -402,6 +503,9 @@ export async function runStress(): Promise<StressResult> {
     'panels: Check for updates button label incomplete: ' + settingsBtns.join(' | '));
   check((settingsPanel?.querySelectorAll('input[type="checkbox"]').length ?? 0) >= 6,
     'panels: Settings checkboxes missing');
+
+  check(domErrors.length === 0,
+    'window errors during run: ' + domErrors.slice(0, 3).join(' | '));
 
   return { ok: failures.length === 0, checks, failures: failures.slice(0, 12), tabsSeen, maxLatencyMs };
 }
