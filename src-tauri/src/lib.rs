@@ -286,9 +286,9 @@ pub fn run() {
         // pubkey come from tauri.conf.json `plugins.updater`.
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            use tauri::Manager;
             #[cfg(desktop)]
             {
-                use tauri::Manager;
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
