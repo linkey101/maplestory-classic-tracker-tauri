@@ -873,6 +873,217 @@ pub fn status(state: &Mutex<LiveState>, running: &AtomicBool) -> LiveSnapshot {
     }
 }
 
+// ------------------------------------------------------------ preview (1.0.6)
+
+/// Preview readings (Bruno, 1.0.6): after one-click Setup
+/// completes, the tracker must show the character's CURRENT
+/// EXP and current mesos straight away — before Start is
+/// pressed and without recording a session. A throwaway
+/// LiveEngine polls with `running = false`: the read path
+/// (gate, EXP tracker, level detector, meso tracker) keeps
+/// its last-read values exactly as in a session, but nothing
+/// is credited, saved, or emitted as a session snapshot —
+/// the engine is dropped when preview stops. Only the four
+/// current values leave this module, so an inventory balance
+/// can never be mistaken for session pickups downstream.
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewSnapshot {
+    pub running: bool,
+    pub level: Option<u32>,
+    pub exp: Option<i64>,
+    pub percent: Option<f64>,
+    pub inventory_mesos: Option<i64>,
+    /// Plain-language failure for the tracker column when a
+    /// poll could not read (no game window, no readable EXP
+    /// bar yet). None once values are flowing.
+    pub error: Option<String>,
+}
+
+impl PreviewSnapshot {
+    fn idle(error: Option<String>) -> PreviewSnapshot {
+        PreviewSnapshot {
+            running: false,
+            level: None,
+            exp: None,
+            percent: None,
+            inventory_mesos: None,
+            error,
+        }
+    }
+}
+
+/// Shared preview handle: the stop flag + the latest reading,
+/// owned by AppState (mirrors the live worker's wiring).
+pub struct PreviewShared {
+    pub running: Arc<AtomicBool>,
+    pub last: Arc<Mutex<Option<PreviewSnapshot>>>,
+}
+
+impl Default for PreviewShared {
+    fn default() -> Self {
+        PreviewShared {
+            running: Arc::new(AtomicBool::new(false)),
+            last: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+impl Clone for PreviewShared {
+    fn clone(&self) -> Self {
+        PreviewShared {
+            running: self.running.clone(),
+            last: self.last.clone(),
+        }
+    }
+}
+
+/// Preview cadence floor: the configured poll rate, but never
+/// faster than 1.5 s — idle freshness without session-level
+/// capture cost.
+fn preview_poll_ms(settings_poll_ms: u64) -> u64 {
+    settings_poll_ms.max(1500)
+}
+
+pub fn preview_start(
+    app: tauri::AppHandle,
+    shared: PreviewShared,
+) -> Result<String, String> {
+    use tauri::Emitter;
+    if shared.running.swap(true, Ordering::SeqCst) {
+        return Ok("preview already running".into());
+    }
+    let running = shared.running.clone();
+    let last = shared.last.clone();
+    std::thread::spawn(move || {
+        let cfg = config::load(&app);
+        let mut settings = settings_from_config(&cfg);
+        // The preview's one job is showing current values, so
+        // it reads the inventory meso region even when the
+        // session's auto-meso reconciliation is off. This is a
+        // preview-only engine setting: the saved config and
+        // the session engine are untouched.
+        settings.auto_meso = true;
+        let poll_ms = preview_poll_ms(settings.poll_ms);
+        let built = load_data_files(&app).map(|data| {
+            let mut engine = LiveEngine::new(settings, &data.towns);
+            if let Some(known) = cfg
+                .get("settings")
+                .and_then(|s| s.get("last_known_level"))
+                .and_then(|v| v.as_i64())
+            {
+                if (1..=200).contains(&known) {
+                    engine.level_detector.last_known = Some(known as u32);
+                }
+            }
+            (engine, data, load_templates(&app))
+        });
+        let (mut engine, data, mut templates) = match built {
+            Ok(parts) => parts,
+            Err(error) => {
+                let snap = PreviewSnapshot::idle(Some(error));
+                if let Ok(mut slot) = last.lock() {
+                    *slot = Some(snap.clone());
+                }
+                let _ = app.emit("preview-snapshot", &snap);
+                running.store(false, Ordering::SeqCst);
+                return;
+            }
+        };
+        let ocr = TesseractOcr;
+        while running.load(Ordering::SeqCst) {
+            let frame_result = find_game_window()
+                .ok_or_else(|| {
+                    "game window not found (is MapleStory Classic running and visible?)"
+                        .to_string()
+                })
+                .and_then(|win| capture_window(&win).map(|(frame, _)| (frame, win.rect)));
+            let now = now_seconds();
+            let snap = match frame_result {
+                Ok((frame, window)) => {
+                    let cfg = config::load(&app);
+                    let manual = regions_map_i32(&cfg["regions"]);
+                    let relative = regions_map_f64(&cfg["regions_relative"]);
+                    let discovered =
+                        regions_map_f64(&cfg["discovered_regions_relative"]);
+                    let override_keys: Vec<String> = manual.keys().cloned().collect();
+                    let regions = resolve_regions(
+                        &manual,
+                        &relative,
+                        Some(window),
+                        cfg["settings"]["auto_regions"].as_bool().unwrap_or(true),
+                        &override_keys,
+                        &discovered,
+                    );
+                    // running = false: reads land in the
+                    // trackers' last-read values only; no
+                    // session is credited or saved.
+                    engine.poll(
+                        &frame,
+                        window,
+                        &regions,
+                        &manual,
+                        &mut templates,
+                        &ocr,
+                        &data.known_items,
+                        &data.known_maps,
+                        now,
+                        false,
+                    );
+                    let exp = engine.exp_tracker.last_exp;
+                    PreviewSnapshot {
+                        running: true,
+                        level: engine.level_detector.current,
+                        exp,
+                        percent: engine.exp_tracker.last_percent,
+                        inventory_mesos: engine.meso_tracker.last,
+                        error: if exp.is_none() {
+                            Some(
+                                "no EXP reading yet — is the game in a map with the EXP bar visible?"
+                                    .to_string(),
+                            )
+                        } else {
+                            None
+                        },
+                    }
+                }
+                Err(error) => PreviewSnapshot {
+                    running: true,
+                    level: None,
+                    exp: None,
+                    percent: None,
+                    inventory_mesos: None,
+                    error: Some(error),
+                },
+            };
+            if let Ok(mut slot) = last.lock() {
+                *slot = Some(snap.clone());
+            }
+            let _ = app.emit("preview-snapshot", &snap);
+            std::thread::sleep(Duration::from_millis(poll_ms));
+        }
+    });
+    Ok("preview started".into())
+}
+
+pub fn preview_stop(shared: &PreviewShared) -> String {
+    shared.running.store(false, Ordering::SeqCst);
+    if let Ok(mut slot) = shared.last.lock() {
+        *slot = None;
+    }
+    "preview stopped".into()
+}
+
+pub fn preview_status(shared: &PreviewShared) -> PreviewSnapshot {
+    let mut snap = shared
+        .last
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .unwrap_or_else(|| PreviewSnapshot::idle(None));
+    snap.running = shared.running.load(Ordering::SeqCst);
+    snap
+}
+
 // ------------------------------------------------------------ auto scan
 
 #[derive(Serialize)]

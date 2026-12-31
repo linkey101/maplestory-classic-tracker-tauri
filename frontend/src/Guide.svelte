@@ -103,6 +103,9 @@
     background: transparent; color: var(--muted);
     border: 1px solid var(--edge); border-radius: var(--radius-pill);
     padding: 6px 14px; cursor: pointer;
+    /* The reference size for every control in the app
+     * (v1.0.6): the shared --btn-font token. */
+    font-size: var(--btn-font);
   }
   .tabs button.on { background: var(--accent); color: var(--accent-text); font-weight: 700; border-color: var(--accent); }
   .guide-frame { flex: 1; }

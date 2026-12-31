@@ -1,0 +1,9981 @@
+{
+ "source": "OSMS Data Explorer",
+ "source_url": "https://osmsdataexplorer.com/data/api/v1/items.json",
+ "dataset": "MapleStory Classic World client data (WZ), published by OSMS Data Explorer",
+ "license": "Dataset CC BY 4.0 (credit: Data from OSMS Data Explorer (https://osmsdataexplorer.com), CC BY 4.0). Game content (c) Nexon, not covered by the dataset license.",
+ "client_build": "fc4e96e4b9c33ffa29f31f0ef4214fc7748bf162",
+ "data_updated_at": "2026-12-17T17:41:38Z",
+ "generated_at": "2026-12-31T19:56:59.681Z",
+ "note": "Full equip stats per Finder item name, matched by the rules in scripts/sync-equip-stats.mjs. Items with no record here keep their guide prose stats; nothing is estimated.",
+ "records": {
+  "adamantium guards": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 65
+   },
+   "inc": {
+    "WAT": 23,
+    "CRD": 1
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "adamantium knuckle": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 27,
+    "ACC": 1,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "adamantium tower shield": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "PDD": 132,
+    "MHP": 20
+   },
+   "slots": 7
+  },
+  "aluminum baseball bat": {
+   "type": "2H Sword",
+   "classes": null,
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 55
+   },
+   "inc": {
+    "WAT": 50
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "amethyst earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 15,
+   "inc": {
+    "MDD": 19
+   },
+   "slots": 5
+  },
+  "aqua brace": {
+   "type": "Glove",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 18,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "aqua golden circlet": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 5,
+    "PDD": 24,
+    "MDD": 26
+   },
+   "slots": 7
+  },
+  "arc staff": {
+   "type": "Staff",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "WAT": 55,
+    "MAD": 73,
+    "CRD": 4
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "archer pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 17
+   },
+   "slots": 7
+  },
+  "axe pole arm": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 75,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 60
+   },
+   "slots": 7,
+   "attackSpeed": 8
+  },
+  "balanche": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 45
+   },
+   "inc": {
+    "WAT": 39,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "bamboo spear": {
+   "type": "Spear",
+   "classes": null,
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 85
+   },
+   "inc": {
+    "WAT": 64,
+    "ACC": 1
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "bamboo sword": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "WAT": 60,
+    "ACC": 1
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "basic archer gloves": {
+   "type": "Glove",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 8,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "battle axe": {
+   "type": "1H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "WAT": 32
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "battle bow": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 55
+   },
+   "inc": {
+    "WAT": 44,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "battle crossbow": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 37,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "battle shield": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "PDD": 120
+   },
+   "slots": 7
+  },
+  "bazlud": {
+   "type": "Dagger",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "WAT": 62
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "beginner s garnier": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 25
+   },
+   "inc": {
+    "WAT": 10
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "beginner s triangular zamadar": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "WAT": 27
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "beginner s war bow": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 25
+   },
+   "inc": {
+    "WAT": 29,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "beginner s wooden wand": {
+   "type": "Wand",
+   "classes": null,
+   "reqLevel": 10,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "WAT": 17,
+    "MAD": 26
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "beige nitty": {
+   "type": "Shoes",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "PDD": 6,
+    "MDD": 7,
+    "EVA": 1,
+    "MMP": 5,
+    "Jump": 1
+   },
+   "slots": 5
+  },
+  "beige plain robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "PDD": 29,
+    "MDD": 38,
+    "MHP": 30
+   },
+   "slots": 10
+  },
+  "bennis chain pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 26,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black amoria skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 1,
+    "LUK": 2,
+    "PDD": 19,
+    "MDD": 22,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black amoria top": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 1,
+    "LUK": 2,
+    "PDD": 28,
+    "MDD": 33,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black bandana": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 10,
+   "inc": {
+    "LUK": 1,
+    "PDD": 15
+   },
+   "slots": 7
+  },
+  "black blue lined shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 22,
+    "EVA": 4,
+    "Speed": 2
+   },
+   "slots": 5
+  },
+  "black cat gloves": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "PDD": 15,
+    "ACC": 2,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "black cloth pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 10
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 17
+   },
+   "slots": 7
+  },
+  "black cloth vest": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 10
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 24
+   },
+   "slots": 7
+  },
+  "black dragon robe": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "STR": 3,
+    "DEX": 3,
+    "PDD": 105
+   },
+   "slots": 10
+  },
+  "black duo": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 8,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "black ghetto beanie": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 10
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 15
+   },
+   "slots": 7
+  },
+  "black green lined shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 22,
+    "EVA": 4
+   },
+   "slots": 5
+  },
+  "black hunter": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "PDD": 24,
+    "MHP": 15,
+    "MMP": 10
+   },
+   "slots": 7
+  },
+  "black hunter boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 1,
+    "PDD": 18,
+    "EVA": 3
+   },
+   "slots": 5
+  },
+  "black jangoon armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 2,
+    "PDD": 65
+   },
+   "slots": 7
+  },
+  "black jangoon pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 49
+   },
+   "slots": 7
+  },
+  "black jangoon skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 2,
+    "PDD": 49
+   },
+   "slots": 7
+  },
+  "black jester": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "PDD": 16,
+    "MDD": 18,
+    "MHP": 15,
+    "MMP": 15
+   },
+   "slots": 7
+  },
+  "black knucklevest": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black knucklevest pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black loosecap": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 21
+   },
+   "slots": 7
+  },
+  "black magic shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 9,
+    "MDD": 10,
+    "EVA": 3,
+    "Speed": 1,
+    "Jump": 1
+   },
+   "slots": 5
+  },
+  "black maro": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 39,
+    "MHP": 20
+   },
+   "slots": 7
+  },
+  "black napoleon": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 50,
+   "inc": {
+    "LUK": 3,
+    "PDD": 22,
+    "ACC": 4
+   },
+   "slots": 5
+  },
+  "black pao": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 32
+   },
+   "slots": 7
+  },
+  "black pao bottoms": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 23
+   },
+   "slots": 7
+  },
+  "black red lined shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 22,
+    "EVA": 4,
+    "Jump": 2
+   },
+   "slots": 5
+  },
+  "black sneak": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "DEX": 1,
+    "LUK": 1,
+    "PDD": 36,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black sneak pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 26,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black split pants": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 13,
+    "MDD": 16
+   },
+   "slots": 7
+  },
+  "black split skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "INT": 1,
+    "LUK": 1,
+    "PDD": 13,
+    "MDD": 16
+   },
+   "slots": 7
+  },
+  "black steal": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "black thief hood": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 18,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "black tube": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90
+   },
+   "inc": {
+    "WAT": 66,
+    "EVA": 5
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "black yellow lined shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 22,
+    "EVA": 4
+   },
+   "slots": 5
+  },
+  "blade of harmony": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 95,
+    "DEX": 45
+   },
+   "inc": {
+    "WAT": 68
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "blood avarice": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 85
+   },
+   "inc": {
+    "WAT": 29,
+    "ACC": 1
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "blood chaos robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 51,
+    "MDD": 60,
+    "MHP": 35
+   },
+   "slots": 10
+  },
+  "blood fitted mail": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "STR": 6,
+    "PDD": 115,
+    "MDD": 10,
+    "MHP": 5
+   },
+   "slots": 10
+  },
+  "blood mesana": {
+   "type": "Glove",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "INT": 40,
+    "LUK": 15
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 5,
+    "MDD": 7,
+    "MHP": 5,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "blue amoria skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 19,
+    "MDD": 22,
+    "MMP": 5
+   },
+   "slots": 7
+  },
+  "blue amoria top": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 28,
+    "MDD": 33,
+    "MMP": 5
+   },
+   "slots": 7
+  },
+  "blue avenger": {
+   "type": "Overall",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "DEX": 6,
+    "PDD": 83,
+    "MMP": 5
+   },
+   "slots": 10
+  },
+  "blue axe": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 65,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 50
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "blue baseball cap": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 22,
+   "inc": {
+    "PDD": 22,
+    "MMP": 22
+   },
+   "slots": 7
+  },
+  "blue basic boots": {
+   "type": "Shoes",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "INT": 10
+   },
+   "inc": {
+    "PDD": 5,
+    "MDD": 6,
+    "EVA": 1,
+    "Speed": 1
+   },
+   "slots": 5
+  },
+  "blue burgler": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "PDD": 30,
+    "MMP": 35
+   },
+   "slots": 7
+  },
+  "blue calaf": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 10,
+    "PDD": 68,
+    "MDD": 77
+   },
+   "slots": 10
+  },
+  "blue calas": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 10,
+    "PDD": 68,
+    "MDD": 77
+   },
+   "slots": 10
+  },
+  "blue chaos robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 6,
+    "PDD": 51,
+    "MDD": 60,
+    "MMP": 5
+   },
+   "slots": 10
+  },
+  "blue china": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 56,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "blue china pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 41,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "blue counter": {
+   "type": "1H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 80,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 57
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "blue crusader chainmail": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "DEX": 6,
+    "PDD": 115,
+    "MDD": 10,
+    "MMP": 5
+   },
+   "slots": 10
+  },
+  "blue distinction": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "PDD": 33,
+    "MMP": 40
+   },
+   "slots": 7
+  },
+  "blue dragon": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 80,
+    "DEX": 35
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 70,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "blue duke": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 42,
+   "reqStats": {
+    "STR": 74,
+    "DEX": 32
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 48,
+    "ACC": 4,
+    "MMP": 22
+   },
+   "slots": 7
+  },
+  "blue duo": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 8,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "blue engrit": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 6,
+    "PDD": 105
+   },
+   "slots": 10
+  },
+  "blue flowery tube": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60
+   },
+   "inc": {
+    "WAT": 51,
+    "ACC": 1
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "blue gidder shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 10
+   },
+   "inc": {
+    "PDD": 10,
+    "EVA": 1,
+    "Jump": 1
+   },
+   "slots": 5
+  },
+  "blue guiltian": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "PDD": 20,
+    "MDD": 22,
+    "MMP": 40
+   },
+   "slots": 7
+  },
+  "blue guise": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "PDD": 27,
+    "MMP": 30
+   },
+   "slots": 7
+  },
+  "blue hawkeye": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 27,
+    "MMP": 30
+   },
+   "slots": 7
+  },
+  "blue headband": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 6,
+    "MMP": 5
+   },
+   "slots": 7
+  },
+  "blue hunter s armor": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 40,
+    "MMP": 30
+   },
+   "slots": 7
+  },
+  "blue hunter s pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 29,
+    "MMP": 30
+   },
+   "slots": 7
+  },
+  "blue jangoon armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 65
+   },
+   "slots": 7
+  },
+  "blue jean shorts": {
+   "type": "Bottom",
+   "classes": null,
+   "gender": "male",
+   "inc": {
+    "PDD": 4
+   },
+   "slots": 7
+  },
+  "blue jester": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "PDD": 16,
+    "MDD": 18,
+    "MMP": 30
+   },
+   "slots": 7
+  },
+  "blue jewelry boots": {
+   "type": "Shoes",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 7,
+    "MDD": 8,
+    "EVA": 2
+   },
+   "slots": 5
+  },
+  "blue justice cape": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 35,
+   "inc": {
+    "INT": 1,
+    "PDD": 16,
+    "MDD": 7,
+    "ACC": 2
+   },
+   "slots": 5
+  },
+  "blue knucklevest pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "blue legolia": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 44,
+    "MMP": 35
+   },
+   "slots": 7
+  },
+  "blue legolia pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 32,
+    "MMP": 35
+   },
+   "slots": 7
+  },
+  "blue legolier": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 44,
+    "MMP": 35
+   },
+   "slots": 7
+  },
+  "blue legolier pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 32,
+    "MMP": 35
+   },
+   "slots": 7
+  },
+  "blue loosecap": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "PDD": 21,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "blue lumati": {
+   "type": "Overall",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "STR": 5,
+    "DEX": 5,
+    "PDD": 106
+   },
+   "slots": 10
+  },
+  "blue maro": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "PDD": 39,
+    "MMP": 50
+   },
+   "slots": 7
+  },
+  "blue matty": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "PDD": 18,
+    "MDD": 20,
+    "MMP": 35
+   },
+   "slots": 7
+  },
+  "blue moon": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 56,
+    "MMP": 20
+   },
+   "slots": 7,
+   "via": "sub-disambiguated"
+  },
+  "blue moon pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 41,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "blue moon shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 11,
+    "MDD": 12,
+    "EVA": 4,
+    "Speed": 2
+   },
+   "slots": 5
+  },
+  "blue moonlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 8,
+    "PDD": 57,
+    "MDD": 66
+   },
+   "slots": 10
+  },
+  "blue napoleon": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 50,
+   "inc": {
+    "INT": 3,
+    "PDD": 22,
+    "ACC": 4
+   },
+   "slots": 5
+  },
+  "blue ninja sandals": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 12,
+    "EVA": 1,
+    "MMP": 5
+   },
+   "slots": 5
+  },
+  "blue one lined t shirt": {
+   "type": "Top",
+   "classes": null,
+   "gender": "male",
+   "reqLevel": 12,
+   "inc": {
+    "PDD": 26,
+    "MHP": 12
+   },
+   "slots": 7
+  },
+  "blue pao": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 32
+   },
+   "slots": 7
+  },
+  "blue pao bottoms": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 23
+   },
+   "slots": 7
+  },
+  "blue pierre shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 22,
+    "EVA": 4,
+    "Speed": 2
+   },
+   "slots": 5
+  },
+  "blue piette pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 35,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "blue pilfer": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "PDD": 33,
+    "MMP": 40
+   },
+   "slots": 7
+  },
+  "blue plain robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 29,
+    "MDD": 38
+   },
+   "slots": 10
+  },
+  "blue pole feather hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 30,
+    "MMP": 35
+   },
+   "slots": 7
+  },
+  "blue qi pao": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 32
+   },
+   "slots": 7
+  },
+  "blue qi pao pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 23
+   },
+   "slots": 7
+  },
+  "blue robin hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "PDD": 21,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "blue rubber boots": {
+   "type": "Shoes",
+   "classes": null,
+   "inc": {
+    "PDD": 2
+   },
+   "slots": 5
+  },
+  "blue sauna robe": {
+   "type": "Overall",
+   "classes": null,
+   "gender": "male",
+   "reqLevel": 30,
+   "inc": {
+    "STR": 1,
+    "DEX": 1,
+    "INT": 1,
+    "LUK": 1,
+    "PDD": 75,
+    "MHP": 10,
+    "MMP": 10
+   },
+   "slots": 10
+  },
+  "blue savata": {
+   "type": "Glove",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 12,
+    "MHP": 5,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "blue seraphis": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 60,
+   "reqStats": {
+    "INT": 110,
+    "LUK": 50
+   },
+   "inc": {
+    "INT": 6,
+    "PDD": 28,
+    "MDD": 30
+   },
+   "slots": 7
+  },
+  "blue sergeant": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 45
+   },
+   "slots": 7
+  },
+  "blue shark": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "PDD": 50,
+    "MMP": 25
+   },
+   "slots": 7
+  },
+  "blue shouldermail": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 75
+   },
+   "slots": 7
+  },
+  "blue shouldermail pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 57
+   },
+   "slots": 7
+  },
+  "blue sky": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 32,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 1,
+    "PDD": 60,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "blue sonata": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "PDD": 39,
+    "MMP": 50
+   },
+   "slots": 7
+  },
+  "blue split piece": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "INT": 2,
+    "PDD": 19,
+    "MDD": 24
+   },
+   "slots": 7
+  },
+  "blue starlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 8,
+    "PDD": 57,
+    "MDD": 66
+   },
+   "slots": 10
+  },
+  "blue steal": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "blue steal pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 29
+   },
+   "slots": 7
+  },
+  "blue training shirt": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 10,
+   "reqStats": {
+    "INT": 10
+   },
+   "inc": {
+    "INT": 1,
+    "PDD": 13,
+    "MDD": 18
+   },
+   "slots": 7
+  },
+  "blue willow": {
+   "type": "Glove",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 22,
+    "CRT": 3
+   },
+   "slots": 5
+  },
+  "blue wizard robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "INT": 6,
+    "PDD": 46,
+    "MDD": 55
+   },
+   "slots": 10
+  },
+  "blue wizardry hat": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "INT": 1,
+    "PDD": 12,
+    "MDD": 14,
+    "MMP": 10
+   },
+   "slots": 7
+  },
+  "blue woodsman boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "PDD": 12,
+    "EVA": 1,
+    "MMP": 5,
+    "Speed": 1
+   },
+   "slots": 5
+  },
+  "blue lined kismet": {
+   "type": "Overall",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "DEX": 10,
+    "PDD": 106
+   },
+   "slots": 10
+  },
+  "bone helm": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 80,
+    "DEX": 35
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 50,
+    "ACC": 4,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "broadsword": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 55,
+    "DEX": 25
+   },
+   "inc": {
+    "WAT": 45
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "bronze aroa boots": {
+   "type": "Shoes",
+   "classes": null,
+   "reqLevel": 16,
+   "reqStats": {
+    "POP": 10
+   },
+   "inc": {
+    "PDD": 13,
+    "EVA": 1,
+    "MHP": 6
+   },
+   "slots": 5
+  },
+  "bronze chain boots": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 18,
+    "EVA": 3
+   },
+   "slots": 5
+  },
+  "bronze crusader helm": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 54,
+    "ACC": 5
+   },
+   "slots": 7
+  },
+  "bronze football helmet": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 30,
+    "ACC": 2
+   },
+   "slots": 7
+  },
+  "bronze full helm": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 26,
+    "ACC": 1,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "bronze grieves": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "PDD": 18,
+    "EVA": 1,
+    "MHP": 5,
+    "Jump": 1
+   },
+   "slots": 5
+  },
+  "bronze guardian": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 35,
+    "LUK": 75
+   },
+   "inc": {
+    "WAT": 25
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "bronze helmet": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 12,
+   "reqStats": {
+    "STR": 15
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 24,
+    "ACC": 1,
+    "MHP": 2
+   },
+   "slots": 7
+  },
+  "bronze koif": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 22,
+    "ACC": 1
+   },
+   "slots": 7
+  },
+  "bronze pride": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 40
+   },
+   "inc": {
+    "INT": 2,
+    "PDD": 16,
+    "MDD": 18,
+    "MMP": 10
+   },
+   "slots": 7
+  },
+  "bronze viking helm": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 30,
+    "ACC": 2
+   },
+   "slots": 7
+  },
+  "bronze wolfskin": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 12,
+    "MHP": 5,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "brown bamboo hat": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "PDD": 24,
+    "ACC": 1,
+    "MHP": 10
+   },
+   "slots": 7
+  },
+  "brown burgler": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 30,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown china": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 5,
+    "PDD": 56
+   },
+   "slots": 7
+  },
+  "brown china pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 5,
+    "PDD": 41
+   },
+   "slots": 7
+  },
+  "brown distinction": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "brown doroness robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "INT": 40,
+    "LUK": 15
+   },
+   "inc": {
+    "INT": 5,
+    "PDD": 40,
+    "MDD": 49
+   },
+   "slots": 10
+  },
+  "brown duo": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 8,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "brown guiltian": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 4,
+    "PDD": 20,
+    "MDD": 22
+   },
+   "slots": 7
+  },
+  "brown guise": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 27
+   },
+   "slots": 7
+  },
+  "brown hard leather boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "PDD": 10,
+    "EVA": 1,
+    "Speed": 1
+   },
+   "slots": 5
+  },
+  "brown hard leather pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 1,
+    "DEX": 1,
+    "PDD": 23
+   },
+   "slots": 7
+  },
+  "brown hard leather top": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 32
+   },
+   "slots": 7
+  },
+  "brown hawkeye": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 27
+   },
+   "slots": 7
+  },
+  "brown high boots": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 21,
+    "EVA": 2,
+    "Speed": 1
+   },
+   "slots": 5
+  },
+  "brown hunter": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 24,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown jangoon armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 65
+   },
+   "slots": 7
+  },
+  "brown jangoon pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 49
+   },
+   "slots": 7
+  },
+  "brown jangoon skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 49
+   },
+   "slots": 7
+  },
+  "brown jester": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 16,
+    "MDD": 18
+   },
+   "slots": 7
+  },
+  "brown lamelle": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "PDD": 45,
+    "MHP": 20
+   },
+   "slots": 7
+  },
+  "brown legolia": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown legolia pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown legolier": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown legolier pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown lolico armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "brown lolico pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 25
+   },
+   "slots": 7
+  },
+  "brown loosecap": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 21
+   },
+   "slots": 7
+  },
+  "brown martial arts pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 41
+   },
+   "slots": 7
+  },
+  "brown matty": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 18,
+    "MDD": 20,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown moon": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 5,
+    "PDD": 56
+   },
+   "slots": 7
+  },
+  "brown moon pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 5,
+    "PDD": 41
+   },
+   "slots": 7
+  },
+  "brown moonlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 8,
+    "PDD": 57,
+    "MDD": 66
+   },
+   "slots": 10
+  },
+  "brown pierre shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 22,
+    "EVA": 4
+   },
+   "slots": 5
+  },
+  "brown piette": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "brown piette pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "brown piettra": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "brown piettra skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "brown pilfer": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "brown robin hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 21
+   },
+   "slots": 7
+  },
+  "brown sneak pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 26,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown sonata": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "LUK": 5,
+    "PDD": 39
+   },
+   "slots": 7
+  },
+  "brown starlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 8,
+    "PDD": 57,
+    "MDD": 66
+   },
+   "slots": 10
+  },
+  "brown steel tip boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 26,
+    "EVA": 5
+   },
+   "slots": 5
+  },
+  "brown tiberian": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "PDD": 24,
+    "ACC": 1,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "brown training shirt": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 10,
+   "reqStats": {
+    "INT": 10
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 13,
+    "MDD": 18
+   },
+   "slots": 7
+  },
+  "brown winter hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 15
+   },
+   "slots": 7
+  },
+  "brown woodsman boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 12,
+    "EVA": 1,
+    "MHP": 5
+   },
+   "slots": 5
+  },
+  "buck": {
+   "type": "1H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 100,
+    "DEX": 45
+   },
+   "inc": {
+    "WAT": 70
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "cass": {
+   "type": "Dagger",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "WAT": 47
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "cat s eye": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 35,
+   "inc": {
+    "MDD": 30,
+    "MMP": 5,
+    "CRD": 2
+   },
+   "slots": 5
+  },
+  "coconut knife": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 30
+   },
+   "inc": {
+    "WAT": 38
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "composite bow": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 35,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "crescent polearm": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 85,
+    "DEX": 40
+   },
+   "inc": {
+    "WAT": 65
+   },
+   "slots": 7,
+   "attackSpeed": 8
+  },
+  "cromi": {
+   "type": "Wand",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 100,
+    "LUK": 40
+   },
+   "inc": {
+    "WAT": 58,
+    "MAD": 83
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "crossbow": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 25
+   },
+   "inc": {
+    "WAT": 32,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "cutlus": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 55
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "dankke": {
+   "type": "1H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 55
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "dark avenger": {
+   "type": "Overall",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "LUK": 6,
+    "PDD": 83,
+    "MHP": 5
+   },
+   "slots": 10
+  },
+  "dark brown sneak pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 26,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark brown stealer": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "dark brown stealer pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 29
+   },
+   "slots": 7
+  },
+  "dark burgler": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 30,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark calaf": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 5,
+    "LUK": 5,
+    "PDD": 68,
+    "MDD": 77
+   },
+   "slots": 10
+  },
+  "dark calas": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 5,
+    "LUK": 5,
+    "PDD": 68,
+    "MDD": 77
+   },
+   "slots": 10
+  },
+  "dark chaos robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 3,
+    "LUK": 3,
+    "PDD": 51,
+    "MDD": 60,
+    "MMP": 5
+   },
+   "slots": 10
+  },
+  "dark cleave": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "LUK": 4,
+    "PDD": 18,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "dark clench": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 60,
+   "reqStats": {
+    "STR": 110,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 39,
+    "ACC": 6,
+    "CRT": 3
+   },
+   "slots": 5
+  },
+  "dark crusader chainmail": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "STR": 6,
+    "PDD": 115,
+    "MDD": 10,
+    "MMP": 5
+   },
+   "slots": 10
+  },
+  "dark distinction": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 2,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "dark engrit": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "STR": 3,
+    "DEX": 3,
+    "PDD": 105
+   },
+   "slots": 10
+  },
+  "dark golden circlet": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "PDD": 24,
+    "MDD": 26,
+    "MHP": 25,
+    "MMP": 25
+   },
+   "slots": 7
+  },
+  "dark guardian": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 35,
+    "LUK": 75
+   },
+   "inc": {
+    "WAT": 26,
+    "CRD": 1
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "dark guiltian": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "PDD": 20,
+    "MDD": 22,
+    "MHP": 20,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "dark guise": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 27
+   },
+   "slots": 7
+  },
+  "dark hawkeye": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 27,
+    "MHP": 15,
+    "MMP": 15
+   },
+   "slots": 7
+  },
+  "dark hunter s pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 29
+   },
+   "slots": 7
+  },
+  "dark legolia": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 1,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark legolia pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 1,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark legolier": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 1,
+    "DEX": 2,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark legolier pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 1,
+    "DEX": 2,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark master sergeant": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "STR": 1,
+    "DEX": 1,
+    "PDD": 50,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark matty": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "PDD": 18,
+    "MDD": 20,
+    "MHP": 15,
+    "MMP": 20
+   },
+   "slots": 7
+  },
+  "dark moonlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 4,
+    "LUK": 4,
+    "PDD": 57,
+    "MDD": 66
+   },
+   "slots": 10
+  },
+  "dark nightshift": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 28,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark nightshift pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 20,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark piette": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "dark piette pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "dark piettra": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "dark piettra skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "dark pilfer": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "LUK": 4,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "dark pole feather hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 30,
+    "MHP": 20,
+    "MMP": 15
+   },
+   "slots": 7
+  },
+  "dark shadow": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "LUK": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "dark shadow pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "LUK": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "dark shouldermail": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 3,
+    "PDD": 75
+   },
+   "slots": 7
+  },
+  "dark shouldermail pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 3,
+    "PDD": 57
+   },
+   "slots": 7
+  },
+  "dark silver stealer": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "dark silver stealer pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 29
+   },
+   "slots": 7
+  },
+  "dark sneak": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 36,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark sneak pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 26,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "dark starlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 4,
+    "LUK": 4,
+    "PDD": 57,
+    "MDD": 66
+   },
+   "slots": 10
+  },
+  "dark wolfskin": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 12,
+    "MHP": 5,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "deer huntertop": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 1,
+    "DEX": 1,
+    "PDD": 14,
+    "EVA": 2
+   },
+   "slots": 5
+  },
+  "eagle crow": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 65
+   },
+   "inc": {
+    "DEX": 1,
+    "WAT": 52,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "eloon": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "WAT": 42
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "emerald battle grieves": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 27,
+    "EVA": 3
+   },
+   "slots": 5
+  },
+  "emerald earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 30,
+   "inc": {
+    "MDD": 27,
+    "CRD": 2
+   },
+   "slots": 5
+  },
+  "emerald fitted mail": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "DEX": 6,
+    "PDD": 115,
+    "MDD": 10,
+    "MHP": 5
+   },
+   "slots": 10
+  },
+  "emerald staff": {
+   "type": "Staff",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "WAT": 25,
+    "MAD": 31,
+    "CRD": 1
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "emergency rescue tube": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 60,
+   "reqStats": {
+    "STR": 110
+   },
+   "inc": {
+    "WAT": 76,
+    "MHP": 60
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "evil tale": {
+   "type": "Wand",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 60,
+   "reqStats": {
+    "INT": 120,
+    "LUK": 55
+   },
+   "inc": {
+    "WAT": 68,
+    "MAD": 97
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "faded maple leaf earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 28,
+   "inc": {
+    "MDD": 26,
+    "MMP": 8,
+    "CRD": 1
+   },
+   "slots": 5
+  },
+  "fairy wand": {
+   "type": "Wand",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 80,
+    "LUK": 30
+   },
+   "inc": {
+    "WAT": 48,
+    "MAD": 69
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "field dagger": {
+   "type": "Dagger",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 20
+   },
+   "inc": {
+    "WAT": 30
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "fireman s axe": {
+   "type": "1H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "WAT": 47
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "fish spear": {
+   "type": "Spear",
+   "classes": null,
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 35
+   },
+   "inc": {
+    "WAT": 39,
+    "ACC": 1
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "flame golden circlet": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "PDD": 24,
+    "MDD": 26,
+    "MHP": 50
+   },
+   "slots": 7
+  },
+  "fork on a stick": {
+   "type": "Spear",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 25
+   },
+   "inc": {
+    "WAT": 37
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "forked dagger": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 27,
+   "reqStats": {
+    "DEX": 22,
+    "LUK": 54
+   },
+   "inc": {
+    "WAT": 45
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "forked spear": {
+   "type": "Spear",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 65,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 52
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "fruit knife": {
+   "type": "Dagger",
+   "classes": null,
+   "reqLevel": 8,
+   "inc": {
+    "WAT": 23
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "fusion mace": {
+   "type": "1H Blunt Weapon",
+   "classes": [
+    "Warrior",
+    "Magician"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40
+   },
+   "inc": {
+    "WAT": 41
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "gephart": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 35,
+    "LUK": 80
+   },
+   "inc": {
+    "WAT": 58
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "gladius": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 65,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 47
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "gold arbion": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 16,
+    "MHP": 5,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "gold dragon": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 80,
+    "DEX": 35
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 70,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "gold sneak pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 26,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "golden mole": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 105,
+    "DEX": 50
+   },
+   "inc": {
+    "WAT": 75
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "golden pride": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 40
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 17,
+    "MDD": 19,
+    "MHP": 10
+   },
+   "slots": 7
+  },
+  "great brown helmet": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 42,
+    "ACC": 3,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green able armor skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 20,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green archer top": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 24
+   },
+   "slots": 7
+  },
+  "green armine skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 10,
+   "reqStats": {
+    "INT": 10
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 9,
+    "MDD": 12
+   },
+   "slots": 7
+  },
+  "green avelin": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 24
+   },
+   "slots": 7
+  },
+  "green avelin skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 17
+   },
+   "slots": 7
+  },
+  "green bennis chainmail": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 36,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green burgler": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 30,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green china": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 56
+   },
+   "slots": 7
+  },
+  "green china pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 41
+   },
+   "slots": 7
+  },
+  "green diros": {
+   "type": "Glove",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 10,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "green distinction": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "green feather hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 18,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green guise": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 27
+   },
+   "slots": 7
+  },
+  "green hawkeye": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 27
+   },
+   "slots": 7
+  },
+  "green headband": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 6,
+    "ACC": 1
+   },
+   "slots": 7
+  },
+  "green hunter": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 24,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green hunter boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 18,
+    "EVA": 3,
+    "Speed": 1,
+    "Jump": 1
+   },
+   "slots": 5
+  },
+  "green hunter s armor": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "green hunter s pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 29
+   },
+   "slots": 7
+  },
+  "green huntress pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 29
+   },
+   "slots": 7
+  },
+  "green icarus cape": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 46,
+   "inc": {
+    "DEX": 2,
+    "PDD": 21,
+    "MDD": 9,
+    "ACC": 3
+   },
+   "slots": 5
+  },
+  "green jester": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 16,
+    "MDD": 18
+   },
+   "slots": 7
+  },
+  "green knucklevest": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green lamelle": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 45
+   },
+   "slots": 7
+  },
+  "green leather hoodwear": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 28,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green legolia": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green legolia pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green legolier": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green legolier pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green loosecap": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 21
+   },
+   "slots": 7
+  },
+  "green lumati": {
+   "type": "Overall",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "DEX": 10,
+    "PDD": 106
+   },
+   "slots": 10
+  },
+  "green marker": {
+   "type": "Glove",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 14,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "green maro": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 39
+   },
+   "slots": 7
+  },
+  "green matty": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 18,
+    "MDD": 20,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green napoleon": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 50,
+   "inc": {
+    "DEX": 3,
+    "PDD": 22,
+    "ACC": 4
+   },
+   "slots": 5
+  },
+  "green paint brush": {
+   "type": "1H Axe",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "WAT": 62
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "green pilfer": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "green pole feather hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 30,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "green ramel skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "green robin hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 21
+   },
+   "slots": 7
+  },
+  "green skullcap": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "green sonata": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 39
+   },
+   "slots": 7
+  },
+  "green starlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 4,
+    "PDD": 57,
+    "MDD": 66,
+    "MMP": 40
+   },
+   "slots": 10
+  },
+  "green t shirt": {
+   "type": "Top",
+   "classes": null,
+   "gender": "female",
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "green winter hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 15
+   },
+   "slots": 7
+  },
+  "green woodsman boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "PDD": 12,
+    "EVA": 1,
+    "MHP": 5,
+    "Jump": 1
+   },
+   "slots": 5
+  },
+  "grey able armor": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "PDD": 28,
+    "MHP": 10,
+    "MMP": 5
+   },
+   "slots": 7
+  },
+  "grey t shirt": {
+   "type": "Top",
+   "classes": null,
+   "gender": "male",
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "grey thick sweat pants": {
+   "type": "Bottom",
+   "classes": null,
+   "gender": "male",
+   "reqLevel": 12,
+   "inc": {
+    "PDD": 18,
+    "MHP": 12
+   },
+   "slots": 7
+  },
+  "halfmoon zamadar": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "WAT": 53
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "hand axe": {
+   "type": "1H Axe",
+   "classes": null,
+   "inc": {
+    "WAT": 17
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "hardwood wand": {
+   "type": "Wand",
+   "classes": null,
+   "reqLevel": 15,
+   "reqStats": {
+    "INT": 30
+   },
+   "inc": {
+    "WAT": 23,
+    "MAD": 34
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "heavy hammer": {
+   "type": "1H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 54
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "heavy mace": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 35,
+    "DEX": 15
+   },
+   "inc": {
+    "WAT": 40
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "heckler": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 85
+   },
+   "inc": {
+    "WAT": 59,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "henesys earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 57,
+   "inc": {
+    "MDD": 42,
+    "EVA": 2,
+    "MMP": 7,
+    "CRD": 2
+   },
+   "slots": 5
+  },
+  "hunter s bow": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 45
+   },
+   "inc": {
+    "WAT": 42,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "ice jeans": {
+   "type": "Bottom",
+   "classes": null,
+   "reqLevel": 17,
+   "reqStats": {
+    "POP": 20
+   },
+   "inc": {
+    "PDD": 21,
+    "MMP": 17
+   },
+   "slots": 7
+  },
+  "ice wand": {
+   "type": "Wand",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 15
+   },
+   "inc": {
+    "WAT": 24,
+    "MAD": 48
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "iron axe": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 45,
+    "DEX": 20
+   },
+   "inc": {
+    "WAT": 35
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "iron ball": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 35,
+    "DEX": 15
+   },
+   "inc": {
+    "WAT": 40
+   },
+   "slots": 7,
+   "attackSpeed": 8
+  },
+  "iron burgonet helm": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 34,
+    "ACC": 2,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "iron dagger": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 40
+   },
+   "inc": {
+    "WAT": 40
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "iron knuckle": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 27,
+    "ACC": 1,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "iron mace": {
+   "type": "1H Blunt Weapon",
+   "classes": [
+    "Warrior",
+    "Magician"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30
+   },
+   "inc": {
+    "WAT": 39
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "ivory shouldermail": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 75
+   },
+   "slots": 7
+  },
+  "ivory shouldermail pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 57
+   },
+   "slots": 7
+  },
+  "jacker": {
+   "type": "1H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 80,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 59
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "janitor s mop": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 45
+   },
+   "inc": {
+    "WAT": 50
+   },
+   "slots": 7,
+   "attackSpeed": 8
+  },
+  "jean capris": {
+   "type": "Bottom",
+   "classes": null,
+   "gender": "male",
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 7,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "jeweled katar": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 100,
+    "DEX": 45
+   },
+   "inc": {
+    "WAT": 70
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "jousting helmet": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 38,
+    "ACC": 3
+   },
+   "slots": 7
+  },
+  "juno": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "PDD": 9,
+    "ACC": 1,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "khaki shadow": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "khaki shadow pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "knuckle mace": {
+   "type": "1H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 100,
+    "DEX": 45
+   },
+   "inc": {
+    "WAT": 69
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "korean fan": {
+   "type": "Dagger",
+   "classes": null,
+   "reqLevel": 40,
+   "reqStats": {
+    "LUK": 70
+   },
+   "inc": {
+    "WAT": 55,
+    "ACC": 1,
+    "EVA": 1
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "leaf earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 25,
+   "inc": {
+    "MDD": 24,
+    "EVA": 2,
+    "MMP": 5
+   },
+   "slots": 5
+  },
+  "leather purse": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 12,
+   "reqStats": {
+    "STR": 15
+   },
+   "inc": {
+    "WAT": 31
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "leather sandals": {
+   "type": "Shoes",
+   "classes": null,
+   "inc": {
+    "PDD": 2
+   },
+   "slots": 5
+  },
+  "lemona": {
+   "type": "Glove",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "INT": 1,
+    "PDD": 3,
+    "MDD": 5,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "lion s fang": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 105,
+    "DEX": 50
+   },
+   "inc": {
+    "WAT": 73
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "lionheart": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 75,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 55
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "lollipop": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 10,
+    "INT": 10,
+    "LUK": 10
+   },
+   "inc": {
+    "WAT": 29,
+    "MAD": 15
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "long sword": {
+   "type": "1H Sword",
+   "classes": null,
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "WAT": 27
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "mace": {
+   "type": "1H Blunt Weapon",
+   "classes": [
+    "Warrior",
+    "Magician"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "WAT": 34
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "machete": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "WAT": 37
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "magical destruction bow": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 45,
+    "DEX": 95
+   },
+   "inc": {
+    "WAT": 65,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "marine shadow": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "marine shadow pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "maroon jangoon armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 65
+   },
+   "slots": 7
+  },
+  "maroon jangoon shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 33,
+    "EVA": 4
+   },
+   "slots": 5
+  },
+  "maroon moon": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 56
+   },
+   "slots": 7
+  },
+  "maroon moon pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "DEX": 5,
+    "PDD": 41
+   },
+   "slots": 7
+  },
+  "meba": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 55
+   },
+   "inc": {
+    "WAT": 19
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "metal axe": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 25
+   },
+   "inc": {
+    "WAT": 30
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "metal gear": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 15,
+   "inc": {
+    "STR": 1,
+    "PDD": 18,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "metal wand": {
+   "type": "Wand",
+   "classes": null,
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 40,
+    "LUK": 10
+   },
+   "inc": {
+    "WAT": 21,
+    "MAD": 41
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "mithril buckler": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "PDD": 90
+   },
+   "slots": 7
+  },
+  "mithril maul": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 65,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 52
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "mithril mischief": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 10,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "mithril pole arm": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 65,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 55
+   },
+   "slots": 7,
+   "attackSpeed": 8
+  },
+  "mithril scaler": {
+   "type": "Glove",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "PDD": 16,
+    "MMP": 5,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "mithril wand": {
+   "type": "Wand",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 20
+   },
+   "inc": {
+    "WAT": 27,
+    "MAD": 55
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "mithril war boots": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 24,
+    "EVA": 2,
+    "MMP": 5
+   },
+   "slots": 5
+  },
+  "monkey wrench": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 45
+   },
+   "inc": {
+    "WAT": 50
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "mountain crossbow": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 55
+   },
+   "inc": {
+    "WAT": 47,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "mystic shield": {
+   "type": "Shield",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 22,
+   "reqStats": {
+    "INT": 34,
+    "LUK": 12
+   },
+   "inc": {
+    "PDD": 20,
+    "MDD": 42
+   },
+   "slots": 7
+  },
+  "nakamaki": {
+   "type": "Spear",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 75,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 57
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "niam": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 75,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 55
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "oaker shouldermail pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 3,
+    "DEX": 2,
+    "PDD": 57
+   },
+   "slots": 7
+  },
+  "old raggedy cape": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 25,
+   "inc": {
+    "PDD": 12,
+    "MDD": 5,
+    "ACC": 1
+   },
+   "slots": 5
+  },
+  "old wisconsin": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 17,
+   "reqStats": {
+    "POP": 10
+   },
+   "inc": {
+    "PDD": 19,
+    "MHP": 17
+   },
+   "slots": 7
+  },
+  "old wooden staff": {
+   "type": "Staff",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 40,
+    "LUK": 15
+   },
+   "inc": {
+    "WAT": 30,
+    "MAD": 38,
+    "CRD": 2
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "olympus": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 105
+   },
+   "inc": {
+    "WAT": 70,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "orange calaf": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "LUK": 10,
+    "PDD": 68,
+    "MDD": 77
+   },
+   "slots": 10
+  },
+  "orange calas": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "LUK": 10,
+    "PDD": 68,
+    "MDD": 77
+   },
+   "slots": 10
+  },
+  "orange golden circlet": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "LUK": 5,
+    "PDD": 24,
+    "MDD": 26
+   },
+   "slots": 7
+  },
+  "orange high boots": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 21,
+    "EVA": 2
+   },
+   "slots": 5
+  },
+  "orange lolica armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "orange split piece": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "PDD": 19,
+    "MDD": 24,
+    "MHP": 20
+   },
+   "slots": 7
+  },
+  "orange whitebottom boots": {
+   "type": "Shoes",
+   "classes": null,
+   "reqLevel": 26,
+   "reqStats": {
+    "POP": 20
+   },
+   "inc": {
+    "PDD": 17,
+    "MHP": 6,
+    "Speed": 2
+   },
+   "slots": 5
+  },
+  "orihalcon master sergeant": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 50,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "orihalcon master sergeant kilt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 37,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "pan lid": {
+   "type": "Shield",
+   "classes": null,
+   "reqLevel": 10,
+   "inc": {
+    "PDD": 44
+   },
+   "slots": 7
+  },
+  "pansy earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 45,
+   "inc": {
+    "MDD": 35,
+    "MMP": 5,
+    "CRD": 3
+   },
+   "slots": 5
+  },
+  "pickaxe": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 35,
+    "DEX": 20
+   },
+   "inc": {
+    "WAT": 38
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "pink jester": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "PDD": 16,
+    "MDD": 18,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "pink moon conehat": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "PDD": 10,
+    "MDD": 12,
+    "MHP": 15
+   },
+   "slots": 7
+  },
+  "pink qi pao": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 32
+   },
+   "slots": 7
+  },
+  "pink flowered earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 60,
+   "inc": {
+    "MDD": 44,
+    "CRD": 5
+   },
+   "slots": 5
+  },
+  "plunger": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40
+   },
+   "inc": {
+    "WAT": 44
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "pole arm": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 15
+   },
+   "inc": {
+    "WAT": 35
+   },
+   "slots": 7,
+   "attackSpeed": 8
+  },
+  "purple avenger": {
+   "type": "Overall",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "DEX": 3,
+    "LUK": 3,
+    "PDD": 83,
+    "MHP": 5
+   },
+   "slots": 10
+  },
+  "purple fairy skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "PDD": 17,
+    "MDD": 20,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "purple fairy top": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "PDD": 25,
+    "MDD": 30,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "purple moonlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 4,
+    "PDD": 57,
+    "MDD": 66,
+    "MMP": 40
+   },
+   "slots": 10
+  },
+  "purple shadow": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "purple shadow pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "purple shivermail": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 10,
+    "DEX": 30
+   },
+   "inc": {
+    "PDD": 32,
+    "MHP": 20
+   },
+   "slots": 7
+  },
+  "purple steal": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "PDD": 40,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "purple steal pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "PDD": 29,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "purple tube": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70
+   },
+   "inc": {
+    "WAT": 56,
+    "MHP": 20,
+    "MMP": 20
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "razor": {
+   "type": "Dagger",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "WAT": 23
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "red amoria skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 19,
+    "MDD": 22,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red amoria top": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "INT": 3,
+    "PDD": 28,
+    "MDD": 33,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red avenger": {
+   "type": "Overall",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "STR": 6,
+    "PDD": 83,
+    "MHP": 5
+   },
+   "slots": 10
+  },
+  "red bandana": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 10,
+   "inc": {
+    "PDD": 15,
+    "MHP": 10
+   },
+   "slots": 7
+  },
+  "red burgler": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "PDD": 30,
+    "MHP": 35
+   },
+   "slots": 7
+  },
+  "red calaf": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 5,
+    "PDD": 68,
+    "MDD": 77,
+    "MHP": 50
+   },
+   "slots": 10
+  },
+  "red calas": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 5,
+    "PDD": 68,
+    "MDD": 77,
+    "MHP": 50
+   },
+   "slots": 10
+  },
+  "red china": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 56
+   },
+   "slots": 7
+  },
+  "red china pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 41
+   },
+   "slots": 7
+  },
+  "red cloth pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 10
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 17
+   },
+   "slots": 7
+  },
+  "red cross shield": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "PDD": 110
+   },
+   "slots": 7
+  },
+  "red distinction": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "PDD": 33,
+    "MHP": 40
+   },
+   "slots": 7
+  },
+  "red duke": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 42,
+   "reqStats": {
+    "STR": 74,
+    "DEX": 32
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 48,
+    "ACC": 4,
+    "MHP": 22
+   },
+   "slots": 7
+  },
+  "red enamel boots": {
+   "type": "Shoes",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 14,
+    "EVA": 2
+   },
+   "slots": 5
+  },
+  "red feather hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "PDD": 18,
+    "MHP": 15
+   },
+   "slots": 7
+  },
+  "red flowery tube": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 80
+   },
+   "inc": {
+    "WAT": 61,
+    "MHP": 45
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "red ghetto beanie": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 10
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 15
+   },
+   "slots": 7
+  },
+  "red gold stealer": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "PDD": 40,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "red guiltian": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "PDD": 20,
+    "MDD": 22,
+    "MHP": 40
+   },
+   "slots": 7
+  },
+  "red guise": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "PDD": 27,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "red hawkeye": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 27,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "red headband": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 6,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red hunter": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "PDD": 24,
+    "MHP": 25
+   },
+   "slots": 7
+  },
+  "red hunter s armor": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 40,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "red hunter s pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 29,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "red huntress pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 20,
+    "DEX": 50
+   },
+   "inc": {
+    "PDD": 29,
+    "MHP": 30
+   },
+   "slots": 7
+  },
+  "red hwarang shirt": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 55
+   },
+   "slots": 7
+  },
+  "red jack boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 15,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 16,
+    "EVA": 2,
+    "MHP": 5,
+    "Jump": 1
+   },
+   "slots": 5
+  },
+  "red jangoon armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 65
+   },
+   "slots": 7
+  },
+  "red jangoon skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 49
+   },
+   "slots": 7
+  },
+  "red justice cape": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 35,
+   "inc": {
+    "STR": 1,
+    "PDD": 16,
+    "MDD": 7,
+    "ACC": 2
+   },
+   "slots": 5
+  },
+  "red kendo robe": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 85
+   },
+   "slots": 10
+  },
+  "red knucklevest": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 44,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red knucklevest pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 32,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red lamelle": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 45
+   },
+   "slots": 7
+  },
+  "red legolia": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 44,
+    "MHP": 35
+   },
+   "slots": 7
+  },
+  "red legolia pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 32,
+    "MHP": 35
+   },
+   "slots": 7
+  },
+  "red legolier": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 44,
+    "MHP": 35
+   },
+   "slots": 7
+  },
+  "red legolier pants": {
+   "type": "Bottom",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 32,
+    "MHP": 35
+   },
+   "slots": 7
+  },
+  "red loosecap": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "PDD": 21,
+    "MHP": 20
+   },
+   "slots": 7
+  },
+  "red lumati": {
+   "type": "Overall",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "STR": 10,
+    "PDD": 106
+   },
+   "slots": 10
+  },
+  "red maro": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "PDD": 39,
+    "MHP": 50
+   },
+   "slots": 7
+  },
+  "red matty": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "PDD": 18,
+    "MDD": 20,
+    "MHP": 35
+   },
+   "slots": 7
+  },
+  "red moon": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 56
+   },
+   "slots": 7
+  },
+  "red moon pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 41
+   },
+   "slots": 7
+  },
+  "red moonlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 4,
+    "PDD": 57,
+    "MDD": 66,
+    "MHP": 40
+   },
+   "slots": 10
+  },
+  "red napoleon": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 50,
+   "inc": {
+    "STR": 3,
+    "PDD": 22,
+    "ACC": 4
+   },
+   "slots": 5
+  },
+  "red noel": {
+   "type": "Glove",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 7,
+    "MDD": 9,
+    "MHP": 5,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "red pao": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 32
+   },
+   "slots": 7
+  },
+  "red pierre shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 22,
+    "EVA": 4,
+    "Jump": 2
+   },
+   "slots": 5
+  },
+  "red pilfer": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "PDD": 33,
+    "MHP": 40
+   },
+   "slots": 7
+  },
+  "red pole feather hat": {
+   "type": "Hat",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "PDD": 30,
+    "MHP": 35
+   },
+   "slots": 7
+  },
+  "red qi pao": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 10,
+    "LUK": 30
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 32
+   },
+   "slots": 7
+  },
+  "red salt shoes": {
+   "type": "Shoes",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "LUK": 1,
+    "PDD": 10,
+    "MDD": 11,
+    "EVA": 3,
+    "MHP": 5,
+    "Jump": 2
+   },
+   "slots": 5
+  },
+  "red sauna robe": {
+   "type": "Overall",
+   "classes": null,
+   "gender": "female",
+   "reqLevel": 30,
+   "inc": {
+    "STR": 1,
+    "DEX": 1,
+    "INT": 1,
+    "LUK": 1,
+    "PDD": 75,
+    "MHP": 10,
+    "MMP": 10
+   },
+   "slots": 10
+  },
+  "red sergeant": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 45
+   },
+   "slots": 7
+  },
+  "red sergeant kilt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "red shadow": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "red shadow pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 70
+   },
+   "inc": {
+    "STR": 4,
+    "PDD": 35
+   },
+   "slots": 7
+  },
+  "red shark": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 50,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red shark skirt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 37,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red shouldermail": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 75
+   },
+   "slots": 7
+  },
+  "red shouldermail pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 57
+   },
+   "slots": 7
+  },
+  "red silky boots": {
+   "type": "Shoes",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 25,
+    "DEX": 60
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 20,
+    "EVA": 3,
+    "MHP": 5,
+    "Jump": 2
+   },
+   "slots": 5
+  },
+  "red skullcap": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "red sonata": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 90
+   },
+   "inc": {
+    "PDD": 39,
+    "MHP": 50
+   },
+   "slots": 7
+  },
+  "red split": {
+   "type": "Top",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 19,
+    "MDD": 24
+   },
+   "slots": 7
+  },
+  "red starlight": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "INT": 4,
+    "PDD": 57,
+    "MDD": 66,
+    "MHP": 40
+   },
+   "slots": 10
+  },
+  "red starry bandana": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "STR": 2,
+    "PDD": 24,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "red steal": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "red striped t shirt": {
+   "type": "Top",
+   "classes": null,
+   "gender": "female",
+   "reqLevel": 12,
+   "inc": {
+    "PDD": 26,
+    "MMP": 12
+   },
+   "slots": 7
+  },
+  "red striped top": {
+   "type": "Top",
+   "classes": null,
+   "gender": "female",
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "red thief hood": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "PDD": 18,
+    "MHP": 15
+   },
+   "slots": 7
+  },
+  "red tiberian": {
+   "type": "Hat",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "PDD": 24,
+    "MHP": 25
+   },
+   "slots": 7
+  },
+  "red triangular shield": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "PDD": 100
+   },
+   "slots": 7
+  },
+  "red viper": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 35,
+    "DEX": 75
+   },
+   "inc": {
+    "WAT": 52,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "red whip": {
+   "type": "1H Sword",
+   "classes": null,
+   "reqLevel": 35,
+   "inc": {
+    "WAT": 52,
+    "Speed": 15
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "red hearted earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 50,
+   "inc": {
+    "MDD": 38,
+    "CRD": 4
+   },
+   "slots": 5
+  },
+  "red lined kismet": {
+   "type": "Overall",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 90
+   },
+   "inc": {
+    "STR": 10,
+    "PDD": 106
+   },
+   "slots": 10
+  },
+  "reef claw": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 25,
+    "LUK": 60
+   },
+   "inc": {
+    "WAT": 48
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "rookie pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 25
+   },
+   "slots": 7
+  },
+  "rower": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 105
+   },
+   "inc": {
+    "WAT": 72,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "ryden": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 65
+   },
+   "inc": {
+    "STR": 1,
+    "WAT": 50,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "sabre": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "WAT": 32
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "sabretooth": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 85,
+    "DEX": 40
+   },
+   "inc": {
+    "WAT": 60
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "sai": {
+   "type": "Dagger",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 45,
+    "LUK": 100
+   },
+   "inc": {
+    "WAT": 67
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "sandblasted jeans": {
+   "type": "Bottom",
+   "classes": null,
+   "reqLevel": 17,
+   "reqStats": {
+    "POP": 20
+   },
+   "inc": {
+    "PDD": 21,
+    "MHP": 17
+   },
+   "slots": 7
+  },
+  "sapphire earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 35,
+   "inc": {
+    "MDD": 30,
+    "EVA": 2,
+    "MMP": 5
+   },
+   "slots": 5
+  },
+  "sapphire fitted mail": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "STR": 6,
+    "PDD": 115,
+    "MDD": 10,
+    "MMP": 5
+   },
+   "slots": 10
+  },
+  "scimitar": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 65,
+    "DEX": 30
+   },
+   "inc": {
+    "WAT": 53
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "serpent s tongue": {
+   "type": "Spear",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 105,
+    "DEX": 50
+   },
+   "inc": {
+    "WAT": 69
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "shinkita": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 45,
+    "LUK": 100
+   },
+   "inc": {
+    "WAT": 68
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "silver black stealer pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 29
+   },
+   "slots": 7
+  },
+  "silver battle grieves": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "DEX": 1,
+    "PDD": 27,
+    "EVA": 3,
+    "Jump": 2
+   },
+   "slots": 5
+  },
+  "silver black stealer": {
+   "type": "Top",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "silver crow": {
+   "type": "Crossbow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 45,
+   "reqStats": {
+    "STR": 35,
+    "DEX": 95
+   },
+   "inc": {
+    "WAT": 67,
+    "Knockback": 30
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "silver fitted mail": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "STR": 3,
+    "DEX": 3,
+    "PDD": 115,
+    "MDD": 10,
+    "MHP": 5
+   },
+   "slots": 10
+  },
+  "silver leather hoodwear": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 20
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 28,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "single earring": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 15,
+   "inc": {
+    "MDD": 19
+   },
+   "slots": 5
+  },
+  "skull earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 50,
+   "inc": {
+    "MDD": 38,
+    "EVA": 4
+   },
+   "slots": 5
+  },
+  "skull shield": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "PDD": 150
+   },
+   "slots": 7
+  },
+  "sky blue umbrella": {
+   "type": "1H Sword",
+   "classes": null,
+   "reqLevel": 27,
+   "inc": {
+    "WAT": 33,
+    "MAD": 12
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "sky sneak pants": {
+   "type": "Bottom",
+   "classes": [
+    "Thief"
+   ],
+   "gender": "female",
+   "reqLevel": 25,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 40
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 26,
+    "MMP": 5
+   },
+   "slots": 7
+  },
+  "sledgehammer": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 75,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 60
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "spear": {
+   "type": "Spear",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 25
+   },
+   "inc": {
+    "WAT": 32
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "square hammer": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 45,
+    "DEX": 20
+   },
+   "inc": {
+    "WAT": 42
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "squishy shoes": {
+   "type": "Shoes",
+   "classes": null,
+   "reqLevel": 28,
+   "inc": {
+    "STR": 1,
+    "DEX": 1,
+    "INT": 1,
+    "LUK": 1,
+    "PDD": 18,
+    "MDD": 7
+   },
+   "slots": 5
+  },
+  "star earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 30,
+   "inc": {
+    "MDD": 27,
+    "EVA": 1,
+    "CRD": 1
+   },
+   "slots": 5
+  },
+  "steel avarice": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "DEX": 40,
+    "LUK": 85
+   },
+   "inc": {
+    "WAT": 28
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "steel corporal": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 40,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "steel corporal pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "STR": 1,
+    "PDD": 29,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "steel fingerless gloves": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "PDD": 12,
+    "ACC": 1,
+    "MHP": 5,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "steel grieves": {
+   "type": "Shoes",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "PDD": 18,
+    "EVA": 1,
+    "MHP": 5,
+    "Speed": 1
+   },
+   "slots": 5
+  },
+  "steel guards": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 30,
+    "LUK": 65
+   },
+   "inc": {
+    "WAT": 22
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "steel igor": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 45
+   },
+   "inc": {
+    "WAT": 17,
+    "CRT": 1
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "steel missel": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "STR": 3,
+    "PDD": 21,
+    "ACC": 1,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "steel nordic helm": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 46,
+    "ACC": 4
+   },
+   "slots": 7
+  },
+  "steel pipe": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "reqLevel": 10,
+   "inc": {
+    "WAT": 29
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "steel sergeant kilt": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 10
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 33
+   },
+   "slots": 7
+  },
+  "steel sharp helm": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 22,
+   "reqStats": {
+    "STR": 34,
+    "DEX": 12
+   },
+   "inc": {
+    "DEX": 2,
+    "PDD": 32,
+    "ACC": 2,
+    "MHP": 2
+   },
+   "slots": 7
+  },
+  "steel shield": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 20
+   },
+   "inc": {
+    "PDD": 80
+   },
+   "slots": 7
+  },
+  "steel slain": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "DEX": 50,
+    "LUK": 105
+   },
+   "inc": {
+    "WAT": 34
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "steel sylvia": {
+   "type": "Glove",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "DEX": 20,
+    "LUK": 50
+   },
+   "inc": {
+    "LUK": 3,
+    "PDD": 14,
+    "CRT": 2
+   },
+   "slots": 5
+  },
+  "steel titans": {
+   "type": "Claw",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 15,
+   "reqStats": {
+    "DEX": 15,
+    "LUK": 35
+   },
+   "inc": {
+    "WAT": 13
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "steel tower shield": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "PDD": 130
+   },
+   "slots": 7
+  },
+  "stinger": {
+   "type": "Dagger",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 22,
+   "reqStats": {
+    "STR": 17,
+    "LUK": 44
+   },
+   "inc": {
+    "WAT": 39
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "stolen fence": {
+   "type": "Shield",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 40
+   },
+   "slots": 7
+  },
+  "studded polearm": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 45,
+    "DEX": 20
+   },
+   "inc": {
+    "WAT": 42
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "sword": {
+   "type": "1H Sword",
+   "classes": null,
+   "inc": {
+    "WAT": 17
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "the nine dragons": {
+   "type": "Polearm",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 105,
+    "DEX": 50
+   },
+   "inc": {
+    "WAT": 75
+   },
+   "slots": 7,
+   "attackSpeed": 8
+  },
+  "the rising": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 105,
+    "DEX": 50
+   },
+   "inc": {
+    "WAT": 73
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "titan": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 85,
+    "DEX": 40
+   },
+   "inc": {
+    "WAT": 65
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "traus": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 80,
+    "DEX": 35
+   },
+   "inc": {
+    "WAT": 60
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "triangular zamadar": {
+   "type": "Dagger",
+   "classes": [
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "LUK": 20
+   },
+   "inc": {
+    "WAT": 28
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "triple tipped zamadar": {
+   "type": "Dagger",
+   "classes": [
+    "Warrior",
+    "Thief"
+   ],
+   "reqLevel": 17,
+   "reqStats": {
+    "STR": 11,
+    "LUK": 31
+   },
+   "inc": {
+    "WAT": 34
+   },
+   "slots": 7,
+   "attackSpeed": 3
+  },
+  "two handed axe": {
+   "type": "2H Axe",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 55,
+    "DEX": 25
+   },
+   "inc": {
+    "WAT": 45
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "two handed sword": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 45,
+    "DEX": 20
+   },
+   "inc": {
+    "WAT": 40
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "umber shouldermail": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 75
+   },
+   "slots": 7
+  },
+  "umber shouldermail pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "STR": 90,
+    "DEX": 40
+   },
+   "inc": {
+    "STR": 5,
+    "PDD": 57
+   },
+   "slots": 7
+  },
+  "undershirt": {
+   "type": "Top",
+   "classes": null,
+   "gender": "male",
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "vaulter 2000": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 85
+   },
+   "inc": {
+    "WAT": 60,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "viking sword": {
+   "type": "1H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 20,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "WAT": 37
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "war bow": {
+   "type": "Bow",
+   "classes": [
+    "Bowman"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "DEX": 25
+   },
+   "inc": {
+    "WAT": 30,
+    "Knockback": 20
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "war hammer": {
+   "type": "1H Blunt Weapon",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "WAT": 49
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "weighted earrings": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 20,
+   "inc": {
+    "MDD": 22,
+    "EVA": 1
+   },
+   "slots": 5
+  },
+  "white bandana": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 10,
+   "inc": {
+    "INT": 1,
+    "PDD": 15
+   },
+   "slots": 7
+  },
+  "white calaf": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "female",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 5,
+    "PDD": 68,
+    "MDD": 77,
+    "MMP": 50
+   },
+   "slots": 10
+  },
+  "white calas": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 50,
+   "reqStats": {
+    "INT": 90,
+    "LUK": 40
+   },
+   "inc": {
+    "INT": 5,
+    "PDD": 68,
+    "MDD": 77,
+    "MMP": 50
+   },
+   "slots": 10
+  },
+  "white chaos robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 60,
+    "LUK": 25
+   },
+   "inc": {
+    "LUK": 6,
+    "PDD": 51,
+    "MDD": 60,
+    "MHP": 5
+   },
+   "slots": 10
+  },
+  "white crusader chainmail": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "STR": 3,
+    "DEX": 3,
+    "PDD": 115,
+    "MDD": 10,
+    "MMP": 5
+   },
+   "slots": 10
+  },
+  "white doros robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 25,
+   "reqStats": {
+    "INT": 40,
+    "LUK": 15
+   },
+   "inc": {
+    "INT": 3,
+    "LUK": 2,
+    "PDD": 40,
+    "MDD": 49
+   },
+   "slots": 10
+  },
+  "white fingerless gloves": {
+   "type": "Glove",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "STR": 40,
+    "DEX": 15
+   },
+   "inc": {
+    "PDD": 18,
+    "ACC": 2,
+    "MHP": 5,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "white guiltian": {
+   "type": "Hat",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 30
+   },
+   "inc": {
+    "LUK": 4,
+    "PDD": 20,
+    "MDD": 22
+   },
+   "slots": 7
+  },
+  "white jangoon pants": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 2,
+    "PDD": 49
+   },
+   "slots": 7
+  },
+  "white justice cape": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 35,
+   "inc": {
+    "DEX": 1,
+    "PDD": 16,
+    "MDD": 7,
+    "ACC": 2
+   },
+   "slots": 5
+  },
+  "white martial arts shorts": {
+   "type": "Bottom",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 35,
+   "reqStats": {
+    "STR": 60,
+    "DEX": 25
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 1,
+    "PDD": 45,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "white napoleon": {
+   "type": "Cape",
+   "classes": null,
+   "reqLevel": 50,
+   "inc": {
+    "PDD": 22,
+    "ACC": 4,
+    "Speed": 3
+   },
+   "slots": 5
+  },
+  "white piette": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 2,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "white piettra": {
+   "type": "Top",
+   "classes": [
+    "Bowman"
+   ],
+   "gender": "female",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 30,
+    "DEX": 70
+   },
+   "inc": {
+    "STR": 2,
+    "DEX": 2,
+    "PDD": 48
+   },
+   "slots": 7
+  },
+  "white split pants": {
+   "type": "Bottom",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 20,
+   "reqStats": {
+    "INT": 30,
+    "LUK": 10
+   },
+   "inc": {
+    "INT": 2,
+    "PDD": 13,
+    "MDD": 16
+   },
+   "slots": 7
+  },
+  "white tube top": {
+   "type": "Top",
+   "classes": null,
+   "gender": "female",
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "white undershirt": {
+   "type": "Top",
+   "classes": null,
+   "gender": "male",
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "white wizard robe": {
+   "type": "Overall",
+   "classes": [
+    "Magician"
+   ],
+   "gender": "male",
+   "reqLevel": 30,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "INT": 3,
+    "LUK": 3,
+    "PDD": 46,
+    "MDD": 55
+   },
+   "slots": 10
+  },
+  "wizard staff": {
+   "type": "Staff",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 25,
+   "reqStats": {
+    "INT": 50,
+    "LUK": 20
+   },
+   "inc": {
+    "WAT": 35,
+    "MAD": 45,
+    "CRD": 2
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "wizard wand": {
+   "type": "Wand",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 35,
+   "reqStats": {
+    "INT": 70,
+    "LUK": 25
+   },
+   "inc": {
+    "WAT": 43,
+    "MAD": 62
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "wooden baseball bat": {
+   "type": "2H Sword",
+   "classes": null,
+   "reqLevel": 15,
+   "reqStats": {
+    "STR": 25
+   },
+   "inc": {
+    "WAT": 35
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "wooden buckler": {
+   "type": "Shield",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 10
+   },
+   "inc": {
+    "PDD": 70
+   },
+   "slots": 7
+  },
+  "wooden club": {
+   "type": "1H Blunt Weapon",
+   "classes": null,
+   "inc": {
+    "WAT": 19
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "wooden mallet": {
+   "type": "2H Blunt Weapon",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 25
+   },
+   "inc": {
+    "WAT": 32
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "wooden staff": {
+   "type": "Staff",
+   "classes": [
+    "Magician"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "WAT": 20,
+    "MAD": 24,
+    "CRD": 1
+   },
+   "slots": 7,
+   "attackSpeed": 7
+  },
+  "wooden sword": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior",
+    "Bowman",
+    "Thief"
+   ],
+   "reqLevel": 10,
+   "reqStats": {
+    "STR": 25
+   },
+   "inc": {
+    "WAT": 30
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "wooden wand": {
+   "type": "Wand",
+   "classes": null,
+   "reqLevel": 10,
+   "reqStats": {
+    "INT": 20
+   },
+   "inc": {
+    "WAT": 18,
+    "MAD": 27
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  },
+  "work gloves": {
+   "type": "Glove",
+   "classes": null,
+   "reqLevel": 10,
+   "inc": {
+    "PDD": 6,
+    "CRT": 1
+   },
+   "slots": 5
+  },
+  "yellow bandana": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 10,
+   "inc": {
+    "STR": 1,
+    "PDD": 15
+   },
+   "slots": 7
+  },
+  "yellow baseball cap": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 22,
+   "inc": {
+    "LUK": 2,
+    "PDD": 22,
+    "MHP": 2
+   },
+   "slots": 7
+  },
+  "yellow duke": {
+   "type": "Hat",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 42,
+   "reqStats": {
+    "STR": 74,
+    "DEX": 32
+   },
+   "inc": {
+    "DEX": 4,
+    "PDD": 48,
+    "ACC": 4
+   },
+   "slots": 7
+  },
+  "yellow engrit": {
+   "type": "Overall",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "female",
+   "reqLevel": 30,
+   "reqStats": {
+    "STR": 50,
+    "DEX": 20
+   },
+   "inc": {
+    "PDD": 105,
+    "MHP": 30,
+    "MMP": 30
+   },
+   "slots": 10
+  },
+  "yellow headband": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 5,
+   "inc": {
+    "PDD": 6,
+    "ACC": 1
+   },
+   "slots": 7
+  },
+  "yellow jangoon armor": {
+   "type": "Top",
+   "classes": [
+    "Warrior"
+   ],
+   "gender": "male",
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 70,
+    "DEX": 30
+   },
+   "inc": {
+    "PDD": 65,
+    "MHP": 40
+   },
+   "slots": 7
+  },
+  "yellow square": {
+   "type": "Earring",
+   "classes": null,
+   "reqLevel": 20,
+   "inc": {
+    "MDD": 22,
+    "CRD": 1
+   },
+   "slots": 5
+  },
+  "yellow starry bandana": {
+   "type": "Hat",
+   "classes": null,
+   "reqLevel": 25,
+   "reqStats": {
+    "LUK": 10
+   },
+   "inc": {
+    "LUK": 2,
+    "PDD": 24,
+    "MHP": 5
+   },
+   "slots": 7
+  },
+  "yellow t shirt": {
+   "type": "Top",
+   "classes": null,
+   "gender": "female",
+   "inc": {
+    "PDD": 6
+   },
+   "slots": 7
+  },
+  "yellow umbrella": {
+   "type": "1H Sword",
+   "classes": null,
+   "reqLevel": 40,
+   "inc": {
+    "WAT": 57,
+    "MAD": 52
+   },
+   "slots": 7,
+   "attackSpeed": 4
+  },
+  "zard": {
+   "type": "2H Sword",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 85,
+    "DEX": 40
+   },
+   "inc": {
+    "WAT": 60
+   },
+   "slots": 7,
+   "attackSpeed": 5
+  },
+  "zeco": {
+   "type": "Spear",
+   "classes": [
+    "Warrior"
+   ],
+   "reqLevel": 40,
+   "reqStats": {
+    "STR": 85,
+    "DEX": 40
+   },
+   "inc": {
+    "WAT": 59
+   },
+   "slots": 7,
+   "attackSpeed": 6
+  }
+ }
+}

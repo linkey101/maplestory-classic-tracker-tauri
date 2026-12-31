@@ -6,6 +6,7 @@
 // computes rates anywhere else.
 
 import { Session, ShadowCompare, type NpcPrices } from './core';
+import type { EquipStatsFile } from './items';
 import { normalizeConfig, type TrackerConfig } from './config';
 import { inTauri, invoke, listen } from './tauri';
 import type { Build, GuideTab } from './data';
@@ -27,6 +28,12 @@ export const ui = $state({
   liveOn: false,
   liveStatus: 'off',
   liveSnapshot: null as null | LiveSnapshot,
+  /** Preview readings (1.0.6): current EXP / inventory mesos
+   *  polled after Setup, before Start. Null until the first
+   *  preview snapshot lands; previewWanted remembers that a
+   *  Setup completed, so preview resumes after a session. */
+  preview: null as null | PreviewSnapshot,
+  previewWanted: false,
   /** Last config-save failure, shown in the panels instead of
    *  being swallowed (1.0.2 silent-failure audit). */
   persistError: '',
@@ -83,6 +90,19 @@ export interface LiveSnapshot {
   detection: DetectionView;
   recent_gains: Array<{ key: string; text: string; at: number }>;
   session_id: string;
+}
+
+/** Preview snapshot (1.0.6), emitted by Rust after Setup:
+ *  the character's current values read live from the screen,
+ *  with no session behind them. `inventory_mesos` is the
+ *  inventory balance, never a pickup total. */
+export interface PreviewSnapshot {
+  running: boolean;
+  level?: number | null;
+  exp?: number | null;
+  percent?: number | null;
+  inventory_mesos?: number | null;
+  error?: string | null;
 }
 
 export interface RatesView { exp: number; meso: number; kills: number }
@@ -220,6 +240,12 @@ export function sessionRows(): Array<Record<string, string>> {
 /** NPC sell prices (data/npc-prices.json), loaded once by App. */
 export const npcData = $state<{ value: NpcPrices }>({ value: { prices: {}, aliases: {} } });
 
+/** Enriched equip stats (data/equip-stats.json, OSMS Data
+ *  Explorer), loaded once by App like the NPC prices. Null
+ *  until loaded (and in shells that predate the file): the
+ *  Finder then falls back to the guide records alone. */
+export const equipStatsData = $state<{ value: EquipStatsFile | null }>({ value: null });
+
 export function bump(): void { ui.tick++; }
 
 /** Level-up sound: Python beeps 880 Hz for 180 ms (winsound).
@@ -257,6 +283,52 @@ export function handleLiveSnapshot(s: LiveSnapshot): void {
   bump();
 }
 
+// ---- preview readings (1.0.6) ----
+
+export function handlePreviewSnapshot(s: PreviewSnapshot): void {
+  ui.preview = s;
+  bump();
+}
+
+let previewListenerReady = false;
+
+/** Start the preview poller (Rust side). No-op outside the
+ *  desktop app or while a session is live — the session
+ *  engine owns the screen then. Failures land on the preview
+ *  snapshot itself, which the tracker column renders. */
+export async function startPreview(): Promise<void> {
+  if (!inTauri() || ui.liveOn) return;
+  try {
+    if (!previewListenerReady) {
+      await listen<PreviewSnapshot>('preview-snapshot', handlePreviewSnapshot);
+      previewListenerReady = true;
+    }
+    await invoke<string>('preview_start');
+  } catch (e) {
+    ui.preview = {
+      running: false, level: null, exp: null, percent: null,
+      inventory_mesos: null, error: 'preview failed to start: ' + e,
+    };
+  }
+  bump();
+}
+
+export async function stopPreview(): Promise<void> {
+  ui.preview = null;
+  if (!inTauri()) return;
+  try { await invoke<string>('preview_stop'); } catch { /* not running */ }
+  bump();
+}
+
+/** A one-click Setup just completed (either Setup path):
+ *  the regions are known, so current values can be read
+ *  straight away. Remembered across sessions — when a
+ *  session stops, preview resumes on its own. */
+export function noteSetupComplete(): void {
+  ui.previewWanted = true;
+  void startPreview();
+}
+
 let liveListenerReady = false;
 
 /** The one live-reader toggle (1.0.2): shared by the main
@@ -271,6 +343,10 @@ export async function toggleLive(): Promise<void> {
   }
   try {
     if (!ui.liveOn) {
+      // The session engine takes over the screen; the
+      // preview stands down (the Rust live_start stops it
+      // too, belt and braces).
+      await stopPreview();
       if (!liveListenerReady) {
         await listen<LiveSnapshot>('live-snapshot', handleLiveSnapshot);
         liveListenerReady = true;
@@ -280,6 +356,9 @@ export async function toggleLive(): Promise<void> {
     } else {
       ui.liveStatus = await invoke<string>('live_stop');
       ui.liveOn = false;
+      // Back to idle: if a Setup ever completed, current
+      // values resume without another Setup click.
+      if (ui.previewWanted) void startPreview();
     }
   } catch (e) {
     ui.liveStatus = 'Live error: ' + e;

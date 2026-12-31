@@ -7,7 +7,7 @@
   // retry/override path). The main screen's Setup button runs
   // the same Auto scan as a one-click path (change note I).
   import { onMount } from 'svelte';
-  import { cfg, loadConfig, loadSessionRows, persistConfig, toggleLive, ui } from './state.svelte';
+  import { cfg, loadConfig, loadSessionRows, noteSetupComplete, persistConfig, toggleLive, ui } from './state.svelte';
   import { inTauri, invoke } from './tauri';
   import Icon from './Icon.svelte';
 
@@ -50,6 +50,9 @@
       ui.scanResult = r.checklist
         + (r.identity_applied ? `\nCharacter set to ${r.identity_applied}.` : '');
       await loadConfig();
+      // Regions are known now: current EXP / mesos preview
+      // starts without waiting for Start (1.0.6).
+      noteSetupComplete();
     } catch (e) { ui.scanResult = 'scan error: ' + e; }
   }
 

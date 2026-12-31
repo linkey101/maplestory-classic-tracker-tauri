@@ -37,6 +37,15 @@
   --label: 11px;
   --big: 24px;
 
+  /* Button text (v1.0.6, Bruno: "I want all buttons to be
+   * the same size. Consistency is key!"): EVERY button, chip,
+   * toggle and tab label in the app renders at this one size
+   * — the size the guide tabs use — driven from this single
+   * token so the sizes cannot drift apart again. Component
+   * CSS must reference var(--btn-font), never a size of its
+   * own, for control text. */
+  --btn-font: var(--body);
+
   --pad-card: 12px;
   --gap: 10px;
   --scrollbar-w: 12px; /* Python pill scrollbar width (v0.9.22) */

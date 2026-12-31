@@ -14,7 +14,7 @@
   import {
     SessionHistory, chartSeries, dropValue, expNeeded, fmt, fmtDuration,
   } from './core';
-  import { loadConfig, loadSessionRows, npcData, session, toggleLive, ui } from './state.svelte';
+  import { loadConfig, loadSessionRows, noteSetupComplete, npcData, session, toggleLive, ui } from './state.svelte';
   import { inTauri, invoke } from './tauri';
   import Icon from './Icon.svelte';
   import type { Monster } from './data';
@@ -48,6 +48,9 @@
       setupMsg = 'Setup complete · ' + r.discovered_saved + ' screen regions found'
         + (r.identity_applied ? ` · character set to ${r.identity_applied}` : '')
         + '. Press Start when you are in game.';
+      // Preview readings (1.0.6): current EXP and mesos fill
+      // in from the screen right away, before Start.
+      noteSetupComplete();
     } catch (e) {
       setupMsg = 'Setup failed: ' + e + '. Make sure the game is open and visible, then try again.';
     } finally {
@@ -65,6 +68,22 @@
   const pct = $derived(req && session.currentExp !== null ? (session.currentExp / req) * 100 : null);
 
   const live = $derived(ui.liveSnapshot && (ui.liveOn || ui.liveSnapshot.running) ? ui.liveSnapshot : null);
+
+  // ---- preview values (1.0.6): before Start, the idle cards
+  // show the preview's current readings — current EXP (with
+  // its read percent and the level's requirement), the To
+  // level remainder, and the inventory balance, which rides
+  // in the Current EXP card's sub-line labelled "Inventory",
+  // exactly where the live card puts it. The Mesos picked up
+  // card is a session counter and stays at its session value:
+  // an inventory balance is never presented as pickups.
+  const preview = $derived(!live ? ui.preview : null);
+  const previewReq = $derived(preview?.level ? expNeeded(preview.level) : null);
+  const idleExp = $derived(preview?.exp ?? session.currentExp);
+  const idlePct = $derived(preview?.exp != null ? (preview.percent ?? null) : pct);
+  const idleReq = $derived(preview?.exp != null ? previewReq : req);
+  const idleRemaining = $derived(preview?.exp != null && previewReq !== null
+    ? Math.max(0, previewReq - preview.exp) : stats.remaining);
 
   // ---- session chart (Python _draw_main_chart)
   const manualHistory = new SessionHistory();
@@ -148,6 +167,7 @@
       <Icon name="scan" size={14} />Setup</button>
   </div>
   {#if controlMsg}<div class="muted">{controlMsg}</div>{/if}
+  {#if !live && ui.preview?.error}<div class="muted">{ui.preview.error}</div>{/if}
 </div>
 
 <div class="card chart-card">
@@ -201,8 +221,10 @@
   </div>
 {:else}
   <div class="cards">
-    <div class="card"><label>Current EXP</label><div class="big">{fmt(session.currentExp)}</div>
-      <div class="muted">{pct !== null ? `${pct.toFixed(2)}% of ${fmt(req)}` : ''}</div></div>
+    <div class="card"><label>Current EXP</label><div class="big">{fmt(idleExp)}</div>
+      <div class="muted">{idlePct !== null ? `${idlePct.toFixed(2)}% of ${fmt(idleReq)}` : ''}
+        {#if preview?.exp != null && preview?.inventory_mesos != null}
+          · Inventory {fmt(preview.inventory_mesos)} mesos{/if}</div></div>
     <div class="card"><label>EXP gained</label><div class="big">{fmt(stats.gained)}</div>
       <div class="muted">{fmt(stats.expPerHour)} / hr · 5m {fmt(stats.expPerHour5)} · 15m {fmt(stats.expPerHour15)}</div></div>
     <div class="card"><label>Mesos picked up</label><div class="big">{fmt(stats.mesos)}</div>
@@ -210,10 +232,10 @@
     <div class="card"><label>Session</label><div class="big">{fmtDuration(stats.elapsedMs)}</div>
       <div class="muted">{stats.kills === null ? 'kills —' : `~${fmt(stats.kills)} kills · ${fmt(stats.killsPerHour)} / hr`}</div></div>
     <div class="card wide"><label>To level</label>
-      <div class="big">{stats.remaining === null ? '—' : `${fmt(stats.remaining)} EXP`}</div>
-      <div class="muted">{stats.etaHours === null ? '' :
-        `~${stats.etaHours.toFixed(1)} hr at current rate${stats.killsToLevel ? ` · ~${fmt(stats.killsToLevel)} kills` : ''}`}</div>
-      <div class="bar"><div class="fill" style="width:{pct ?? 0}%"></div></div></div>
+      <div class="big">{idleRemaining === null ? '—' : `${fmt(idleRemaining)} EXP`}</div>
+      <div class="muted">{preview?.exp != null ? '' : (stats.etaHours === null ? '' :
+        `~${stats.etaHours.toFixed(1)} hr at current rate${stats.killsToLevel ? ` · ~${fmt(stats.killsToLevel)} kills` : ''}`)}</div>
+      <div class="bar"><div class="fill" style="width:{idlePct ?? 0}%"></div></div></div>
     <div class="card wide"><label>Drops</label>
       <ul class="drops">
         {#if session.drops.size}

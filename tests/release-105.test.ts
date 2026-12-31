@@ -163,39 +163,45 @@ test('1.0.5 nav: drop cells are buttons wired to goToItem', () => {
     'goToItem is missing');
 });
 
-// ---- 3. Item tooltip layout (Bruno's additional v1.0.5
-// item): the Finder stats card follows the in-game tooltip —
-// requirements block, class row, one stat per line — parsed
-// from the same guide record as the single-line rendering.
-// Only what the record states may appear.
+// ---- 3. Item tooltip layout (v1.0.5; order, class line and
+// spacing corrected in v1.0.6 at Bruno's word): Class first
+// (only the class the gear belongs to), then Req Lv, then
+// Type, then one stat per line. These tests build the index
+// WITHOUT the OSMS equip-stats file, so they pin the guide
+// prose path; tests/release-106.test.ts pins the enriched
+// path against the synced client data.
 
 const byName = new Map(index.map(e => [e.name, e]));
 
-test('1.0.5 tooltip: Blue Plain Robe shows only what its record states', () => {
-  // Bruno's reference screenshot is this item's in-game
-  // tooltip (REQ INT 20, Weapon Def. +29, Magic Def. +38) —
-  // but the Classic guide record carries only '~Lv 15' and
-  // 'INT +3', so the card must show exactly that and no more.
+test('1.0.5/1.0.6 tooltip (prose): Blue Plain Robe shows only what its guide record states', () => {
+  // The Classic guide record carries only '~Lv 15' and
+  // 'INT +3', so the prose path shows exactly that and no
+  // more — the defence lines arrive only via the enriched
+  // client record (release-106 tests), never invented here.
   const tip = buildItemTooltip(byName.get('Blue Plain Robe'));
   assert.ok(tip);
   assert.equal(tip.reqLevel, 15);
   assert.deepEqual(tip.reqStats, []);
-  assert.deepEqual(tip.classes, ['Magician']);
+  assert.equal(tip.classLabel, 'Magician');
+  // The prose path has no Type for the robe (its drop record
+  // carries no type word); the enriched path supplies
+  // 'Overall' from the client record (release-106 tests).
+  assert.equal(tip.type, null);
   assert.deepEqual(tip.lines, [{ label: 'INT', value: '+3' }]);
   assert.equal(tip.slots, null);
   assert.deepEqual(tip.notes, []);
   const labels = tip.lines.map(l => l.label);
   assert.ok(!labels.includes('Weapon Def.') && !labels.includes('Magic Def.'),
-    'robe gained def lines its record does not state');
+    'robe gained def lines its guide record does not state');
 });
 
-test('1.0.5 tooltip: Razor renders type, attack, speed, and keeps its advice as a note', () => {
+test('1.0.5/1.0.6 tooltip (prose): Razor renders type, attack, speed, and keeps its advice as a note', () => {
   const tip = buildItemTooltip(byName.get('Razor'));
   assert.ok(tip);
   assert.equal(tip.reqLevel, 5);
-  assert.deepEqual(tip.classes, ['Thief']);
+  assert.equal(tip.classLabel, 'Thief');
+  assert.equal(tip.type, 'Dagger');
   assert.deepEqual(tip.lines, [
-    { label: 'Type', value: 'Dagger' },
     { label: 'Weapon Atk', value: '+23' },
     { label: 'Attack Speed', value: 'Fast (4)' },
   ]);
@@ -203,7 +209,7 @@ test('1.0.5 tooltip: Razor renders type, attack, speed, and keeps its advice as 
   assert.equal(tip.slots, null);
 });
 
-test('1.0.5 tooltip: Cromi renders its full requirement set in game order', () => {
+test('1.0.5/1.0.6 tooltip (prose): Cromi renders its full requirement set in game order', () => {
   const tip = buildItemTooltip(byName.get('Cromi'));
   assert.ok(tip);
   assert.equal(tip.reqLevel, 50);
@@ -211,14 +217,14 @@ test('1.0.5 tooltip: Cromi renders its full requirement set in game order', () =
     { stat: 'INT', value: 100 },
     { stat: 'LUK', value: 40 },
   ]);
-  assert.deepEqual(tip.classes, ['Magician']);
+  assert.equal(tip.classLabel, 'Magician');
+  assert.equal(tip.type, 'Wand');
   assert.deepEqual(tip.lines, [
-    { label: 'Type', value: 'Wand' },
     { label: 'Magic Atk', value: '83' },
   ]);
 });
 
-test('1.0.5 tooltip: requirement rows use the game order, not the source order', () => {
+test('1.0.5/1.0.6 tooltip (prose): requirement rows use the game order, not the source order', () => {
   const fake: ItemEntry = {
     name: 'Order Probe', norm: 'order probe', words: ['order', 'probe'],
     category: 'equip', category_label: 'Equip', sub: 'Gear',
@@ -226,6 +232,7 @@ test('1.0.5 tooltip: requirement rows use the game order, not the source order',
     item_class: 'Warrior',
     reqClasses: new Set(), weaponFamilies: new Set(), bandFamilies: new Set(),
     req: 'Lv 30 · 20 LUK, 90 STR', stats: 'INT +5',
+    equip: null,
   };
   const tip = buildItemTooltip(fake);
   assert.ok(tip);
@@ -235,18 +242,18 @@ test('1.0.5 tooltip: requirement rows use the game order, not the source order',
   ]);
 });
 
-test('1.0.5 tooltip: stated scroll slots become the enhancement count', () => {
+test('1.0.5/1.0.6 tooltip (prose): stated scroll slots become the enhancement count', () => {
   const earring = buildItemTooltip(byName.get('Single Earring'));
   assert.ok(earring);
+  assert.equal(earring.type, 'Earrings');
   assert.deepEqual(earring.lines, [
-    { label: 'Type', value: 'Earrings' },
     { label: 'Magic Def.', value: '+19' },
   ]);
   assert.equal(earring.slots, 5);
   const fence = buildItemTooltip(byName.get('Stolen Fence'));
   assert.ok(fence);
+  assert.equal(fence.type, 'Shield');
   assert.deepEqual(fence.lines, [
-    { label: 'Type', value: 'Shield' },
     { label: 'Weapon Def.', value: '+40' },
   ]);
   assert.equal(fence.slots, 7);
@@ -274,14 +281,20 @@ test('1.0.5 tooltip: usable classes follow the chip classification data', () => 
   assert.deepEqual(itemUsableClasses(common), [...TOOLTIP_CLASS_ORDER]);
 });
 
-test('1.0.5 tooltip: the card renders requirements, then classes, then stats, then enhancements', () => {
+test('1.0.6 tooltip: the card renders class, then Req Lv, then type, then stats, then enhancements', () => {
   const src = read('../frontend/src/FinderTab.svelte');
-  const reqAt = src.indexOf('REQ LEV');
-  const classAt = src.indexOf('ttclasses');
-  const linesAt = src.indexOf('tooltip.lines');
-  const slotsAt = src.indexOf('Remaining Enhancements');
-  assert.ok(reqAt > 0 && classAt > reqAt && linesAt > classAt && slotsAt > linesAt,
+  // Search inside the stats-card markup only (the same words
+  // appear in comments above it).
+  const cardAt = src.indexOf('card statscard');
+  const classAt = src.indexOf('ttclass', cardAt);
+  const reqAt = src.indexOf('Req Lv', cardAt);
+  const typeAt = src.indexOf('Type:', cardAt);
+  const linesAt = src.indexOf('tooltip.lines', cardAt);
+  const slotsAt = src.indexOf('Remaining Enhancements', cardAt);
+  assert.ok(classAt > 0 && reqAt > classAt && typeAt > reqAt && linesAt > typeAt && slotsAt > linesAt,
     'tooltip card section order changed');
+  assert.ok(!src.includes('ttclasses') && !src.includes('REQ LEV'),
+    'the five-class row or the old REQ LEV label is still rendered');
   assert.ok(src.includes('buildItemTooltip(selectedItem, build)'),
     'Finder does not build the tooltip from the selected item + build');
 });

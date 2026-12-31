@@ -4,7 +4,8 @@
   import type { GuideData, Monster } from './data';
   import { inTauri, invoke } from './tauri';
   import {
-    bump, cfg, loadConfig, loadSessionRows, npcData, pendingBuildId,
+    bump, cfg, equipStatsData, loadConfig, loadSessionRows, noteSetupComplete,
+    npcData, pendingBuildId,
     resetSession, selectBuild, session, setGuideOpen, ui,
   } from './state.svelte';
   import {
@@ -112,6 +113,19 @@
       // NPC prices are a plain bundled asset in both shells.
       fetch('data/npc-prices.json').then(r => r.json())
         .then(j => { npcData.value = j; }).catch(() => {});
+      // Enriched equip stats ride the same plain-asset path
+      // (1.0.6); absent in older shells, the Finder simply
+      // keeps the guide records.
+      fetch('data/equip-stats.json').then(r => r.json())
+        .then(j => { equipStatsData.value = j; }).catch(() => {});
+      // Preview readings (1.0.6): a config that already has
+      // screen regions means Setup ran in an earlier launch,
+      // so current values can be read from the start.
+      if (Object.keys(cfg.value.discovered_regions_relative).length
+        || Object.keys(cfg.value.regions).length
+        || Object.keys(cfg.value.regions_relative).length) {
+        noteSetupComplete();
+      }
       try {
         ({ guide, monsters } = await loadData());
         const wanted = pendingBuildId ?? guide.default_build;

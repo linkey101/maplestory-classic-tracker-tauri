@@ -7,6 +7,7 @@
 // tests/stress.mjs. Not part of the app bundle.
 import { mount } from 'svelte';
 import App from '../frontend/src/App.svelte';
+import { handleLiveSnapshot, handlePreviewSnapshot, ui } from '../frontend/src/state.svelte';
 
 interface StressResult {
   ok: boolean;
@@ -41,7 +42,8 @@ export async function runStress(): Promise<StressResult> {
   // content check still passed — nothing asserted on errors.
   const domErrors: string[] = [];
   window.addEventListener('error', (ev) => {
-    domErrors.push(String((ev as ErrorEvent).message ?? ev));
+    const e = ev as ErrorEvent;
+    domErrors.push(String(e.error?.stack ?? e.message ?? ev).slice(0, 400));
   });
 
   mount(App, { target: document.getElementById('app')! });
@@ -259,28 +261,35 @@ export async function runStress(): Promise<StressResult> {
   itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(60);
   check(text().includes('STATS'), 'item stats: no stats block for Razor');
-  // Tooltip layout (v1.0.5): the record renders as game-style
-  // rows — REQ LEV, the class row, one stat per line — not the
-  // raw source string.
+  // Tooltip layout (v1.0.5; v1.0.6 order): the record renders
+  // as game-style rows — Class, Req Lv, Type, one stat per
+  // line — not the raw source string.
   const razorCard = body()?.querySelector('.statscard')?.textContent ?? '';
-  check(razorCard.includes('REQ LEV') && razorCard.includes('Weapon Atk') && razorCard.includes('+23'),
+  check(razorCard.includes('Req Lv') && razorCard.includes('Weapon Atk') && razorCard.includes('+23'),
     'item stats: Razor tooltip rows missing, got: ' + razorCard.slice(0, 160));
   check(razorCard.includes('Attack Speed'), 'item stats: Razor attack speed line missing');
+  check(razorCard.includes('All classes'), 'item stats: Razor class line missing (unrestricted in the data)');
   itemChips().find(b => b.textContent === 'All')?.click();
   await sleep(40);
-  // Blue Plain Robe (Bruno's reference tooltip): its record
-  // states only Lv 15 and INT +3 — the card must show those
-  // and must NOT invent the game's Weapon/Magic Def values.
+  // Blue Plain Robe (Bruno's reference tooltip): the guide
+  // record states only Lv 15 and INT +3, but the OSMS client
+  // record (v1.0.6 enrichment) states the full stats — Req
+  // INT 20, Weapon Def. +29, Magic Def. +38, 10 slots — and
+  // the card must show exactly those, with Magician as the
+  // ONLY class on the class line.
   itemSearch!.value = 'blue plain robe';
   itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(60);
   const robeCard = body()?.querySelector('.statscard')?.textContent ?? '';
-  check(robeCard.includes('REQ LEV') && robeCard.includes('15'),
+  check(robeCard.includes('Req Lv') && robeCard.includes('15'),
     'tooltip: robe requirements block missing, got: ' + robeCard.slice(0, 160));
-  check(robeCard.includes('MAGICIAN'), 'tooltip: robe class row missing');
+  check(robeCard.includes('Magician'), 'tooltip: robe class line missing');
+  check(!robeCard.includes('Warrior') && !robeCard.includes('Bowman') && !robeCard.includes('Thief'),
+    'tooltip: robe class line names classes the gear is not for');
   check(robeCard.includes('INT') && robeCard.includes('+3'), 'tooltip: robe INT line missing');
-  check(!robeCard.includes('Weapon Def') && !robeCard.includes('Magic Def'),
-    'tooltip: robe shows def stats its record does not state');
+  check(robeCard.includes('Weapon Def.') && robeCard.includes('+29')
+    && robeCard.includes('Magic Def.') && robeCard.includes('+38'),
+    'tooltip: robe def lines from the client record missing, got: ' + robeCard.slice(0, 200));
   itemSearch!.value = 'blue potion';
   itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(60);
@@ -503,6 +512,74 @@ export async function runStress(): Promise<StressResult> {
     'panels: Check for updates button label incomplete: ' + settingsBtns.join(' | '));
   check((settingsPanel?.querySelectorAll('input[type="checkbox"]').length ?? 0) >= 6,
     'panels: Settings checkboxes missing');
+
+  // ---- v1.0.6 preview + Start path (Bruno: "once the setup
+  // is complete, none of the data is updated on the tracker,
+  // the current EXP doesnt show or the current mesos"): the
+  // same snapshot handlers the Tauri listeners call are driven
+  // with fixtures here, so the idle-after-Setup display and
+  // the Start display are both asserted at the UI level — the
+  // v1.0.1 failure mode (values never move) cannot pass.
+  const cardByLabel = (label: string) =>
+    [...document.querySelectorAll<HTMLElement>('.cards .card')]
+      .find(c => c.querySelector('label')?.textContent?.trim() === label)?.textContent ?? '';
+  // Idle, before any preview: the EXP card shows the dash.
+  check(cardByLabel('Current EXP').includes('—'), 'preview: idle EXP card is not the dash before preview');
+  handlePreviewSnapshot({
+    running: true, level: 17, exp: 2513, percent: 59.83,
+    inventory_mesos: 4802, error: null,
+  });
+  await sleep(40);
+  check(cardByLabel('Current EXP').includes('2,513'),
+    'preview: idle EXP card does not show the preview reading, got: ' + cardByLabel('Current EXP').slice(0, 120));
+  check(cardByLabel('Current EXP').includes('Inventory 4,802 mesos'),
+    'preview: idle EXP card lacks the labelled inventory balance');
+  check(cardByLabel('Mesos picked up').includes('0') && !cardByLabel('Mesos picked up').includes('4,802'),
+    'preview: inventory balance leaked into the session pickups card');
+  // A failing preview says so in the tracker column.
+  handlePreviewSnapshot({
+    running: true, level: null, exp: null, percent: null,
+    inventory_mesos: null,
+    error: 'game window not found (is MapleStory Classic running and visible?)',
+  });
+  await sleep(40);
+  check(allText().includes('game window not found'),
+    'preview: a failed preview read left no visible error');
+  handlePreviewSnapshot({
+    running: true, level: 17, exp: 2513, percent: 59.83,
+    inventory_mesos: 4802, error: null,
+  });
+  await sleep(40);
+  check(!allText().includes('game window not found'), 'preview: error did not clear after a good read');
+  // Start after Setup: a live snapshot drives the session
+  // cards — current EXP, EXP gained, mesos picked up.
+  ui.liveOn = true;
+  handleLiveSnapshot({
+    running: true, promoted: false,
+    promoter: { looks: 0, agreements: 0, disagreements: 0, agreement_rate: 0, promoted: false, disabled: false },
+    level: 17, exp: 2802, percent: 66.6,
+    gained_exp: 289, kills: 41, pickup_mesos: 186,
+    inventory_mesos: 4988, inventory_mesos_gained: 186,
+    exp_per_hour: 23120, meso_per_hour: 14880, active_seconds: 45,
+    map: null, part_status: '', bad_exp_warning: false, level_up: false,
+    last_exp_raw: '2,802 / 4,207 [66.60%]',
+    rates5: { exp: 0, meso: 0, kills: 0 }, rates15: { exp: 0, meso: 0, kills: 0 },
+    history_samples: [],
+    drops: { items: [], total_items: 0, last_drop: null },
+    detection: { state: 'detected', name: 'Perion', message: '', manual: false },
+    recent_gains: [], session_id: 1,
+  });
+  await sleep(40);
+  check(cardByLabel('Current EXP').includes('2,802'),
+    'start path: live EXP card does not show the session reading, got: ' + cardByLabel('Current EXP').slice(0, 120));
+  check(cardByLabel('EXP gained').includes('289'),
+    'start path: EXP gained card does not move, got: ' + cardByLabel('EXP gained').slice(0, 120));
+  check(cardByLabel('Mesos picked up').includes('186'),
+    'start path: mesos picked up card does not move, got: ' + cardByLabel('Mesos picked up').slice(0, 120));
+  check(cardByLabel('Current EXP').includes('Inventory 4,988 mesos'),
+    'start path: live EXP card lost the inventory balance line');
+  ui.liveOn = false;
+  ui.liveSnapshot = null;
 
   check(domErrors.length === 0,
     'window errors during run: ' + domErrors.slice(0, 3).join(' | '));

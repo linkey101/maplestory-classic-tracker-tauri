@@ -32,11 +32,11 @@
   import {
     buildItemIndex, buildItemTooltip, buildSlotStats, formatItemStats,
     itemFilterMatch, itemInList, itemMonsterRows, itemSourceSegments,
-    itemStatsLine, resolveItemEntry, searchItems, TOOLTIP_CLASS_ORDER,
+    itemStatsLine, resolveItemEntry, searchItems,
     ITEM_CLASS_FILTERS, ITEM_FILTERS, type ItemEntry, type ItemMonsterRow,
   } from './items';
   import { mapBoxHeight } from './core';
-  import { cfg, session } from './state.svelte';
+  import { cfg, equipStatsData, session } from './state.svelte';
   import { preloadIcons, prioritizeIcons } from './iconCache';
   import { atlasIconStyle, ensureIconAtlas, type IconAtlas } from './iconAtlas';
   import MapView from './MapView.svelte';
@@ -92,7 +92,7 @@
   }
 
   // ---- Item mode state ----
-  const itemIndex = $derived(buildItemIndex(monsters, guide));
+  const itemIndex = $derived(buildItemIndex(monsters, guide, equipStatsData.value));
   let itemFilter = $state<string>('All');
   let itemClassFilter = $state<string>('All classes');
   let selectedItem = $state<ItemEntry | null>(null);
@@ -114,11 +114,13 @@
     formatItemStats(buildSlotStats(build, selectedItem?.name ?? ''))
     ?? itemStatsLine(selectedItem));
 
-  // Tooltip layout (v1.0.5): the same record, presented like
-  // the in-game item tooltip — requirements block, class row,
-  // one stat per line (items.ts buildItemTooltip). When the
-  // record parses into no field at all, the single-line
-  // rendering above stays as the fallback.
+  // Tooltip layout (v1.0.5; order + class line corrected in
+  // v1.0.6 at Bruno's word): Class first, then Req Lv and the
+  // stat requirements, then Type, then one stat per line —
+  // from the item's OSMS client record when matched, else
+  // the guide prose record (items.ts buildItemTooltip). When
+  // neither yields a field, the single-line rendering above
+  // stays as the fallback.
   const tooltip = $derived(buildItemTooltip(selectedItem, build));
 
   // "+N more spots" expansion per dropper row (v0.9.8/v0.8.9).
@@ -517,18 +519,15 @@
     {#if tooltip}
       <div class="card statscard">
         <p class="seghead">STATS</p>
+        <p class="ttrow"><span class="ttlabel">Class</span><span class="ttclass">{tooltip.classLabel}</span></p>
         {#if tooltip.reqLevel != null}
-          <p class="ttrow"><span class="ttlabel">REQ LEV</span><span>{tooltip.reqLevel}</span></p>
+          <p class="ttrow"><span class="ttlabel">Req Lv</span><span>{tooltip.reqLevel}</span></p>
         {/if}
         {#each tooltip.reqStats as r (r.stat)}
-          <p class="ttrow"><span class="ttlabel">REQ {r.stat}</span><span>{r.value}</span></p>
+          <p class="ttrow"><span class="ttlabel">Req {r.stat}</span><span>{r.value}</span></p>
         {/each}
-        {#if tooltip.classes.length}
-          <p class="ttclasses">
-            {#each TOOLTIP_CLASS_ORDER as c (c)}
-              <span class:on={tooltip.classes.includes(c)}>{c.toUpperCase()}</span>
-            {/each}
-          </p>
+        {#if tooltip.type}
+          <p class="ttrow"><span class="ttlabel">Type:</span><span>{tooltip.type}</span></p>
         {/if}
         {#each tooltip.lines as l, i (i)}
           <p class="ttrow"><span class="ttlabel">{l.label}:</span><span>{l.value}</span></p>
@@ -570,7 +569,10 @@
   .row .grow { flex: 1; min-width: 0; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
   .classchips { margin-top: -2px; }
-  .chip.sm { padding: 3px 9px; font-size: var(--small); }
+  /* Chips carry the shared button size (v1.0.6): the .sm
+   * class no longer shrinks text — it never did own a size,
+   * the app.css .chip rule and --btn-font govern all chips. */
+  .chip.sm { padding: 5px 12px; }
   .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .tile {
     display: grid; justify-items: center; gap: 2px; text-align: center;
@@ -617,17 +619,14 @@
   .extraloc { display: block; margin-top: 3px; }
   .srccard { margin-bottom: 8px; min-height: 12px; }
   .statscard { margin-bottom: 8px; padding: 6px 10px; }
-  /* Tooltip layout (v1.0.5): label/value rows in the game's
-   * order — requirements, class row, stat lines, remaining
-   * enhancements — in the app's own styling and text sizes. */
-  .ttrow { display: flex; gap: 8px; margin: 0 0 2px; }
-  .ttlabel { color: var(--muted); flex: 0 1 175px; }
-  .ttclasses {
-    display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0;
-    font-size: var(--small); font-weight: 700; letter-spacing: .04em;
-  }
-  .ttclasses span { color: var(--muted); opacity: .45; }
-  .ttclasses span.on { color: var(--accent); opacity: 1; }
+  /* Tooltip layout (v1.0.5; v1.0.6 spacing + order): rows in
+   * Bruno's order — Class, Req Lv, Type, stat lines,
+   * remaining enhancements. Labels hug their values (v1.0.6:
+   * "move the text close to the other words" — the old
+   * 175 px label column pushed every value far right). */
+  .ttrow { display: flex; gap: 6px; margin: 0 0 2px; align-items: baseline; }
+  .ttlabel { color: var(--muted); flex: none; }
+  .ttclass { color: var(--accent); font-weight: 700; }
   .ttnote { color: var(--muted); font-size: var(--small); margin: 2px 0 0; }
   /* Atlas tile icon (v1.0.3): the same 64 px box the <img>
    * path uses; the sheet slice is positioned by the inline

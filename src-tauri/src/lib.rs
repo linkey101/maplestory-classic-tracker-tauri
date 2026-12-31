@@ -99,6 +99,10 @@ struct AppState {
     shadow_running: Arc<AtomicBool>,
     live: Arc<Mutex<live::LiveState>>,
     live_running: Arc<AtomicBool>,
+    /// Preview readings (1.0.6): current EXP / inventory
+    /// mesos shown after Setup, before Start. A separate
+    /// throwaway engine; never a session.
+    preview: live::PreviewShared,
     /// Report of the automatic first-run migration, when one
     /// ran at startup (Setup shows it; see sessions.rs).
     migration: Mutex<Option<tracker_core::migration::MigrationReport>>,
@@ -201,6 +205,9 @@ fn shadow_compare_pickup(state: tauri::State<'_, AppState>, line: String) -> Str
 /// available separately.
 #[tauri::command]
 fn live_start(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    // A session and the preview never read at the same time:
+    // the session engine takes over the screen (1.0.6).
+    live::preview_stop(&state.preview);
     if state.live_running.swap(true, Ordering::SeqCst) {
         return Ok("already running".into());
     }
@@ -219,6 +226,29 @@ fn live_stop(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> String
 #[tauri::command]
 fn live_status(state: tauri::State<'_, AppState>) -> live::LiveSnapshot {
     live::status(&state.live, &state.live_running)
+}
+
+/// Preview readings (1.0.6): start/stop/status for the
+/// post-Setup current-values poller in live.rs.
+#[tauri::command]
+fn preview_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    if state.live_running.load(Ordering::SeqCst) {
+        return Ok("live reader running; preview stands down".into());
+    }
+    live::preview_start(app, state.preview.clone())
+}
+
+#[tauri::command]
+fn preview_stop(state: tauri::State<'_, AppState>) -> String {
+    live::preview_stop(&state.preview)
+}
+
+#[tauri::command]
+fn preview_status(state: tauri::State<'_, AppState>) -> live::PreviewSnapshot {
+    live::preview_status(&state.preview)
 }
 
 /// Reset the live session (hamburger menu, Phase 6).
@@ -319,6 +349,9 @@ pub fn run() {
             live_start,
             live_stop,
             live_status,
+            preview_start,
+            preview_stop,
+            preview_status,
             live_reset,
             sessions_load,
             migrate_python_data_cmd,

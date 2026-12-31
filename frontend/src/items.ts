@@ -38,6 +38,42 @@ export interface ItemEntry {
    *  never disagree. Empty when no guide slot records them. */
   req: string;
   stats: string;
+  /** Full structured equip stats (v1.0.6) from the OSMS Data
+   *  Explorer record for this exact item name, when one was
+   *  matched (data/equip-stats.json). The client data states
+   *  the defence and requirement fields the guide prose
+   *  abbreviates away; the tooltip prefers this record and
+   *  keeps the prose for its notes. Null when unmatched. */
+  equip: EquipStatRecord | null;
+}
+
+/** One equip's full stats as the game client states them
+ *  (OSMS Data Explorer items.json, WZ info keys reshaped by
+ *  scripts/sync-equip-stats.mjs). `classes: null` means the
+ *  source lists no class restriction (any class can equip).
+ *  `inc` keys are the WZ inc* suffixes: WAT/MAD attack,
+ *  PDD/MDD defence, STR/DEX/INT/LUK, ACC/EVA, MHP/MMP,
+ *  Speed/Jump, CRT/CRD (%), Knockback (%). */
+export interface EquipStatRecord {
+  type: string;
+  classes: string[] | null;
+  gender?: string;
+  reqLevel?: number;
+  reqStats?: Record<string, number>;
+  inc?: Record<string, number>;
+  slots?: number;
+  attackSpeed?: number;
+  via?: string;
+}
+
+/** data/equip-stats.json: provenance header + records keyed
+ *  by normalized item name. */
+export interface EquipStatsFile {
+  source: string;
+  source_url: string;
+  client_build: string | null;
+  data_updated_at: string | null;
+  records: Record<string, EquipStatRecord>;
 }
 
 /** Curated shop sources (Python EXTRA_ITEM_SOURCES): MS-Classic
@@ -173,7 +209,9 @@ export function itemFilterMatch(
 /** Python build_item_index: 808 monster-drop items plus gear
  *  shop/quest/craft sources and curated consumable shops
  *  (917 entries on the synced data). */
-export function buildItemIndex(monsters: Monster[], guideData?: GuideData | null): ItemEntry[] {
+export function buildItemIndex(
+  monsters: Monster[], guideData?: GuideData | null, equipStats?: EquipStatsFile | null,
+): ItemEntry[] {
   const index = new Map<string, ItemEntry>();
   const entry = (name: string, category = 'etc', sub = ''): ItemEntry => {
     const key = normalizeName(name);
@@ -189,6 +227,7 @@ export function buildItemIndex(monsters: Monster[], guideData?: GuideData | null
         item_class: 'Common',
         reqClasses: new Set(), weaponFamilies: new Set(), bandFamilies: new Set(),
         req: '', stats: '',
+        equip: equipStats?.records?.[key] ?? null,
       };
       index.set(key, e);
     }
@@ -464,28 +503,41 @@ export function buildSlotStats(
 }
 
 // ---------------------------------------------------------------------------
-// Item tooltip layout (v1.0.5): the Finder item detail follows
-// the in-game item tooltip's layout — requirements block,
-// class row, one stat per line — parsed from the SAME guide
-// gear record (the selected build's slot, else the index
-// record) the single-line rendering uses, so Finder and Build
-// never disagree. Only fields the record actually states
-// become rows: a requirement or stat the data does not carry
-// is omitted, never invented (there is no fame row, and the
-// enhancement count appears only when the record states its
-// scroll slots). Segments that do not parse into a field are
-// kept verbatim as notes at the bottom of the card; when
-// NOTHING parses into a field, buildItemTooltip returns null
-// and the caller falls back to the single-line rendering, so
-// no information is dropped either way.
+// Item tooltip layout (v1.0.5; corrected v1.0.6): the Finder
+// item detail follows the in-game item tooltip's layout, in
+// Bruno's order — Class (only the class the gear belongs
+// to), Req Lv + stat requirements, Type, one stat per line.
+// Fields come from the item's OSMS client record when one
+// was matched (v1.0.6: it states the full stats, defence
+// included); otherwise they are parsed from the guide gear
+// record (the selected build's slot, else the index record)
+// the single-line rendering uses, so Finder and Build never
+// disagree on a stated value. Only fields a record actually
+// states become rows: a requirement or stat the data does
+// not carry is omitted, never invented (there is no fame
+// row, and the enhancement count appears only when a record
+// states its scroll slots). Segments that do not parse into
+// a field are kept verbatim as notes at the bottom of the
+// card; when NOTHING parses into a field, buildItemTooltip
+// returns null and the caller falls back to the single-line
+// rendering, so no information is dropped either way.
 // ---------------------------------------------------------------------------
 
 export interface TooltipReqStat { stat: string; value: number }
 export interface TooltipLine { label: string; value: string }
 export interface ItemTooltip {
+  /** The class line (v1.0.6): ONLY the class(es) the gear
+   *  belongs to — 'Magician', 'Warrior / Thief', or
+   *  'All classes' when the data lists no restriction.
+   *  Bruno: "if its magician gear I want only the magician
+   *  to be there" — no five-class row, no dimmed others. */
+  classLabel: string;
   reqLevel: number | null;
   reqStats: TooltipReqStat[];
-  classes: string[];
+  /** The Type line, rendered between the requirements and
+   *  the stat lines (Bruno's order, v1.0.6: Class, Req Lv,
+   *  Type, Stats). */
+  type: string | null;
   lines: TooltipLine[];
   slots: number | null;
   notes: string[];
@@ -510,6 +562,23 @@ export function itemUsableClasses(entry: ItemEntry | null | undefined): string[]
   const cls = entry.item_class || itemClassFor(entry);
   if (!cls || cls === 'Common') return [...TOOLTIP_CLASS_ORDER];
   return TOOLTIP_CLASS_ORDER.filter(c => c === cls);
+}
+
+/** The tooltip's class LABEL (v1.0.6): only the class(es) the
+ *  gear belongs to, in game order — never the full five-class
+ *  row. An OSMS record's own class list wins (it is the
+ *  client's restriction list); null there, like a Common
+ *  classification here, means no restriction: 'All classes'. */
+export function itemClassLabel(entry: ItemEntry): string {
+  if (entry.equip) {
+    const classes = entry.equip.classes;
+    if (!classes || !classes.length) return 'All classes';
+    return TOOLTIP_CLASS_ORDER.filter(c => classes.includes(c)).join(' / ')
+      || classes.join(' / ');
+  }
+  const usable = itemUsableClasses(entry);
+  if (usable.length >= TOOLTIP_CLASS_ORDER.length) return 'All classes';
+  return usable.join(' / ');
 }
 
 /** Split a req/stats string on its own separators (·, comma,
@@ -628,35 +697,101 @@ function itemTypeLine(entry: ItemEntry): string | null {
   return TYPE_WORDS.has(sub) ? sub : null;
 }
 
-/** The structured tooltip for the selected item, from the
- *  same record the single-line rendering prefers (the
- *  selected build's slot, else the index record). Null when
- *  there is no record, or when nothing in it parses into a
- *  field — the caller then falls back to the single line. */
+/** Stat-line order for a structured equip record: attacks,
+ *  stat bonuses, defences, then the rest — the game's own
+ *  reading order (Bruno's tooltip screenshot: INT, then
+ *  Weapon Def., then Magic Def.). Percent stats carry %. */
+const INC_LINES: Array<[string, string, boolean?]> = [
+  ['WAT', 'Weapon Atk'], ['MAD', 'Magic Atk'],
+  ['STR', 'STR'], ['DEX', 'DEX'], ['INT', 'INT'], ['LUK', 'LUK'],
+  ['MHP', 'HP'], ['MMP', 'MP'],
+  ['PDD', 'Weapon Def.'], ['MDD', 'Magic Def.'],
+  ['ACC', 'Accuracy'], ['EVA', 'Avoidability'],
+  ['Speed', 'Speed'], ['Jump', 'Jump'],
+  ['CRT', 'Critical Rate', true], ['CRD', 'Critical Damage', true],
+  ['Knockback', 'Knockback', true],
+];
+
+const signedNum = (v: number) => (v >= 0 ? `+${v}` : `${v}`);
+
+/** The client's attack-speed code in the game's words
+ *  (OSMS README: 2-3 Faster, 4-5 Fast, 6 Normal, 7-8 Slow,
+ *  9 Slower), formatted like the guide prose: 'Fast (4)'. */
+function attackSpeedValue(code: number): string {
+  const word = code <= 3 ? 'Faster' : code <= 5 ? 'Fast'
+    : code === 6 ? 'Normal' : code <= 8 ? 'Slow' : 'Slower';
+  return `${word} (${code})`;
+}
+
+/** The tooltip from the item's structured OSMS record
+ *  (v1.0.6): the full client stats, including the defence
+ *  lines the guide prose abbreviates away. */
+function equipRecordTooltip(
+  entry: ItemEntry, rec: EquipStatRecord, notes: string[],
+): ItemTooltip {
+  const lines: TooltipLine[] = [];
+  const inc = rec.inc ?? {};
+  for (const [key, label, pct] of INC_LINES) {
+    const v = inc[key];
+    if (v == null || v === 0) continue;
+    lines.push({ label, value: pct ? `${signedNum(v)}%` : signedNum(v) });
+  }
+  if (rec.attackSpeed != null) {
+    lines.push({ label: 'Attack Speed', value: attackSpeedValue(rec.attackSpeed) });
+  }
+  const reqStats = STAT_REQ_ORDER
+    .filter(s => rec.reqStats?.[s] != null)
+    .map(s => ({ stat: s, value: rec.reqStats![s] }));
+  if (rec.reqStats?.POP != null) reqStats.push({ stat: 'POP', value: rec.reqStats.POP });
+  return {
+    classLabel: itemClassLabel(entry),
+    reqLevel: rec.reqLevel ?? null,
+    reqStats,
+    type: rec.type || null,
+    lines,
+    slots: rec.slots ?? null,
+    notes,
+  };
+}
+
+/** The structured tooltip for the selected item. Field
+ *  source, in order: the item's OSMS client record when one
+ *  was matched (v1.0.6 — it states the full stats); else the
+ *  guide prose record the single-line rendering prefers (the
+ *  selected build's slot, else the index record), parsed into
+ *  fields. The prose record's NOTES ride along on both paths:
+ *  its advice is not in the client stats and must not be
+ *  lost. Null when neither source yields a field — the
+ *  caller then falls back to the single line. */
 export function buildItemTooltip(
   entry: ItemEntry | null | undefined, build?: Build | null,
 ): ItemTooltip | null {
   if (!entry || entry.category !== 'equip') return null;
-  const rec = buildSlotStats(build, entry.name)
+  const prose = buildSlotStats(build, entry.name)
     ?? (entry.stats || entry.req ? { req: entry.req, stats: entry.stats } : null);
-  if (!rec || !String(rec.stats ?? '').trim()) return null;
-  const req = parseReqSegments(String(rec.req ?? ''));
-  const st = parseStatSegments(String(rec.stats ?? ''));
+  const proseStats = prose && String(prose.stats ?? '').trim()
+    ? parseStatSegments(String(prose.stats ?? '')) : null;
+  const proseReq = prose ? parseReqSegments(String(prose.req ?? '')) : null;
+  const notes = [...(proseReq?.notes ?? []), ...(proseStats?.notes ?? [])];
+  if (entry.equip) {
+    const tip = equipRecordTooltip(entry, entry.equip, notes);
+    if (tip.lines.length || tip.slots != null || tip.reqLevel != null || tip.reqStats.length) {
+      return tip;
+    }
+  }
+  if (!prose || !proseStats) return null;
   // The gate is the STATS string: when it parses into no
   // field (no stat line, no stated slots), the caller falls
-  // back to the single-line rendering for the item. The
-  // requirements, class row and Type line ride along when —
-  // and only when — the stats themselves parse.
-  if (!st.lines.length && st.slots == null) return null;
-  const type = itemTypeLine(entry);
-  const lines = type ? [{ label: 'Type', value: type }, ...st.lines] : st.lines;
+  // back to the single-line rendering for the item.
+  if (!proseStats.lines.length && proseStats.slots == null) return null;
   return {
-    reqLevel: req.level,
-    reqStats: req.stats,
-    classes: itemUsableClasses(entry),
-    lines,
-    slots: st.slots,
-    notes: [...req.notes, ...st.notes],
+    classLabel: itemClassLabel(entry),
+    reqLevel: proseReq?.level ?? null,
+    reqStats: proseReq?.stats ?? [],
+    type: itemTypeLine(entry),
+    lines: proseStats.lines,
+    slots: proseStats.slots,
+    notes,
   };
 }
 
