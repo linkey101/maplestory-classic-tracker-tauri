@@ -456,3 +456,70 @@ itself (check on launch, or Settings → Check for updates),
 verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.7 (Dec 31, 2026)
+
+Published via tag tauri-v1.0.7; Actions run 53038714924
+succeeded end to end, all steps green, including the Build
+and sign step for the shell changes that only compile on
+Windows CI. The workflow read these notes from
+`release-notes/v1.0.7.json`; they are mirrored here as the
+drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.7: the screen reading was
+rebuilt around the fixed parts of the game screen so regions
+stay in the right place, Setup now proves each reading by
+reading it back and reports plainly what was verified, EXP
+is cross-checked against its percent so a misread digit gets
+corrected, phantom meso pickups are fixed, and the tracker
+now says on screen when EXP stops reading and keeps a
+diagnostics log.
+
+### Full notes (for the GitHub release body)
+
+**MapleStory Classic Tracker 1.0.7**
+
+A companion overlay for MapleStory Classic. It watches your
+game screen and keeps a live tally of your session — current
+EXP and percent, EXP/kills/mesos per hour, drops with NPC
+values, and a to-level ETA — alongside a full Classic guide
+(builds and skills for all 25 paths, 48 quests with maps, and
+a monster/item/training finder). It only ever *reads* the
+screen: no game input, no automation, no HP/MP scanning, no
+reading of the game's memory or files, and no network traffic
+except checking for its own updates.
+
+**What is new in 1.0.7:**
+
+- The screen reading was rebuilt around the fixed parts of
+  the game screen. Every reading strip is now located from
+  the status bar and the message window, which never move,
+  so a region can no longer end up sitting over the game
+  world or somewhere else it does not belong.
+- Setup now proves each reading before it calls itself
+  done. It reads every value back from your screen and tells
+  you plainly what was verified and what was not, instead of
+  reporting success on faith.
+- EXP readings are cross-checked against the percent. If one
+  digit is misread, the percent exposes it and the value gets
+  corrected instead of dropped, so your current EXP keeps
+  updating.
+- Phantom meso pickups are fixed. A meso pickup now only
+  counts when a full pickup line appears in the message
+  feed, never from a stray fragment of scenery or numbers
+  elsewhere on screen.
+- The tracker speaks up when something is wrong. If EXP
+  stops reading, the tracker says so on screen instead of
+  sitting on a dash, and it keeps a diagnostics log on your
+  PC so a fault can be pinned down from files.
+
+**Installing:** download the `.exe` below and run it — it
+installs per-user with no administrator prompt, brings its
+own WebView2 and Tesseract, and needs no other downloads.
+Already running the tracker? The app will offer this update
+itself (check on launch, or Settings → Check for updates),
+verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

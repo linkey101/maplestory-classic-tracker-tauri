@@ -928,3 +928,57 @@ completed and verified:
   releases/latest/download/latest.json serves the 1.0.6
   manifest with a non-empty signature (460 chars), and its
   installer URL (dotted GitHub-stored name) returns HTTP 200.
+
+## Release v1.0.7 (Dec 31, 2026)
+
+Release step executed after the discovery-rework workstream
+(anchor-based region discovery off the status bar and message
+window, the Setup verification gate, percent-authoritative
+EXP rescue, pickup parser hardening, the honest live status
+line, persisted reader diagnostics, and the shell's
+multi-variant OCR / diagnostics log / debug capture refactor)
+completed and verified:
+
+- Version bumped 1.0.6 → 1.0.7 in all four manifests
+  (package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+  frontend/src/version.ts). Suites re-run green on the bumped
+  tree before pushing: npm test 184/184, tsc clean, stress
+  256 checks / 0 failures, tracker-core cargo 79/79
+  (67 + 6 + 6).
+- Release notes written to release-notes/v1.0.7.json (short +
+  person-facing body covering the anchor-based reading
+  rebuild, Setup proving each reading by reading it back,
+  the percent cross-check that corrects a misread EXP digit,
+  the phantom meso pickup fix, and the on-screen EXP failure
+  notice plus diagnostics log). The `short` text contains no
+  apostrophe, per the v1.0.6 lesson.
+- Pushed via scripts/push-tauri-followup.py (dry run first):
+  22 files (the tracker-core rework in autoscan.rs,
+  levelmath.rs, live.rs, pickup.rs, reader.rs; Bruno's real
+  debug crops as new test fixtures; the frontend Setup
+  summary and tracker column changes; the shell changes in
+  src-tauri/src/live.rs) landed as commit
+  0171762cdc26759960c1e39c5647728c4b513b94, every pushed path
+  sha-verified against the local tree.
+- Tag tauri-v1.0.7 created on that commit. Actions run
+  53038714924 succeeded end to end, every step green,
+  including Build and sign — so the shell Rust changes
+  (multi-variant OCR, diagnostics log, debug capture
+  refactor), which cannot compile on the Linux VM, compiled
+  cleanly on Windows CI on the first attempt; no fix or
+  retag was needed:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53038714924
+- Release verified: v1.0.7, title "MapleStory Classic Tracker
+  v1.0.7" (no "(Tauri)"), body = the full person-facing notes,
+  assets latest.json (1,191 B) +
+  MapleStory.Classic.Tracker_1.0.7_x64-setup.exe (7,601,481 B)
+  + its .sig (460 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.7
+  manifest with a non-empty signature (460 chars), and its
+  installer URL (dotted GitHub-stored name) returns HTTP 200.
+- Trade-off recorded with this release: the pickup hardening
+  means three credits in the sparse Dec 26 Python replay log
+  now need a repeat sighting before they count. Live polling
+  runs every 300 ms, so a real pickup line is seen many times
+  and this is unaffected in practice; the stricter rule is
+  what keeps scenery fragments from ever crediting a meso.
