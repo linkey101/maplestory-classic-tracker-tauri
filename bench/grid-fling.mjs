@@ -19,6 +19,7 @@
 // WebView2 paint proof is BrunoPC's, like every phase bench.
 import { readFileSync, statSync } from 'node:fs';
 import { buildItemIndex } from '../frontend/src/items.ts';
+import { layoutAtlas } from '../frontend/src/iconAtlas.ts';
 import { computeOffsets, scrollBufferPx, visibleRange } from '../frontend/src/virt.ts';
 import {
   isIconReady, preloadIcons, prioritizeIcons, resetIconCache, retainedIconCount,
@@ -261,3 +262,54 @@ if (!(afterJump.coldTiles < beforeJump.coldTiles) || afterJump.lastCold !== 0) {
   throw new Error('jump + slow scroll did not warm the viewport under scroll-following preload');
 }
 console.log('icons: mounted tiles end with decoded icons in both scenarios — OK');
+
+// Icon atlas (v1.0.3): the two scenarios above still leave
+// the fling itself saturated — during the flight every newly
+// mounted tile is a fresh <img> decode, which no ordering can
+// beat at 260 px/frame. The atlas takes decode OFF the scroll
+// path entirely: the Finder warms the whole index in the
+// background, composites the decoded icons into ONE sheet,
+// and tiles paint slices of that sheet (paint-only). Model:
+// the same lane loader warms the set (the sheet's one-time
+// cost, paid while the user is looking at the Finder, never
+// during a scroll); the layout uses the REAL PNG sizes from
+// disk; then the same fling trajectory runs and a tile counts
+// cold only if its icon is missing from the sheet.
+function pngDims(file) {
+  const buf = readFileSync(new URL(`../frontend/public/data/guide-assets/${file}`, import.meta.url));
+  return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+}
+
+async function atlasRun() {
+  resetIconCache();
+  await new Promise(r => setTimeout(r, 5));
+  const loader = laneLoader(6);
+  const t0 = Date.now();
+  preloadIcons(iconUrls, loader);
+  await drainFully();
+  const warmMs = Date.now() - t0;
+  const layout = layoutAtlas([...iconFiles].map(f => ({
+    url: `data/guide-assets/${f}`, ...pngDims(f),
+  })));
+  let coldTiles = 0;
+  for (let k = 1; k < positions.length; k++) {
+    const [f, l] = visibleRange(offsets, positions[k], VIEW_H, 0);
+    for (let i = f * COLS; i < Math.min(index.length, (l + 1) * COLS); i++) {
+      if (!layout.rects.has(iconUrls[i])) coldTiles++;
+    }
+  }
+  return { warmMs, coldTiles, layout };
+}
+
+const atlas = await atlasRun();
+console.log(`icons ATLAS (v1.0.3): one-time warm ${atlas.warmMs} ms (single-lane model, off the scroll path), `
+  + `sheet ${atlas.layout.width}x${atlas.layout.height}px, cell ${atlas.layout.cell}px, `
+  + `${atlas.layout.rects.size} icons composited, fling cold tiles ${atlas.coldTiles} `
+  + `(vs ${afterIcons.coldTiles} cold under the shipped per-img model)`);
+if (atlas.layout.rects.size !== uniqueIconCount) {
+  throw new Error(`atlas covers ${atlas.layout.rects.size} of ${uniqueIconCount} icons`);
+}
+if (atlas.coldTiles !== 0) {
+  throw new Error(`atlas fling still showed ${atlas.coldTiles} cold tiles`);
+}
+console.log('icons ATLAS: the fling paints every tile from the one decoded sheet — OK');

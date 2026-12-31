@@ -37,16 +37,21 @@ test('levelRange parses band spans', () => {
 
 // --- Build: stat plan (Python parse_stat_plan, all 25 builds) ---
 // Expected values produced by running Python's parse_stat_plan on
-// the synced guide-data.json (Dec 29, 2026 cross-check).
+// the synced guide-data.json (Dec 29, 2026 cross-check), with one
+// documented divergence (v1.0.3 audit): the five standard Warrior
+// builds state their DEX milestone as "27 base at 30", a phrasing
+// Python's parser misses (it returns [] and an empty Stats box).
+// The TS parser's extra "v base/total at Lv" alternative reads
+// the milestone that is in the text: [[30, { DEX: 27 }]].
 
 const EXPECTED_STAT_PLANS: Record<string, { main: string | null; points: unknown }> = {
   'beginner-standard': { main: null, points: [] },
-  'fighter-sword': { main: 'STR', points: [] },
-  'fighter-axe': { main: 'STR', points: [] },
-  'page-blunt': { main: 'STR', points: [] },
+  'fighter-sword': { main: 'STR', points: [[30, { DEX: 27 }]] },
+  'fighter-axe': { main: 'STR', points: [[30, { DEX: 27 }]] },
+  'page-blunt': { main: 'STR', points: [[30, { DEX: 27 }]] },
   'page-sword-shield': { main: 'STR', points: [[30, { DEX: 25 }], [50, { DEX: 45 }]] },
-  'spearman-polearm': { main: 'STR', points: [] },
-  'spearman-spear': { main: 'STR', points: [] },
+  'spearman-polearm': { main: 'STR', points: [[30, { DEX: 27 }]] },
+  'spearman-spear': { main: 'STR', points: [[30, { DEX: 27 }]] },
   'page-dexless-blunt': { main: null, points: [[30, { STR: 157 }], [70, { STR: 357 }]] },
   'il-standard': { main: 'INT', points: [[30, { LUK: 20 }], [50, { LUK: 40 }], [70, { LUK: 47, INT: 315 }]] },
   'il-thunder-mobbing': { main: 'INT', points: [[30, { LUK: 20 }], [50, { LUK: 40 }], [70, { LUK: 47, INT: 315 }]] },
@@ -67,7 +72,7 @@ const EXPECTED_STAT_PLANS: Record<string, { main: string | null; points: unknown
   'bandit-str-dagger': { main: 'LUK', points: [[30, { STR: 17, LUK: 144 }], [70, { STR: 65, LUK: 296 }]] },
 };
 
-test('parseStatPlan matches Python for every build', () => {
+test('parseStatPlan for every build (Python parity + Warrior "base at" extension)', () => {
   for (const build of guide.builds) {
     const expected = EXPECTED_STAT_PLANS[build.id];
     assert.ok(expected, `no expectation for ${build.id}`);

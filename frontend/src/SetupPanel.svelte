@@ -140,7 +140,7 @@
     <div class="muted">{ui.liveStatus}</div>
     {#if ui.scanResult}<div class="muted scan">{ui.scanResult}</div>{/if}
     {#if ui.runtimeProblems.length}
-      <div><b>Setup check:</b><br />{#each ui.runtimeProblems as p}{p}<br />{/each}</div>
+      <div class="checklist"><b>Setup check:</b><br />{#each ui.runtimeProblems as p}{p}<br />{/each}</div>
     {:else if ui.runtimeNote}
       <div class="muted">{ui.runtimeNote}</div>
     {/if}
@@ -204,14 +204,23 @@
 </div>
 
 <style>
-  .panel { padding: 14px; display: grid; gap: 14px; align-content: start; }
-  .panel-head { display: flex; justify-content: space-between; align-items: center; }
-  .group { display: grid; gap: 8px; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .row .grow { flex: 1; }
-  .num { width: 56px; }
+  /* No-clipping rules (v1.0.3, Bruno's clipped Setup panel):
+   * the panel column is 340 px wide (312 px of content), and
+   * everything in here must fit it. Groups and rows can shrink
+   * (min-width: 0), rows WRAP instead of pushing past the edge
+   * (.btn text is nowrap, so an unwrapped row of buttons used
+   * to clip mid-label), inputs flex from a small basis, and
+   * long status/path text wraps instead of running off. */
+  .panel { padding: 14px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+  .group { display: grid; gap: 8px; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+  .row .grow { flex: 1 1 128px; min-width: 0; }
+  .row select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .num { width: 52px; flex: 0 1 52px; min-width: 0; }
   .scan { white-space: pre-line; }
+  .muted, .scan, .checklist { overflow-wrap: break-word; }
   .regions { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-  .regions li { display: flex; gap: 8px; align-items: center; }
-  .regions li span:first-child { flex: 1; }
+  .regions li { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .regions li span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 </style>

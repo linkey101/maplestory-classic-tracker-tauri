@@ -88,12 +88,20 @@
 </div>
 
 <style>
-  .panel { padding: 14px; display: grid; gap: 14px; align-content: start; }
-  .panel-head { display: flex; justify-content: space-between; align-items: center; }
-  .group { display: grid; gap: 8px; }
-  .row { display: flex; gap: 8px; align-items: center; }
+  /* Same no-clipping rules as the Setup panel (v1.0.3): the
+   * shared 340 px column leaves 312 px of content; groups and
+   * rows shrink (min-width: 0), rows wrap, and long notes
+   * (update messages can be whole sentences) wrap inside the
+   * row instead of pushing it past the edge. */
+  .panel { padding: 14px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+  .group { display: grid; gap: 8px; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+  .row .muted { flex: 1 1 120px; min-width: 0; }
+  .muted { overflow-wrap: break-word; }
   .adv { justify-self: start; padding-left: 0; }
-  .fields { display: grid; gap: 8px; }
-  .fields label { display: grid; gap: 4px; color: var(--muted); font-size: var(--small); }
+  .fields { display: grid; gap: 8px; min-width: 0; }
+  .fields label { display: grid; gap: 4px; color: var(--muted); font-size: var(--small); min-width: 0; }
+  .fields input { min-width: 0; }
   .version { margin-top: 4px; }
 </style>

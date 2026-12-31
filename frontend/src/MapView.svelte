@@ -5,7 +5,7 @@
   // plain MapView object and is written straight to the layer style
   // inside requestAnimationFrame — never through Svelte reactivity,
   // so gestures cost no re-render.
-  import { MapView } from './core';
+  import { MapView, MAP_MAX_WIDTH } from './core';
   import { assetUrl, type MapPin } from './data';
   import Icon from './Icon.svelte';
 
@@ -43,6 +43,12 @@
     return { w: r?.width ?? 0, h: r?.height ?? 0 };
   }
   function onWheel(e: WheelEvent) {
+    // Plain wheel belongs to the surrounding column's scroll
+    // (v1.0.3): a map on screen must never swallow the page
+    // scroll. Only Ctrl+wheel zooms (which is also what a
+    // trackpad pinch sends), and only then is the gesture
+    // claimed. Drag pan and double-click reset are unchanged.
+    if (!e.ctrlKey) return;
     e.preventDefault();
     const r = wrapEl!.getBoundingClientRect();
     view.zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.15 : 1 / 1.15, r.width, r.height);
@@ -68,10 +74,10 @@
   function reset() { view.reset(); apply(); }
 </script>
 
-<div class="mapwrap" style="height:{height}px" bind:this={wrapEl}
+<div class="mapwrap" style="height:{height}px;max-width:{MAP_MAX_WIDTH}px" bind:this={wrapEl}
   onwheel={onWheel} onpointerdown={onPointerDown} onpointermove={onPointerMove}
   onpointerup={() => (drag = null)} ondblclick={reset} role="application"
-  aria-label="Map, drag to pan, wheel to zoom">
+  aria-label="Map, drag to pan, Ctrl+wheel to zoom">
   <div class="maptools">
     <button class="btn icon-only" onclick={() => zoomBtn(1.3)} aria-label="Zoom in"><Icon name="expand" size={14} /></button>
     <button class="btn icon-only" onclick={() => zoomBtn(1 / 1.3)} aria-label="Zoom out"><Icon name="close" size={12} /></button>
@@ -92,6 +98,10 @@
     position: relative; overflow: hidden; border-radius: var(--radius-card);
     border: 1px solid var(--edge); background: var(--map-bg);
     cursor: grab; touch-action: none;
+    /* Capped box (v1.0.3): the max-width rides the inline
+     * style (MAP_MAX_WIDTH); the box centres in any extra
+     * width instead of growing with the window. */
+    margin-inline: auto;
   }
   .mapwrap:active { cursor: grabbing; }
   .mapinner { position: absolute; inset: 0; transform-origin: 0 0; }

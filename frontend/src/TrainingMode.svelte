@@ -13,6 +13,7 @@
   // saved-session rankings as the "yours" figures.
   import { assetUrl, iconFile, type GuideData, type Monster, type MapPin } from './data';
   import { levelRange, pinLabelSuffix } from './guide';
+  import { mapBoxHeight } from './core';
   import {
     bandIndexForLevel, formatNumber, spotRankings, trainingBandRim,
     trainingEstimate, trainingTableRows, visibleTrainingBands, type RankedSpot,
@@ -44,8 +45,10 @@
     let sub = e.levels === 'Mesos' ? 'Mesos' : `Lv ${e.levels ?? ''}`;
     if (i === hereIndex) sub += ' · here';
     const est = estimates[i];
-    if (est?.basis === 'sessions') sub += ` · yours ${formatNumber(est.exp_per_hour ?? 0)}/hr`;
-    else if (est) sub += ` · est. ${formatNumber(est.low ?? 0)}-${formatNumber(est.high ?? 0)}/hr`;
+    // Rates are labelled EXP/hr (v1.0.3): an unlabelled
+    // per-hour figure on the tile did not say what it counts.
+    if (est?.basis === 'sessions') sub += ` · yours ${formatNumber(est.exp_per_hour ?? 0)} EXP/hr`;
+    else if (est) sub += ` · est. ${formatNumber(est.low ?? 0)}-${formatNumber(est.high ?? 0)} EXP/hr`;
     return sub;
   }
 
@@ -126,7 +129,7 @@
   </div>
 
   <div bind:clientWidth={mapWrapW}>
-    <MapView image={guide.map.image} height={Math.round(mapWrapW * 726 / 986)}
+    <MapView image={guide.map.image} height={mapBoxHeight(mapWrapW, 986, 726)}
       pins={mapPins} onpinpick={onPinPick} />
   </div>
 {/if}
@@ -137,7 +140,7 @@
     {#each bestSpots as s (s.monster + '|' + s.map)}
       <div class="best-row">
         <span class="best-name">{s.monster}{#if s.map} · {s.map}{/if}</span>
-        <span class="muted">{formatNumber(s.exp_per_hour)} EXP/hr · {formatNumber(s.mesos_per_hour)} mesos/hr · {s.sessions} session{s.sessions !== 1 ? 's' : ''} · {s.minutes.toFixed(0)}m</span>
+        <span class="muted">{formatNumber(s.exp_per_hour)} EXP/hr · {formatNumber(s.mesos_per_hour)} Mesos/hr · {s.sessions} session{s.sessions !== 1 ? 's' : ''} · {s.minutes.toFixed(0)}m</span>
       </div>
     {/each}
   </div>

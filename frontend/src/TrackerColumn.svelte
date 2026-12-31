@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Tracker column: session chart at the top, then the main
-  // controls (Start/Pause + one-click Setup, 1.0.2), then the
-  // session cards. With the live reader running, the cards are
+  // Tracker column: the main controls (Start/Pause +
+  // one-click Setup, 1.0.2) at the very top, above the session
+  // chart (Bruno, v1.0.3: "top left, just above the session
+  // graph"), then the session chart and the session cards. With the live reader running, the cards are
   // fed by the Rust snapshot (validated reads only); before it
   // starts they show the idle session. The old Manual Feed
   // (type-in EXP / pickup lines) was removed in 1.0.2 at
@@ -131,6 +132,22 @@
   <div class="banner">Level up!</div>
 {/if}
 
+<!-- Main controls (1.0.2, change notes I + J; moved to the
+     very top of the column in v1.0.3 at Bruno's word):
+     exactly one Start/Pause on the main screen, beside the
+     one-click Setup button, left-aligned above the session
+     chart so Pause is the first thing in reach. The header's
+     old Start button and the Manual Feed are gone. -->
+<div class="card controls">
+  <div class="row">
+    <button class="btn primary" onclick={() => { setupMsg = ''; void toggleLive(); }}>
+      <Icon name={ui.liveOn ? 'pause' : 'play'} size={14} />{ui.liveOn ? 'Pause' : 'Start'}</button>
+    <button class="btn" onclick={runOneClickSetup} disabled={setupBusy}>
+      <Icon name="scan" size={14} />Setup</button>
+  </div>
+  {#if controlMsg}<div class="muted">{controlMsg}</div>{/if}
+</div>
+
 <div class="card chart-card">
   <label>Session</label>
   {#if chart}
@@ -142,21 +159,6 @@
   {:else}
     <div class="muted chart-empty">Grind a few minutes for the session chart</div>
   {/if}
-</div>
-
-<!-- Main controls (1.0.2, change notes I + J): exactly one
-     Start/Pause on the main screen, beside the one-click
-     Setup button, always visible so Pause stays reachable
-     while live. The header's old Start button and the Manual
-     Feed are gone. -->
-<div class="card controls">
-  <div class="row">
-    <button class="btn primary" onclick={() => { setupMsg = ''; void toggleLive(); }}>
-      <Icon name={ui.liveOn ? 'pause' : 'play'} size={14} />{ui.liveOn ? 'Pause' : 'Start'}</button>
-    <button class="btn" onclick={runOneClickSetup} disabled={setupBusy}>
-      <Icon name="scan" size={14} />Setup</button>
-  </div>
-  {#if controlMsg}<div class="muted">{controlMsg}</div>{/if}
 </div>
 
 {#if live}

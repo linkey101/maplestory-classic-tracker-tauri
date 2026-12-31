@@ -32,6 +32,12 @@ export interface ItemEntry {
   reqClasses: Set<string>;
   weaponFamilies: Set<string>;
   bandFamilies: Set<string>;
+  /** Equip requirement + provided stats, verbatim from the
+   *  guide gear slot that lists the item (v1.0.3) — the same
+   *  record the Build tab renders, so Finder and Build can
+   *  never disagree. Empty when no guide slot records them. */
+  req: string;
+  stats: string;
 }
 
 /** Curated shop sources (Python EXTRA_ITEM_SOURCES): MS-Classic
@@ -182,6 +188,7 @@ export function buildItemIndex(monsters: Monster[], guideData?: GuideData | null
         monsters: [], sources: [],
         item_class: 'Common',
         reqClasses: new Set(), weaponFamilies: new Set(), bandFamilies: new Set(),
+        req: '', stats: '',
       };
       index.set(key, e);
     }
@@ -226,6 +233,13 @@ export function buildItemIndex(monsters: Monster[], guideData?: GuideData | null
             const label = String(src?.label ?? '').trim();
             if (label && !e.sources.includes(label)) e.sources.push(label);
           }
+          // Equip stats (v1.0.3): the slot's own req/stats
+          // text, first record in guide order wins — the same
+          // strings the Build tab shows for this item.
+          const st = String(slot.stats ?? '').trim();
+          if (st && !e.stats) e.stats = st;
+          const rq = String(slot.req ?? '').trim();
+          if (rq && !e.req) e.req = rq;
         }
       }
     }
@@ -367,6 +381,52 @@ export function itemMonsterRows(item: ItemEntry | null | undefined): ItemMonster
     monster: '—', exp: '—', location: 'No drops', access: '',
     locations: [], extra_locations: [], sprite: '',
   }];
+}
+
+/** One equip record's display line, in the Build tab's own
+ *  format ("Lv 5 · W.ATK +23, Fast (4)"): the requirement and
+ *  the stats the item provides, verbatim from the guide data.
+ *  Null when the record carries no stats — the Finder then
+ *  shows no stats block at all (never an invented one). */
+export function formatItemStats(
+  rec: { req?: string | null; stats?: string | null } | null | undefined,
+): string | null {
+  const stats = String(rec?.stats ?? '').trim();
+  if (!stats) return null;
+  const req = String(rec?.req ?? '').trim();
+  return req ? `${req} · ${stats}` : stats;
+}
+
+/** The stats line for an index entry (its first guide record
+ *  in guide order), or null for non-equips and items no guide
+ *  slot records stats for. */
+export function itemStatsLine(entry: ItemEntry | null | undefined): string | null {
+  if (!entry || entry.category !== 'equip') return null;
+  return formatItemStats(entry);
+}
+
+/** The stats record for `name` in ONE build's gear bands —
+ *  the exact record the Build tab renders while that build is
+ *  selected, so the Finder can prefer it over the index-wide
+ *  first record and the two surfaces agree. Null when the
+ *  build does not list the item (or lists it without stats). */
+export function buildSlotStats(
+  build: Build | null | undefined, name: string,
+): { req: string; stats: string } | null {
+  if (!build || !name) return null;
+  const key = normalizeName(name);
+  for (const band of build.gear_bands ?? []) {
+    for (const slot of Object.values(band.slots ?? {})) {
+      if (!slot || typeof slot !== 'object' || !slot.name) continue;
+      for (const rawPart of String(slot.name).split(' / ')) {
+        if (normalizeName(rawPart.trim()) !== key) continue;
+        const stats = String(slot.stats ?? '').trim();
+        if (!stats) return null;
+        return { req: String(slot.req ?? '').trim(), stats };
+      }
+    }
+  }
+  return null;
 }
 
 /** Python item_source_segments: shop/quest/craft/free/drop

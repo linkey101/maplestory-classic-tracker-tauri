@@ -53,7 +53,16 @@ export interface StatPlan { main: StatName | null; points: StatPoint[] }
 
 /** Python parse_stat_plan: milestone points parsed from the
  *  build's own stat_plan text. Nothing is invented; builds whose
- *  text carries no @-milestones get no points. */
+ *  text carries no @-milestones get no points.
+ *  One deliberate extension past Python (v1.0.3 audit): the
+ *  Warrior guide texts state their DEX milestone as "27 base
+ *  at 30" — a value, a base/total qualifier, then "at Lv".
+ *  Python's patterns miss that phrasing, so every standard
+ *  Warrior build rendered an empty Stats box even though the
+ *  milestone is written in the text. The extra alternative
+ *  below parses exactly that phrasing (continuing the last
+ *  named stat, like Python's bare "v at Lv"); no other build's
+ *  text contains it, and no value is invented. */
 export function parseStatPlan(text: unknown): StatPlan {
   const src = String(text ?? '');
   let main: StatName | null = null;
@@ -94,7 +103,7 @@ export function parseStatPlan(text: unknown): StatPlan {
     }
   }
   let last: StatName | null = null;
-  const re = /(STR|DEX|INT|LUK)|~?(\d+)\s*@\s*(\d+)|(\d+)\s+(STR|DEX|INT|LUK)\s+at\s+(\d+)|(\d+)\s+at\s+(\d+)|~?(\d+)\s+(STR|DEX|INT|LUK)\s*@\s*(\d+)/g;
+  const re = /(STR|DEX|INT|LUK)|~?(\d+)\s*@\s*(\d+)|(\d+)\s+(STR|DEX|INT|LUK)\s+at\s+(\d+)|(\d+)\s+at\s+(\d+)|~?(\d+)\s+(STR|DEX|INT|LUK)\s*@\s*(\d+)|(\d+)\s+(?:base|total)\s+at\s+(\d+)/g;
   for (const m of src.matchAll(re)) {
     if (m[1]) { last = m[1] as StatName; continue; }
     if (overlaps(m.index, m.index + m[0].length)) continue;
@@ -102,6 +111,8 @@ export function parseStatPlan(text: unknown): StatPlan {
     else if (m[4]) { add(m[6], m[5], m[4]); last = m[5] as StatName; }
     else if (m[7]) add(m[8], last, m[7]);
     else if (m[9]) { add(m[11], m[10], m[9]); last = m[10] as StatName; }
+    // "27 base at 30": value + qualifier + at, last stat (above).
+    else if (m[12]) add(m[13], last, m[12]);
   }
   const sorted = [...points.entries()].sort((a, b) => a[0] - b[0]) as StatPoint[];
   return { main, points: sorted };
@@ -167,7 +178,46 @@ export function parseGearProgression(build: Build | null | undefined, data: Guid
         if (icon) break;
       }
     }
+    if (!icon) {
+      // Extension past Python (v1.0.3 audit): the notes often
+      // shorten a weapon to its distinguishing tail ("Titans"
+      // for Steel Titans, "Nine Dragons" for The Nine Dragons)
+      // or a middle word ("War" for Beginner's War Bow), which
+      // Python's exact/prefix matching misses, leaving the
+      // Assassin row with 1 of 7 icons. Match the entry as a
+      // trailing phrase or a whole word of one of THIS build's
+      // own band weapons — the weapons the notes describe —
+      // and only when exactly one candidate fits, so a generic
+      // word ("Claw") can never pick up another build's item.
+      const ownKeys = [...own.keys()];
+      const trailing = ownKeys.filter(k => k.endsWith(' ' + key));
+      const wholeWord = key.includes(' ') ? []
+        : ownKeys.filter(k => k.split(/[^a-z']+/).includes(key));
+      const candidates = trailing.length ? trailing : wholeWord;
+      if (candidates.length === 1) icon = own.get(candidates[0]) ?? null;
+    }
     entry.icon = icon;
+  }
+  return entries;
+}
+
+/** Weapon progression from the build's own structured gear
+ *  bands (band weapon + band start level + the item's own
+ *  icon), consecutive repeats collapsed. Fallback for builds
+ *  whose gear_notes carry no standalone item list — the
+ *  low-DEX Assassin's notes are written as deltas from the
+ *  standard build ("Same claws, delayed: keep Meba 30-34…"),
+ *  so the notes parse yields nothing while the bands hold the
+ *  full progression. Same data the equip grid renders;
+ *  nothing invented. */
+export function gearBandProgression(build: Build | null | undefined): GearProgressionEntry[] {
+  const entries: GearProgressionEntry[] = [];
+  for (const band of build?.gear_bands ?? []) {
+    const weapon = (band.slots ?? {}).weapon;
+    if (!weapon?.name || !weapon.icon) continue;
+    if (entries.some(e => e.name === weapon.name)) continue;
+    const span = levelRange(band as { levels?: unknown });
+    entries.push({ name: weapon.name, level: span ? span[0] : 0, icon: weapon.icon });
   }
   return entries;
 }
@@ -498,6 +548,21 @@ export function questMapBoxHeight(width: number, info: QuestMapInfo | null): num
     ? Math.max(110, Math.round(width * info.h / info.w))
     : Math.round(width * 726 / 986);
   return Math.max(110, Math.round(fullHeight * 0.5));
+}
+
+// Quest map box cap (v1.0.3, Bruno: "the maps dont enlargen as
+// the screen grows"): the box never exceeds this width, however
+// wide the window gets. 700 px is the quest map's rendered width
+// at the app's default 1180 px window (guide column minus its
+// padding and the detail card's), so the standard-size rendering
+// IS the cap; the height follows from the capped width through
+// questMapBoxHeight, and wider windows just centre the box.
+export const QUEST_MAP_MAX_WIDTH = 700;
+
+/** The width a quest map box actually gets in a container of
+ *  containerWidth: the container's width, capped. */
+export function cappedQuestMapWidth(containerWidth: number): number {
+  return Math.min(containerWidth, QUEST_MAP_MAX_WIDTH);
 }
 
 // ---------------------------------------------------------------------------

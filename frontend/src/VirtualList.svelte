@@ -224,7 +224,7 @@
 
 <style>
   .vbox {
-    overflow-y: auto; display: block;
+    overflow-y: auto; display: block; overscroll-behavior: contain;
     border: 1px solid var(--edge); border-radius: var(--radius-card);
     background: var(--bg);
   }

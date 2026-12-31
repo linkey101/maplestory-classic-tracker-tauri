@@ -138,6 +138,41 @@ export function isIconReady(url: string): boolean {
   return retained.has(url);
 }
 
+/** True once `url` has failed to decode (never retried). */
+export function isIconFailed(url: string): boolean {
+  return failed.has(url);
+}
+
+/** The retained decode handle for `url` (the HTMLImageElement
+ *  in the browser), or undefined while it is still queued or
+ *  after a failure. The icon atlas (iconAtlas.ts) draws these
+ *  into its single sheet. */
+export function retainedHandle(url: string): unknown {
+  return retained.get(url);
+}
+
+/** Resolve once every URL has either decoded or failed —
+ *  or after `timeoutMs`, with whatever settled by then (the
+ *  atlas builds from the settled set; stragglers keep their
+ *  per-tile <img> path). Polls the cache state; loads are
+ *  driven by preloadIcons/prioritizeIcons as before. */
+export function whenIconsSettled(urls: string[], timeoutMs = 30000): Promise<void> {
+  const wanted = [...new Set(urls.filter(Boolean))];
+  if (!wanted.length) return Promise.resolve();
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => {
+      if (wanted.every(u => retained.has(u) || failed.has(u))
+        || Date.now() - t0 >= timeoutMs) {
+        resolve();
+        return;
+      }
+      setTimeout(tick, 50);
+    };
+    tick();
+  });
+}
+
 /** Test hook: how many distinct icons have been warmed/queued. */
 export function warmedIconCount(): number {
   return seen.size;

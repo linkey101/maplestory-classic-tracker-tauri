@@ -298,8 +298,13 @@
   .panel-col {
     flex: 0 1 340px; min-width: 0; border-left: 1px solid var(--edge);
     overflow-y: auto; animation: slide-in .25s ease-out;
+    overscroll-behavior: contain;
   }
-  main { display: flex; align-items: stretch; min-height: 0; width: 100%; min-width: 0; }
+  /* flex: 1 inside the fixed-viewport shell (app.css): main
+   * takes exactly the window height left by the header, so
+   * the tracker, guide and panel columns each scroll inside
+   * themselves and never together (v1.0.3). */
+  main { display: flex; flex: 1; align-items: stretch; min-height: 0; width: 100%; min-width: 0; }
   .tracker { flex: 0 1 420px; min-width: 0; }
   .guide {
     flex: 1; min-width: 0; padding: 14px; border-left: 1px solid var(--edge);
@@ -334,7 +339,10 @@
   }
   @media (max-width: 900px) {
     main { flex-direction: column; }
-    .tracker { flex: none; }
-    .guide { border-left: 0; border-top: 1px solid var(--edge); }
+    /* Stacked columns split the fixed height and keep their
+     * own scroll areas (v1.0.3); neither scrolls the page. */
+    .tracker { flex: 1 1 0; min-height: 0; }
+    .guide { flex: 1 1 0; min-height: 0; border-left: 0; border-top: 1px solid var(--edge); }
+    .panel-col { flex: 1 1 0; min-height: 0; border-left: 0; border-top: 1px solid var(--edge); }
   }
 </style>

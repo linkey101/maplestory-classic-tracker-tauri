@@ -6,12 +6,19 @@
   // partial rows are centered. Entries with no known icon are
   // skipped, exactly like Python.
   import { assetUrl, type Build, type GuideData } from './data';
-  import { parseGearProgression } from './guide';
+  import { gearBandProgression, parseGearProgression } from './guide';
 
   let { build, guide }: { build: Build; guide: GuideData } = $props();
 
-  const entries = $derived(
-    parseGearProgression(build, guide).filter(e => e.icon).slice(0, 8));
+  // Notes-derived progression first; when a build's gear_notes
+  // carry no standalone item list (low-DEX Assassin: "Same
+  // claws, delayed…"), fall back to the progression in the
+  // build's own gear bands so the box is never empty while the
+  // build has structured gear (v1.0.3 audit).
+  const entries = $derived.by(() => {
+    const noted = parseGearProgression(build, guide).filter(e => e.icon);
+    return (noted.length ? noted : gearBandProgression(build)).slice(0, 8);
+  });
 </script>
 
 {#if entries.length}

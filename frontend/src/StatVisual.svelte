@@ -128,10 +128,17 @@
       {/each}
     </svg>
   </div>
+{:else if build.stat_plan}
+  <!-- No levelled milestones in this build's plan text (it
+       states a rule instead: Beginner, STR-less Crossbowman,
+       low-DEX Assassin). Show the plan text itself rather than
+       an empty Stats card (v1.0.3 audit). -->
+  <p class="stattext">{build.stat_plan}</p>
 {/if}
 
 <style>
   .statvisual { width: 100%; }
+  .stattext { margin: 0; color: var(--muted); font-size: var(--body); }
   svg { display: block; }
   text { font-family: inherit; }
 </style>

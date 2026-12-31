@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  bandIndexForLevel, buildItemIndex, formatNumber, itemClassFor,
-  itemFilterMatch, itemMonsterRows, itemSourceSegments, searchItems,
+  bandIndexForLevel, buildItemIndex, buildSlotStats, formatItemStats,
+  formatNumber, itemClassFor, itemFilterMatch, itemMonsterRows,
+  itemSourceSegments, itemStatsLine, searchItems,
   spotRankings, trainingBandRim, trainingEstimate, trainingKillsPerHour,
   trainingTableRows, visibleTrainingBands, ITEM_CLASS_FILTERS, ITEM_FILTERS,
   type ItemEntry, type SessionCsvRow,
@@ -117,6 +118,60 @@ test('itemSourceSegments groups shop lines first (Python)', () => {
   assert.equal(segments[0][0], 'Shop');
   assert.equal(segments[0][1].length, 5);
   assert.ok(segments[0][1][0].includes('220 mesos'));
+});
+
+// --- Equip stats (v1.0.3): the Finder shows what a weapon or
+// gear piece provides, from the SAME guide gear-slot records
+// the Build tab renders (guide-data.json slots' req/stats).
+// Spot-checked against the source data: Razor's slot in the
+// Beginner bands reads "W.ATK +23, Fast (4)...", White
+// Bandana's reads "W.DEF +15, INT +1...".
+
+test('equip stats ride the index from the guide slots (v1.0.3)', () => {
+  const razor = byName.get('Razor')!;
+  assert.equal(razor.category, 'equip');
+  assert.ok(razor.stats.includes('W.ATK +23'), 'Razor lost its guide stats: ' + razor.stats);
+  assert.equal(razor.req, 'Lv 5');
+  assert.equal(itemStatsLine(razor), `Lv 5 · ${razor.stats}`);
+
+  const bandana = byName.get('White Bandana')!;
+  assert.ok(bandana.stats.includes('INT +1'), 'White Bandana lost its INT line: ' + bandana.stats);
+  assert.ok(itemStatsLine(bandana)!.includes('INT +1'));
+
+  const wand = byName.get('Hardwood Wand')!;
+  assert.equal(itemStatsLine(wand), 'Lv 15 · 34 Magic Atk');
+});
+
+test('non-equips and unrecorded equips show no stats line (v1.0.3)', () => {
+  // A usable and an etc item render no stats block, ever.
+  assert.equal(itemStatsLine(byName.get('Blue Potion')), null);
+  assert.equal(itemStatsLine(byName.get('Squishy Liquid')), null);
+  assert.equal(itemStatsLine(null), null);
+  assert.equal(itemStatsLine(undefined), null);
+  // Coverage is exactly the guide-slot records: every equip
+  // WITH a line has a verbatim slot string behind it, and the
+  // count matches the synced data (248 of 620 equips).
+  const equips = index.filter(e => e.category === 'equip');
+  const lined = equips.filter(e => itemStatsLine(e) !== null);
+  assert.equal(lined.length, 248);
+  assert.ok(lined.every(e => e.stats.length > 0));
+});
+
+test('buildSlotStats returns the selected build record (v1.0.3)', () => {
+  const def = guide.builds.find(b => b.id === guide.default_build)!;
+  // The default build's own first weapon band, read back
+  // through the helper the Finder uses.
+  const weapon = def.gear_bands?.map(b => b.slots?.weapon).find(Boolean);
+  assert.ok(weapon?.name && weapon?.stats);
+  const name = weapon!.name!.split(' / ')[0].trim();
+  const rec = buildSlotStats(def, name);
+  assert.ok(rec, 'default build weapon has no slot record');
+  assert.equal(rec!.stats, String(weapon!.stats).trim());
+  assert.ok(formatItemStats(rec)!.includes(String(weapon!.stats).trim()));
+  // A build that does not list the item yields null, so the
+  // Finder falls back to the index record.
+  assert.equal(buildSlotStats(def, 'Blue Potion'), null);
+  assert.equal(buildSlotStats(null, name), null);
 });
 
 // --- Training: estimates with Python's exact band maths ---

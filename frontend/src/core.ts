@@ -138,6 +138,21 @@ export class Session {
   }
 }
 
+// Map box cap (v1.0.3, Bruno: "the maps dont enlargen as the
+// screen grows"): a MapView box never exceeds this width, however
+// wide the window gets. 720 px is the world map's rendered width
+// at the app's default 1180 px window, so the standard-size
+// rendering IS the cap; wider windows just centre the box in the
+// extra space. Heights derive from the capped width, so the box
+// size is identical at every window width above the cap.
+export const MAP_MAX_WIDTH = 720;
+
+/** Box height for an image of imgW x imgH in a container of
+ *  containerWidth, with the width capped at MAP_MAX_WIDTH. */
+export function mapBoxHeight(containerWidth: number, imgW: number, imgH: number): number {
+  return Math.round(Math.min(containerWidth, MAP_MAX_WIDTH) * imgH / imgW);
+}
+
 // Map pan/zoom transform: scale 0.5..4 for quest maps (v0.9.20 allows
 // zooming out to fit), zoom anchored at cursor, pan clamped so the map
 // always covers the viewport when zoomed in; at fit scale the map is

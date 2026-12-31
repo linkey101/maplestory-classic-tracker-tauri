@@ -7,10 +7,20 @@
  * content inside the window; this clip is the safety net so a
  * stray wide child can never push the page sideways again. */
 html, body { overflow-x: clip; }
-#app { min-width: 0; }
+/* Fixed-viewport shell (v1.0.3, Bruno's independent-scroll
+ * note): the app fills the window and never scrolls as a page.
+ * The height chain html -> body -> #app -> main is definite,
+ * so each column's own scroll area is the only thing a wheel
+ * gesture can move: scrolling the guide cannot drag the
+ * tracker column along, and vice versa. Before this there was
+ * no height chain at all — main grew with its content and the
+ * whole window scrolled as one. */
+html, body, #app { height: 100%; }
+#app { display: flex; flex-direction: column; min-width: 0; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: var(--body) "Segoe UI", system-ui, sans-serif;
+  overscroll-behavior: none;
 }
 button, input, select { font: inherit; color: inherit; }
 
@@ -59,6 +69,9 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .framed > .scroll {
   overflow-y: auto; overflow-x: clip; flex: 1; min-width: 0;
   padding: var(--pad-card);
+  /* A scroll that reaches its end stays in this column: the
+   * gesture never chains into a neighbouring column (v1.0.3). */
+  overscroll-behavior: contain;
 }
 
 .chip {

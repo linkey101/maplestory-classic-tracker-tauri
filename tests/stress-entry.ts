@@ -243,6 +243,24 @@ export async function runStress(): Promise<StressResult> {
   expandBtn()?.click();
   await sleep(40);
   check((body()?.querySelectorAll('.xtile').length ?? 0) === 0, 'item expand: grid did not collapse');
+  // Equip stats (v1.0.3): searching a weapon with a guide
+  // record shows its stats block in the detail area, from the
+  // same slot text the Build tab renders; a potion shows none.
+  itemSearch!.value = 'razor';
+  itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  check(text().includes('STATS'), 'item stats: no stats block for Razor');
+  check(text().includes('W.ATK +23'), 'item stats: Razor does not show its W.ATK line');
+  itemChips().find(b => b.textContent === 'All')?.click();
+  await sleep(40);
+  itemSearch!.value = 'blue potion';
+  itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  check(text().includes('Sources · 52 monsters'), 'item stats: Blue Potion not re-selected');
+  check(!text().includes('STATS'), 'item stats: Blue Potion gained a stats block');
+  itemSearch!.value = '';
+  itemSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(40);
 
   // ---- Phase 4: Training mode ----
   modeBtns().find(b => b.textContent?.includes('Training'))?.click();
@@ -254,6 +272,12 @@ export async function runStress(): Promise<StressResult> {
   check(!text().includes('Sell to players'), 'training: Sell to players tile still shown');
   check(bandTiles().some(t => t.className.includes('rim-green')), 'training: Lv 17 band has no green rim');
   check(text().includes('Est.'), 'training: labelled estimate missing');
+  // Rate labels (v1.0.3): the band tiles say EXP/hr, not a
+  // bare /hr, so a first-time reader knows what the rate is.
+  check(bandTiles().some(t => (t.textContent ?? '').includes('EXP/hr')),
+    'training: no band tile carries the EXP/hr label');
+  check(!bandTiles().some(t => /(?<!EXP)\/hr/.test(t.textContent ?? '')),
+    'training: a band tile still shows a bare /hr rate');
   check(text().includes('Green Mushroom'), 'training: table missing Green Mushroom');
   check((body()?.querySelectorAll('.mapwrap .pin').length ?? 0) > 0, 'training: map has no pins');
   check(!text().includes('Best spots'), 'training: Best spots should be empty without session rows');
@@ -268,8 +292,9 @@ export async function runStress(): Promise<StressResult> {
   await sleep(60);
   check(text().includes('Best spots'), 'training: Best spots missing with seeded sessions');
   check(text().includes('Your sessions:'), 'training: "yours" estimate line missing with seeded sessions');
-  check(text().includes('yours 9,385/hr') || text().includes('9,385'),
-    'training: weighted yours rate 9,385 missing, got: ' + text().slice(0, 300));
+  check(text().includes('yours 9,385 EXP/hr'),
+    'training: weighted yours rate not labelled EXP/hr, got: ' + text().slice(0, 300));
+  check(text().includes('Mesos/hr'), 'training: Best spots mesos rate not labelled Mesos/hr');
   localStorage.removeItem('tracker-session-rows');
 
   // 20x class/build switches: cycle every class, then every build of
@@ -335,6 +360,48 @@ export async function runStress(): Promise<StressResult> {
     '1.0.2: Start click gave no visible result in the preview');
   check(startBtns[0]?.textContent?.trim() === 'Start',
     '1.0.2: Start label flipped without a live session');
+
+  // ---- Panels fit their column (v1.0.3): Bruno's Setup panel
+  // clipped buttons mid-label and ran region rows off the
+  // edge. happy-dom has no layout engine, so the geometric
+  // guarantee is pinned at the CSS level in
+  // tests/release-103.test.ts; here the panels are opened for
+  // real (at the app's own 340 px column) and every control
+  // must render with its COMPLETE label and every region
+  // field present — the DOM-level half of "everything is
+  // readable".
+  const menuBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Menu"]');
+  const openPanelViaMenu = async (label: string) => {
+    menuBtn?.click();
+    await sleep(30);
+    const item = [...document.querySelectorAll<HTMLButtonElement>('.menu button')]
+      .find(b => (b.textContent ?? '').includes(label));
+    item?.click();
+    await sleep(40);
+    return document.querySelector('.panel-col .panel');
+  };
+  const setupPanel = await openPanelViaMenu('Setup');
+  check(!!setupPanel, 'panels: Setup panel did not open');
+  const panelBtns = [...(setupPanel?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    .map(b => b.textContent?.trim() ?? '');
+  check(panelBtns.includes('Debug snapshot'),
+    'panels: Debug snapshot button label incomplete: ' + panelBtns.join(' | '));
+  check(panelBtns.includes('Auto scan'), 'panels: Auto scan button missing');
+  check(panelBtns.some(t => t === 'Start live' || t === 'Stop live'),
+    'panels: live reader button missing');
+  check((setupPanel?.querySelectorAll('input.num').length ?? 0) === 4,
+    'panels: region row does not render all four numeric fields');
+  check(panelBtns.includes('Set'), 'panels: region Set button missing');
+  check((setupPanel?.querySelectorAll('input').length ?? 0) >= 6,
+    'panels: character/region/path inputs missing');
+  const settingsPanel = await openPanelViaMenu('Settings');
+  check(!!settingsPanel, 'panels: Settings panel did not open');
+  const settingsBtns = [...(settingsPanel?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    .map(b => b.textContent?.trim() ?? '');
+  check(settingsBtns.includes('Check for updates'),
+    'panels: Check for updates button label incomplete: ' + settingsBtns.join(' | '));
+  check((settingsPanel?.querySelectorAll('input[type="checkbox"]').length ?? 0) >= 6,
+    'panels: Settings checkboxes missing');
 
   return { ok: failures.length === 0, checks, failures: failures.slice(0, 12), tabsSeen, maxLatencyMs };
 }

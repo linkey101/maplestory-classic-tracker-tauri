@@ -10,7 +10,7 @@
   // reactivity, so gestures cost no re-render.
   import { assetUrl } from './data';
   import {
-    questMapBoxHeight, questMapImageRect, questMapPinPoint,
+    cappedQuestMapWidth, questMapBoxHeight, questMapImageRect, questMapPinPoint,
     questMapView, questMapZoomAt, type QuestMapInfo, type QuestTownPin,
   } from './guide';
   import Icon from './Icon.svelte';
@@ -43,10 +43,19 @@
     return [info.w * scale, info.h * scale];
   }
 
+  // The box width every calculation uses: the element's own
+  // width, capped at QUEST_MAP_MAX_WIDTH (v1.0.3) — the CSS
+  // max-width already caps the element; this clamp keeps the
+  // maths capped even if a future style change forgets it, so
+  // the map renders at its standard size at any window width.
+  function boxW(): number {
+    return cappedQuestMapWidth(wrapEl?.clientWidth || 580);
+  }
+
   function draw() {
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => {
-      const w = wrapEl?.clientWidth || 580;
+      const w = boxW();
       const h = boxH;
       const [fitW, fitH] = fitSize(w, h);
       const v = questMapView(w, h, fitW, fitH, view.zoom, view.panX, view.panY);
@@ -73,8 +82,7 @@
   }
 
   function measure() {
-    const w = wrapEl?.clientWidth || 580;
-    boxH = questMapBoxHeight(w, info);
+    boxH = questMapBoxHeight(boxW(), info);
     draw();
   }
 
@@ -106,9 +114,14 @@
   });
 
   function onWheel(e: WheelEvent) {
+    // Plain wheel scrolls the guide again (v1.0.3); zoom is
+    // Ctrl+wheel only, so the map never hijacks the scroll
+    // while Bruno reads the quest list. Drag pan and
+    // double-click reset are unchanged.
+    if (!e.ctrlKey) return;
     e.preventDefault();
     const r = wrapEl!.getBoundingClientRect();
-    const w = wrapEl!.clientWidth || 580;
+    const w = boxW();
     const [fitW, fitH] = fitSize(w, boxH);
     const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
     const [z, px, py] = questMapZoomAt(
@@ -133,7 +146,7 @@
 <div class="questmap" style="height:{boxH}px" bind:this={wrapEl}
   onwheel={onWheel} onpointerdown={onPointerDown} onpointermove={onPointerMove}
   onpointerup={() => (view.drag = null)} ondblclick={reset} role="application"
-  aria-label="Quest map, drag to pan, wheel to zoom">
+  aria-label="Quest map, drag to pan, Ctrl+wheel to zoom">
   <div class="mapimg" bind:this={imgEl}>
     <img src={assetUrl(info ? info.file : victoriaImage)} alt="" draggable="false" />
     {#if !info}
@@ -162,7 +175,7 @@
       <Icon name="refresh" size={12} />Reset
     </button>
   {:else}
-    <span class="hint">scroll to zoom · drag to pan</span>
+    <span class="hint">ctrl + scroll to zoom · drag to pan</span>
   {/if}
 </div>
 
@@ -171,6 +184,10 @@
     position: relative; overflow: hidden; border-radius: var(--radius-card);
     border: 1px solid var(--edge); background: var(--bg);
     cursor: grab; touch-action: none; width: 100%;
+    /* Capped box (v1.0.3): never wider than the standard
+     * 700 px rendering (QUEST_MAP_MAX_WIDTH in guide.ts);
+     * extra window width just centres the box. */
+    max-width: 700px; margin-inline: auto;
   }
   .questmap:active { cursor: grabbing; }
   .mapimg { position: absolute; }

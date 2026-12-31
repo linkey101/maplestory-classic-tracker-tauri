@@ -22,24 +22,29 @@
   // window growth for the Tauri app — window geometry changes
   // only when Bruno changes it). Mode switches collapse first.
   // Training mode is TrainingMode.svelte.
-  import { assetUrl, iconFile, type GuideData, type Monster } from './data';
+  import { assetUrl, iconFile, type Build, type GuideData, type Monster } from './data';
   import {
     finderDropRows, groupDropRows, monsterFilterMatch, monsterTableRows,
     MONSTER_FILTERS, pinLabelSuffix, searchMonsters,
   } from './guide';
   import {
-    buildItemIndex, itemFilterMatch, itemMonsterRows, itemSourceSegments,
+    buildItemIndex, buildSlotStats, formatItemStats, itemFilterMatch,
+    itemMonsterRows, itemSourceSegments, itemStatsLine,
     searchItems, ITEM_CLASS_FILTERS, ITEM_FILTERS, type ItemEntry,
     type ItemMonsterRow,
   } from './items';
+  import { mapBoxHeight } from './core';
   import { cfg, session } from './state.svelte';
   import { preloadIcons, prioritizeIcons } from './iconCache';
+  import { atlasIconStyle, ensureIconAtlas, type IconAtlas } from './iconAtlas';
   import MapView from './MapView.svelte';
   import VirtualList from './VirtualList.svelte';
   import TrainingMode from './TrainingMode.svelte';
   import Icon from './Icon.svelte';
 
-  let { guide, monsters }: { guide: GuideData; monsters: Monster[] } = $props();
+  let { guide, monsters, build = null }: {
+    guide: GuideData; monsters: Monster[]; build?: Build | null;
+  } = $props();
 
   type Mode = 'monster' | 'item' | 'training';
   const MODES: Array<[Mode, string, string]> = [
@@ -97,6 +102,16 @@
   const itemSegments = $derived(itemSourceSegments(selectedItem));
   const itemVirtual = $derived(itemRows.length > 16);
 
+  // Equip stats (v1.0.3): what the selected weapon/gear
+  // provides, in the detail area. The record is the guide
+  // gear slot's own req/stats text — preferring the SELECTED
+  // build's record (the exact line its Build tab renders),
+  // else the item's first guide record. Items with no record
+  // in the data show no stats block; nothing is invented.
+  const itemStats = $derived(
+    formatItemStats(buildSlotStats(build, selectedItem?.name ?? ''))
+    ?? itemStatsLine(selectedItem));
+
   // "+N more spots" expansion per dropper row (v0.9.8/v0.8.9).
   let expandedSpots = $state<Set<number>>(new Set());
   $effect(() => { void selectedItem; expandedSpots = new Set(); });
@@ -143,9 +158,21 @@
   // order, so tiles scrolled into view later are already decoded
   // instead of decoding on the fling's critical path. Cheap and
   // idempotent — the cache dedupes across filter changes.
+  //
+  // v1.0.3: Item mode warms the WHOLE index (917 icons,
+  // ~631 KiB), not just the current filter's list — switching
+  // to All mid-session used to start the warm-up from zero —
+  // and once the set has decoded, builds the icon atlas
+  // (iconAtlas.ts): one sprite sheet the expanded grid paints
+  // from, so a fast scroll never waits on a per-tile decode
+  // again. Until the sheet exists (or for an icon missing
+  // from it), tiles keep the <img> path below.
+  let atlas = $state<IconAtlas | null>(null);
   $effect(() => {
     if (mode === 'item') {
-      preloadIcons(allItems.map(e => assetUrl(e.icon)));
+      const all = itemIndex.map(e => assetUrl(e.icon));
+      preloadIcons(all);
+      void ensureIconAtlas(all).then(a => { if (a) atlas = a; });
     } else if (mode === 'monster') {
       preloadIcons(allMonsters.map(m => assetUrl(iconFile('monster', m.name))));
     }
@@ -282,10 +309,15 @@
         {#snippet row(_r: number, first: number, last: number)}
           <div class="xgrid">
             {#each allItems.slice(first, last) as e (e.name)}
+              {@const astyle = atlas ? atlasIconStyle(atlas, atlas.url, assetUrl(e.icon), 64) : null}
               <button class="tile xtile" class:on={selectedItem?.name === e.name}
                 onclick={() => { selectedItem = e; expandVL?.scrollToIndex(allItems.indexOf(e)); }}>
-                <img src={assetUrl(e.icon)} alt="" decoding="async"
-                  onerror={(ev) => ((ev.currentTarget as HTMLImageElement).src = assetUrl('item-placeholder.png'))} />
+                {#if astyle}
+                  <span class="tileicon" style={astyle}></span>
+                {:else}
+                  <img src={assetUrl(e.icon)} alt="" decoding="async"
+                    onerror={(ev) => ((ev.currentTarget as HTMLImageElement).src = assetUrl('item-placeholder.png'))} />
+                {/if}
                 <strong>{e.name}</strong>
                 <span class="muted">{e.category_label} · {e.monsters.length} mobs</span>
               </button>
@@ -380,7 +412,7 @@
     </div>
 
     <div bind:clientWidth={mapWrapW}>
-      <MapView image={guide.map.image} height={Math.round(mapWrapW * 726 / 986)} pins={mapPins} />
+      <MapView image={guide.map.image} height={mapBoxHeight(mapWrapW, 986, 726)} pins={mapPins} />
     </div>
 
     <h3 class="drops-head">{dropRows.length ? `Drops · ${dropRows.length}` : 'Drops'}</h3>
@@ -437,6 +469,13 @@
         {/each}
       {/if}
     </div>
+
+    {#if itemStats}
+      <div class="card statscard">
+        <p class="seghead">STATS</p>
+        <p class="srclabel">{itemStats}</p>
+      </div>
+    {/if}
 
     <h3 class="drops-head">Sources · {selectedItem ? selectedItem.monsters.length : 0} monster{selectedItem?.monsters.length === 1 ? '' : 's'}</h3>
     {#if !itemSegments.length}
@@ -507,6 +546,14 @@
   }
   .extraloc { display: block; margin-top: 3px; }
   .srccard { margin-bottom: 8px; min-height: 12px; }
+  .statscard { margin-bottom: 8px; padding: 6px 10px; }
+  /* Atlas tile icon (v1.0.3): the same 64 px box the <img>
+   * path uses; the sheet slice is positioned by the inline
+   * style, so mounting the tile is paint-only. */
+  .tileicon {
+    width: 64px; height: 64px; max-width: 100%; display: block;
+    background-repeat: no-repeat; image-rendering: pixelated;
+  }
   .seghead { color: var(--accent); font-weight: 700; margin: 0 0 2px; }
   .srclabel { margin: 0 0 3px; }
   .drops-head { color: var(--accent); font-size: calc(var(--body) + 1px); margin: 12px 0 6px; }
