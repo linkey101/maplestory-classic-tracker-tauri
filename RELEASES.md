@@ -397,3 +397,62 @@ itself (check on launch, or Settings → Check for updates),
 verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.6 (Dec 31, 2026)
+
+Published via tag tauri-v1.0.6 (first run 53029826941 failed
+at the latest.json step because the short text below
+originally contained an apostrophe, which broke the
+workflow's single-quoted PowerShell interpolation; the short
+was reworded, the tag moved, and run 53030570619 succeeded,
+all steps green). The workflow read these notes from
+`release-notes/v1.0.6.json`; they are mirrored here as the
+drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.6: item stats cards show only
+the class the gear belongs to, in Class / Req Lv / Type /
+Stats order with the full game stats including defences, all
+buttons and filters share one text size, and the tracker
+shows your current EXP and inventory mesos as soon as Setup
+completes.
+
+### Full notes (for the GitHub release body)
+
+**MapleStory Classic Tracker 1.0.6**
+
+A companion overlay for MapleStory Classic. It watches your
+game screen and keeps a live tally of your session — current
+EXP and percent, EXP/kills/mesos per hour, drops with NPC
+values, and a to-level ETA — alongside a full Classic guide
+(builds and skills for all 25 paths, 48 quests with maps, and a
+monster/item/training finder). It only ever *reads* the
+screen: no game input, no automation, no HP/MP scanning, no
+reading of the game's memory or files, and no network traffic
+except checking for its own updates.
+
+**What is new in 1.0.6:**
+
+- Item stats cards are cleaner and complete. Each weapon or
+  gear card now shows only the class that gear belongs to,
+  laid out in the game's order: class, required level, type,
+  then the stats, with tighter spacing. The stats themselves
+  now come from the full game data, so defences and
+  everything else the item gives are listed, not just the
+  headline number.
+- Every button reads the same. Tabs, toggles, and filters
+  across the app now all use the same text size, so nothing
+  looks shrunken next to the rest.
+- Your numbers appear as soon as Setup finishes. The tracker
+  now shows your current EXP and the mesos in your inventory
+  straight away, without waiting for you to press Start.
+
+**Installing:** download the `.exe` below and run it — it
+installs per-user with no administrator prompt, brings its
+own WebView2 and Tesseract, and needs no other downloads.
+Already running the tracker? The app will offer this update
+itself (check on launch, or Settings → Check for updates),
+verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

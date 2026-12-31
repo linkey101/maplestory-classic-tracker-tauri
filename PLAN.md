@@ -878,3 +878,53 @@ the in-game tooltip stats layout) completed and verified:
   releases/latest/download/latest.json serves the 1.0.5
   manifest with a non-empty signature, and its installer URL
   (dotted GitHub-stored name) returns HTTP 200.
+
+## Release v1.0.6 (Dec 31, 2026)
+
+Release step executed after the v1.0.6 workstream (item
+stats card corrections with full equip stats, unified button
+text size, and the post-Setup preview poller in the shell)
+completed and verified:
+
+- Version bumped 1.0.5 → 1.0.6 in all four manifests
+  (package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+  frontend/src/version.ts). Suites re-run green on the bumped
+  tree before pushing: npm test 174/174, tsc clean, stress
+  256 checks / 0 failures, tracker-core cargo 72/72.
+- Release notes written to release-notes/v1.0.6.json (short +
+  person-facing body covering the stats card showing only the
+  gear's own class in Class / Req Lv / Type / Stats order with
+  the full game stats including defences, the unified button
+  and filter text size, and current EXP / inventory mesos
+  showing as soon as Setup completes).
+- Pushed via scripts/push-tauri-followup.py (dry run first):
+  23 files (including the new
+  frontend/public/data/equip-stats.json and the shell changes
+  in src-tauri/src/live.rs and lib.rs) landed as commit
+  6f74739aa680b4d6fe7e4ee872e1ab90f2951666, every pushed path
+  sha-verified against the local tree.
+- Tag tauri-v1.0.6 created on that commit. Actions run
+  53029826941: the Build and sign step SUCCEEDED (the shell
+  Rust changes compile cleanly on Windows CI), but the
+  "Generate latest.json from the .sig" step failed with a
+  PowerShell ParserError: the release notes `short` text
+  contained an apostrophe ("gear's"), which terminated the
+  single-quoted pwsh string the workflow interpolates it
+  into. Fix: the short text was reworded without an
+  apostrophe (follow-up commit
+  9200a6cc932e50a2c004f70ba5dbcec70a4a154e), the tag was
+  deleted and recreated on that commit, and Actions run
+  53030570619 succeeded end to end, every step green:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53030570619
+  LESSON for future release notes: the `short` text must
+  never contain an apostrophe (or other single-quote) — the
+  workflow embeds it in a single-quoted PowerShell string.
+  The body is safe: it travels via release-body.md.
+- Release verified: v1.0.6, title "MapleStory Classic Tracker
+  v1.0.6" (no "(Tauri)"), body = the full person-facing notes,
+  assets latest.json (1,073 B) +
+  MapleStory.Classic.Tracker_1.0.6_x64-setup.exe (7,582,639 B)
+  + its .sig (460 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.6
+  manifest with a non-empty signature (460 chars), and its
+  installer URL (dotted GitHub-stored name) returns HTTP 200.
