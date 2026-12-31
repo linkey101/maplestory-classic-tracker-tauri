@@ -1,48 +1,53 @@
-# MapleStory Classic Tracker — Tauri prototype
+# MapleStory Classic Tracker
 
-Started Dec 29, 2026, beside the Python app (v0.9.19), which stays the
-real tracker until this reaches parity. Personal use, not for sale.
-**Do not publish or share this build without Bruno's approval.**
+The Tauri/Rust version of the MapleStory Classic Tracker,
+feature-complete against the Python app (v0.9.31) per PARITY.md,
+with the Dec 30, 2026 change notes applied. Personal use and free
+sharing with friends; not for sale. Releases publish only on
+Bruno's approval.
 
-## What works today
+The tracker reads the game screen only. No HP/MP scanning, no
+auto-pot, no game input, no reading of the game's memory or
+files, and no network traffic except the update check. Same
+rules as the Python app.
 
-- Core tracker UI in the Python app's colours: Start/Pause, Reset,
-  Current EXP + percent, EXP/mesos per hour, kills estimate, to-level
-  ETA, drops list.
-- Guide with Class/Build dropdowns (25 builds, Ice/Lightning Standard
-  default) and Skills / Gear / Training / Finder / Build / Quests tabs,
-  rendered from the Python app's own `guide-data.json` (48 quests) and
-  `monsters.json` (72 monsters) plus its 1,091 guide assets, copied by
-  `scripts/sync-data.mjs` (Python data stays the source of truth).
-- Map pan/zoom on Training and Finder: drag to pan, wheel zooms at the
-  cursor 1x–4x, double-click or Reset returns to fit, pins stay glued.
-- A manual "prototype feed" stands in for the screen reader: type an
-  EXP + percent reading or a pickup line and it goes through the same
-  validation gate as Python (percent/requirement match, EXP never over
-  the level requirement, level-jump veto for decimal-shift misreads).
-- **Shadow reader** (Dec 29, 2026): Start shadow captures the game
-  window with PrintWindow (PW_RENDERFULLCONTENT, occlusion-proof,
-  validated BitBlt screen-grab fallback — same route as Python
-  v0.9.19), reads EXP by render-and-compare glyph matching ported
-  from `reader_v2.py`, and reads pickup lines via colour-mask +
-  external Tesseract with a render-and-compare (+NN) amount
-  cross-check. It only observes: shadow reads never feed the
-  session. Each manual EXP/pickup entry is scored agree / disagree /
-  no-read against the latest shadow read; promotion needs >= 98%
-  agreement over >= 200 looks. Polls every 700 ms, unchanged pickup
-  frames skip OCR. Windows-only; the web preview says so.
-- Rust `tracker-core` crate with the ported EXP table, reading gate,
-  pickup parser, session maths, and the render-and-compare reader
-  (`reader.rs`); Tauri shell exposes `load_data`,
-  `validate_reading_cmd`, `parse_pickup`, `session_read_exp`,
-  `shadow_start/stop/status`, `shadow_compare_exp/pickup` over IPC,
-  emitting `shadow-reading` events from a worker thread.
+## What works
 
-Not yet: live shadow verification on BrunoPC (needs the Windows
-build below), Auto scan discovery, Item Finder, Stats,
-Settings/Setup, compact shapes, splash, self-update, session CSV.
-No HP/MP scanning, no game input, no process memory — same rules
-as the Python app.
+- **Live screen reader** (Rust `tracker-core` + Tauri shell):
+  PrintWindow capture (occlusion-proof, validated BitBlt
+  fallback), render-and-compare glyph reading of the EXP line,
+  Tesseract OCR fallback, pickup-feed reading with fuzzy item
+  matching and meso reconciliation, per-map sessions, and Auto
+  scan discovery with a 3-capture consensus before regions are
+  saved. The reader drives the session from the first validated
+  read (the prototype's shadow-promotion gate was retired from
+  the display path in 1.0.2; per-read validation is unchanged).
+- **One-click Setup** on the main screen: runs Auto scan and the
+  data recognition in one press and reports plainly what it
+  found or why it failed. Start/Pause sits beside it, and the
+  button reads Pause while a session runs.
+- **Tracker column**: Start/Pause, Reset, Current EXP + percent,
+  inventory mesos, kills/EXP/mesos per hour (live plus rolling
+  5/15 min), TO LEVEL ETA, drops card with NPC values, session
+  chart, level-up banner (+ optional beep), sessions auto-saved
+  to `sessions-auto.csv` every 5 minutes and on stop.
+- **Guide** with Class/Build dropdowns (25 builds, Ice/Lightning
+  Standard default) and Skills / Build / Quests / Finder tabs,
+  rendered from the Python app's own data: 48 quests, 72
+  monsters, 1,402 drop entries, 917 indexed items, 1,124 guide
+  assets. Quest maps with pins from a single transform, Finder
+  with Monster / Item / Training modes, virtualized grids, class
+  sub-filters, and Training EXP/hr from your own sessions or
+  labelled estimates.
+- **Settings / Setup panels**: Tracking and App settings
+  (Advanced collapsed), calibration regions with manual fallback,
+  a Save debug snapshot button, and a first-run runtime
+  self-check (WebView2, Tesseract) in plain language.
+- **Migration**: on first run the app looks for the Python
+  tracker's data (Projects folder, then Downloads) and imports
+  config, sessions, learned digit templates and quest check-offs
+  read-only and losslessly. With no Python data it simply starts
+  fresh; nothing depends on migration having run.
 
 ## Updates
 
@@ -75,7 +80,7 @@ tagging, and the source push — is documented in RELEASES.md.
 
 ## Run it
 
-Web preview (any machine with Node; Svelte 5 + Vite since Phase 2):
+Web preview (any machine with Node; Svelte 5 + Vite):
 
 ```
 npm run dev                   # Vite dev preview, http://localhost:1420
@@ -85,8 +90,8 @@ npm run build && npm run preview   # production build, served statically
 Tests and benchmarks:
 
 ```
-npm test                      # node tests: core, config, data manifest, shell
-npm run stress                # DOM stress: 20x tab + 20x class/build switches
+npm test                      # node tests: core, config, data manifest, shell, parity wiring
+npm run stress                # DOM stress: tab/class/build switching, grid virtualization
 cargo test --manifest-path crates/tracker-core/Cargo.toml
 npm run bench
 cargo run --release --manifest-path crates/tracker-core/Cargo.toml --example bench
@@ -99,33 +104,7 @@ uses +crt-static so no VC++ runtime is needed. A first-run
 `runtime_check` self-check reports anything missing in plain
 language. Full design: RUNTIME-INSTALLER.md.
 
-Desktop build (BrunoPC, Windows) — feasibility, nothing installed
-without Bruno's approval: the shell type-checks for
-`x86_64-pc-windows-msvc` including tests (build box, Dec 29, 2026;
-needs `llvm-rc` on PATH there). No .exe yet because linking needs
-the MSVC toolchain on Windows. On BrunoPC it needs, if not already
-present: Rust (rustup, MSVC host), Visual Studio Build Tools with
-the C++ workload (linker + Windows SDK), WebView2 runtime (ships
-with Windows 11), the Tauri CLI (`cargo install tauri-cli
---version "^2"`), and Tesseract OCR for pickup lines (already
-installed for the Python tracker). Then from this folder
-`cargo tauri dev` for a live shadow test or `cargo tauri build`
-for an NSIS installer. First live check: game visible, Start
-shadow, confirm the panel names PrintWindow and reads EXP agreeing
-with the Python tracker.
-
-## Performance snapshot (Dec 29, 2026, Linux build box)
-
-Same work, three runtimes. Guide/monster JSON load and Finder search
-are a wash; the hot validation loop is where Rust pulls away.
-
-| Work | Python | JS (webview) | Rust |
-|---|---|---|---|
-| Load guide+monsters JSON | 10.0 ms | 9.6 ms | — |
-| Finder search ×1000 | 3.6 ms | 3.2 ms | — |
-| Parse pickup line ×100k | — | 33.8 ms | 12.2 ms |
-| Validate EXP reading ×10k | — | 27.5 ms | 2.9 ms |
-
-The real win to measure next is capture + OCR frame cost and UI
-redraw under resize, where Tk canvas redraws are the Python app's
-known pain. That needs the Windows reader (ARCHITECTURE.md).
+Desktop builds are produced by the GitHub Actions release
+workflow (windows-latest) — see RELEASES.md. A local BrunoPC
+build package exists as a fallback for unsigned test builds; it
+is not the release route.

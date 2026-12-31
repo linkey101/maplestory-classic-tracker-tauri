@@ -53,11 +53,14 @@ test('note 1: app columns shrink instead of pushing the guide off-screen', () =>
   assert.ok(css.includes('overflow-x: clip'), 'shell overflow guard missing');
 });
 
-test('note 1: manual feed inputs share the row instead of overflowing it', () => {
+test('note 1: controls row children shrink instead of overflowing it (was the feed row)', () => {
+  // The Manual Feed this test originally guarded was removed
+  // in 1.0.2 (change note I); the controls row that replaced
+  // it keeps the same shrink discipline.
   const col = read('../frontend/src/TrackerColumn.svelte');
-  assert.ok(col.includes('class="grow" bind:value={expInput}'), 'EXP input not flexible');
-  assert.ok(col.includes('class="grow" bind:value={pctInput}'), 'percent input not flexible');
-  assert.ok(col.includes('.row .grow { flex: 1; min-width: 0; }'));
+  assert.ok(col.includes('.row { display: flex; gap: 8px; align-items: center; min-width: 0; }'));
+  assert.ok(col.includes('.row .btn { flex: none; }'));
+  assert.ok(col.includes('.controls .muted { min-width: 0; overflow-wrap: break-word; }'));
 });
 
 test('note 1: flex model leaves a usable guide at 760px and 1200px', () => {

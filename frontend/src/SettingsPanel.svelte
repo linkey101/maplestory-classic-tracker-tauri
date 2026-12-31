@@ -5,29 +5,32 @@
   // settings are trimmed from the Tauri app on purpose (their
   // config keys still round-trip untouched).
   import { cfg, persistConfig, ui } from './state.svelte';
-  import { inTauri } from './tauri';
+  import { inTauri, setAlwaysOnTop } from './tauri';
   import { checkForUpdates } from './updater';
   import { APP_VERSION } from './version';
   import Icon from './Icon.svelte';
 
   let advancedOpen = $state(false);
-
-  interface TauriWindowApi {
-    getCurrentWindow(): { setAlwaysOnTop(v: boolean): Promise<void> };
-  }
+  let savedNote = $state('');
 
   function setBool(key: 'auto_detect' | 'auto_meso' | 'auto_regions' | 'level_sound' | 'update_notifications' | 'always_on_top', value: boolean) {
     cfg.value.settings[key] = value;
     persistConfig();
     if (key === 'always_on_top' && inTauri()) {
-      const api = (window as unknown as { __TAURI__?: { window?: TauriWindowApi } }).__TAURI__?.window;
-      api?.getCurrentWindow().setAlwaysOnTop(value).catch(() => {});
+      // 1.0.2 audit: this call used to optional-chain through
+      // the bridge and swallow rejections, so the toggle could
+      // look on while the window never changed. Failures now
+      // surface next to the update check line.
+      setAlwaysOnTop(value).catch((e) => {
+        ui.updateNote = 'Always on top could not be applied: ' + e;
+      });
     }
   }
 
   function setField(key: string, value: string) {
     cfg.value.fields[key] = value;
     persistConfig();
+    savedNote = 'Saved';
   }
 </script>
 
@@ -76,9 +79,12 @@
         <label>Poll interval (ms)
           <input inputmode="numeric" value={cfg.value.fields.poll_ms ?? '300'}
             onchange={e => setField('poll_ms', e.currentTarget.value)} /></label>
+        {#if savedNote}<span class="muted">{savedNote}</span>{/if}
       </div>
     {/if}
   </div>
+
+  {#if ui.persistError}<div class="muted">{ui.persistError}</div>{/if}
 </div>
 
 <style>

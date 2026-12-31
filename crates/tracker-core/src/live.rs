@@ -2,13 +2,25 @@
 //! the Python app's `worker_loop`, `_read_*_part` methods and
 //! `handle_reading`.
 //!
-//! Driving model (Phase 5): the full reference chain
-//! (render -> template -> OCR) drives the session until the
-//! shadow promoter earns promotion (>= 98% agreement over
-//! >= 200 looks, gate logic unchanged); from then on the
-//! render reader drives directly and keeps revalidating every
-//! 20th poll, with demotion back to the reference chain.
-//! Shadow mode remains available throughout.
+//! Driving model (1.0.2, matching the Python app): the
+//! render-and-compare reader is the primary reader and drives
+//! the session from the very first poll, exactly as in Python.
+//! The template/OCR chain is the fallback for frames the
+//! render reader cannot read. Per-read validation (the
+//! confirmation gate, candidate agreement, ExpTracker vetoes)
+//! is unchanged.
+//!
+//! History: Phase 5 originally drove the session from the
+//! template/OCR chain until a shadow promoter earned promotion
+//! (>= 98% agreement over >= 200 looks). On a fresh install
+//! (seed templates only) the fallback chain is weak, agreement
+//! stayed low, promotion never landed, and the user saw a dead
+//! tracker while the engine logged sessions (Bruno, Dec 30,
+//! 2026). The promoter is kept as a diagnostics recorder only:
+//! it still observes agreement on sampled polls and its stats
+//! ride the snapshot/debug output, but it never gates which
+//! reading drives the session. The separate shadow mode
+//! (shadow.rs) remains available and unchanged.
 //!
 //! Session mutation happens ONLY from validated reads: EXP
 //! comes from the EXP bar through ExpTracker; pickup EXP lines
@@ -130,7 +142,13 @@ pub struct LiveSettings {
     pub idle_timeout: f64,
     pub auto_meso: bool,
     pub auto_regions: bool,
+    /// Run the diagnostics comparison (fallback chain vs
+    /// render reader) on sampled polls. Display path only;
+    /// never gates the session (1.0.2).
     pub reader_shadow: bool,
+    /// Legacy config key, kept for file compatibility. Before
+    /// 1.0.2 it latched the promotion gate; the render reader
+    /// now drives from the start, so nothing reads it.
     pub shadow_promoted: bool,
     pub monster_exp: f64,
     pub kill_mode: String,
@@ -171,6 +189,9 @@ pub struct PollOutcome {
     pub credited_events: Vec<PickupEvent>,
     pub meso_accepted: bool,
     pub map_changed: Option<(Option<String>, String, bool)>,
+    /// Legacy promotion edges: never set since 1.0.2 (the
+    /// promoter is diagnostics-only; see the module docs).
+    /// Kept so the shell's outcome handling stays total.
     pub promoted_now: bool,
     pub demoted: bool,
     pub shadow_slow_off: bool,
@@ -233,7 +254,11 @@ impl Default for LiveEngine {
 
 impl LiveEngine {
     pub fn new(settings: LiveSettings, towns: &[String]) -> LiveEngine {
-        let promoted = settings.shadow_promoted;
+        // 1.0.2: the render reader is the driving reader from
+        // the start (the Python model), so `promoted` is a
+        // constant true kept for snapshot compatibility; the
+        // promoter's agreement stats are diagnostics only.
+        let promoted = true;
         LiveEngine {
             settings,
             exp_tracker: ExpTracker::default(),
@@ -501,8 +526,6 @@ impl LiveEngine {
         let render_ms = started.elapsed().as_secs_f64() * 1000.0;
         outcome.render_ms = render_ms;
         let shadow_on = self.settings.reader_shadow;
-        let revalidate = self.promoted && shadow_on && self.poll_count % 20 == 0;
-        let shadow_sample = shadow_on && !self.promoted && self.poll_count % 4 == 0;
         if render_ms > 150.0 {
             self.shadow_slow += 1;
             if self.shadow_slow >= 5 && shadow_on {
@@ -511,11 +534,34 @@ impl LiveEngine {
         } else if render_ms < 60.0 {
             self.shadow_slow = 0;
         }
-        if self.promoted && render.is_some() && !revalidate {
-            let reading = render.unwrap();
+        // The render reader drives whenever it reads the bar
+        // (1.0.2, the Python model). On sampled polls the
+        // fallback chain also runs and the promoter records
+        // agreement as diagnostics only; its verdict never
+        // changes which reading is used.
+        if let Some(reading) = render {
+            if shadow_on && self.poll_count % 4 == 0 {
+                let (old, learned) = read_exp_image(&image, templates, level, ocr);
+                outcome.templates_learned += learned;
+                let old_key: Option<ReadingPair> =
+                    if old.exp.is_some() || old.percent.is_some() {
+                        Some((old.exp, old.percent))
+                    } else {
+                        None
+                    };
+                let new_key: Option<ReadingPair> = Some((reading.exp, reading.percent));
+                self.promoter.observe(
+                    old_key.as_ref(),
+                    new_key.as_ref(),
+                    Some(render_ms),
+                    false,
+                );
+            }
             self.last_exp_reading = Some(reading.clone());
             return (reading, false);
         }
+        // Fallback: the template/OCR chain, with the manual
+        // region retry, exactly as before.
         let (mut old, learned) = read_exp_image(&image, templates, level, ocr);
         outcome.templates_learned += learned;
         if old.exp.is_none() {
@@ -530,28 +576,8 @@ impl LiveEngine {
                 }
             }
         }
-        if shadow_sample || revalidate {
-            let old_key: Option<ReadingPair> = if old.exp.is_some() || old.percent.is_some() {
-                Some((old.exp, old.percent))
-            } else {
-                None
-            };
-            let new_key: Option<ReadingPair> =
-                render.as_ref().map(|r| (r.exp, r.percent));
-            let was_promoted = self.promoted;
-            self.promoter.observe(old_key.as_ref(), new_key.as_ref(), Some(render_ms), false);
-            let stats = self.promoter.stats();
-            if stats.promoted && !was_promoted {
-                self.promoted = true;
-                outcome.promoted_now = true;
-            } else if was_promoted && !stats.promoted {
-                self.promoted = false;
-                outcome.demoted = true;
-            }
-        }
-        let result = if self.promoted && render.is_some() { render.unwrap() } else { old };
-        self.last_exp_reading = Some(result.clone());
-        (result, false)
+        self.last_exp_reading = Some(old.clone());
+        (old, false)
     }
 
     fn read_pickup_part(
@@ -1233,12 +1259,11 @@ mod tests {
 
     #[test]
     fn live_poll_credits_exp_from_render() {
-        // With promotion persisted (a returning user's config),
-        // the render reader drives: EXP is credited from the bar
-        // only, through the full gate/tracker path.
+        // Default settings, fresh install: the render reader
+        // drives from the first poll (1.0.2). EXP is credited
+        // from the bar only, through the full gate/tracker path.
         let mut settings = LiveSettings::default();
         settings.monster_exp = 12.0;
-        settings.shadow_promoted = true;
         let mut engine = LiveEngine::new(settings, &[]);
         let mut templates = TemplateMap::new();
         let known = KnownItems::new(&[]);
@@ -1266,38 +1291,63 @@ mod tests {
     }
 
     #[test]
-    fn promotion_wiring_promotes_after_200_agreeing_looks() {
-        // Pre-promotion the reference chain (template/OCR) drives
-        // and the render reader only shadows; after >= 200
-        // agreeing sampled looks the engine promotes and the
-        // render reader takes over. The OCR stub stands in for
-        // Tesseract (absent on this Linux box); its output is
-        // parsed by the same Python-verified parse_exp_text.
+    fn render_reader_drives_from_the_first_poll() {
+        // Regression test for the Dec 30, 2026 dead-display bug:
+        // default settings (shadow_promoted false, seed
+        // templates only) must still credit EXP immediately,
+        // because the render reader drives from the start. The
+        // OCR stub stands in for Tesseract (absent on this
+        // Linux box); its output is parsed by the same
+        // Python-verified parse_exp_text.
+        let mut engine = LiveEngine::default();
+        engine.settings.monster_exp = 12.0;
+        assert!(!engine.settings.shadow_promoted);
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let ocr = FixedOcr("EXP 100 [1.13%]");
+        let frame = exp_frame("EXP 100 [1.13%]", 255);
+        let (regions, window) = exp_regions(&frame);
+        let manual = HashMap::new();
+        engine.poll(&frame, window, &regions, &manual, &mut templates,
+                    &ocr, &known, &[], 2000.0, true);
+        assert_eq!(engine.exp_tracker.last_exp, Some(100));
+        let frame2 = exp_frame("EXP 124 [1.40%]", 255);
+        let out = engine.poll(&frame2, window, &regions, &manual, &mut templates,
+                              &ocr, &known, &[], 2000.7, true);
+        assert!(out.exp_accepted, "second read must accept without any promotion");
+        assert_eq!(engine.exp_tracker.gained, 24);
+        assert_eq!(engine.kill_count(), 2.0);
+    }
+
+    #[test]
+    fn promoter_is_diagnostics_only_and_never_gates() {
+        // The fallback chain DISAGREES with the render reader
+        // on every look (OCR stub reads a different EXP). The
+        // promoter records the disagreement, but the session
+        // still follows the render reader exactly — agreement
+        // can no longer starve the display.
         let mut engine = LiveEngine::default();
         engine.settings.monster_exp = 12.0;
         let mut templates = TemplateMap::new();
         let known = KnownItems::new(&[]);
-        let ocr = FixedOcr("EXP 100 [1.13%]");
+        let ocr = FixedOcr("EXP 999 [11.28%]");
         let frame_a = exp_frame("EXP 100 [1.13%]", 255);
         let frame_b = exp_frame("EXP 100 [1.13%]", 254);
         let (regions, window) = exp_regions(&frame_a);
         let manual = HashMap::new();
-        let mut now = 2000.0;
-        for i in 0..820 {
+        let mut now = 3000.0;
+        for i in 0..8 {
             let frame = if i % 2 == 0 { &frame_a } else { &frame_b };
             engine.poll(frame, window, &regions, &manual, &mut templates,
                         &ocr, &known, &[], now, true);
             now += 0.7;
-            if engine.promoted {
-                break;
-            }
         }
-        assert!(engine.promoted, "promoter must promote after 200 agreeing looks");
-        // Now the render reader drives: baseline, then +24.
-        let frame2 = exp_frame("EXP 124 [1.40%]", 255);
-        engine.poll(&frame2, window, &regions, &manual, &mut templates,
-                    &ocr, &known, &[], now + 0.7, true);
-        assert_eq!(engine.exp_tracker.gained, 24);
+        assert_eq!(engine.exp_tracker.last_exp, Some(100),
+                   "render reader drives even when the fallback chain disagrees");
+        let stats = engine.promoter.stats();
+        assert!(stats.looks > 0, "promoter still records diagnostic looks");
+        assert!(stats.disagreements > 0, "the disagreement is recorded, not acted on");
+        assert!(engine.promoted, "promoted is a constant true since 1.0.2");
     }
 
     struct FeedOcr {
@@ -1324,8 +1374,7 @@ mod tests {
         // Phase 6 wiring: credited pickup EXP lines vote in
         // the MonsterDetector; after 3 consistent kills the
         // verdict applies (monster EXP drives kill maths).
-        let mut settings = LiveSettings::default();
-        settings.shadow_promoted = true;
+        let settings = LiveSettings::default();
         let mut engine = LiveEngine::new(settings, &[]);
         let text = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),

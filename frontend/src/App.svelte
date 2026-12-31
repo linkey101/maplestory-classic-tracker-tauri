@@ -5,7 +5,7 @@
   import { inTauri, invoke } from './tauri';
   import {
     bump, cfg, loadConfig, loadSessionRows, npcData, pendingBuildId,
-    resetSession, selectBuild, session, setGuideOpen, toggleStart, ui,
+    resetSession, selectBuild, session, setGuideOpen, ui,
   } from './state.svelte';
   import {
     checkForUpdates, dismissUpdate, installPendingUpdate, launchUpdateCheck,
@@ -135,8 +135,12 @@
     const lv = ui.liveSnapshot?.level ?? session.level;
     return lv ? `Lv ${lv}` : 'Lv —';
   });
-  const characterName = $derived(cfg.value.fields.character || guide?.character || 'BadFrog');
-  const className = $derived(cfg.value.fields.job || guide?.class || '');
+  // The header identity is the USER's character (config
+  // fields, set by Auto scan or in Setup). The guide data's
+  // sample character is not a fallback: a fresh install must
+  // not greet its owner with someone else's name (1.0.2).
+  const characterName = $derived(cfg.value.fields.character || 'Character');
+  const className = $derived(cfg.value.fields.job || '');
   const mapName = $derived(ui.liveSnapshot?.map ?? '');
 
   function openPanel(panel: 'settings' | 'setup') {
@@ -147,7 +151,11 @@
   function resetAll() {
     ui.menuOpen = false;
     resetSession();
-    if (inTauri()) invoke('live_reset').catch(() => {});
+    if (inTauri()) {
+      invoke('live_reset').catch((e) => {
+        ui.updateNote = 'Session reset failed on the reader side: ' + e;
+      });
+    }
   }
 
   function checkUpdates() {
@@ -166,8 +174,9 @@
     {#if ui.updateNote}<span class="muted">{ui.updateNote}</span>{/if}
     <button class="btn ghost" onclick={() => setGuideOpen(!ui.guideOpen)}>
       <Icon name="guide" />Guide</button>
-    <button class="btn primary" onclick={toggleStart}>
-      <Icon name={session.running ? 'pause' : 'play'} size={14} />{session.running ? 'Pause' : 'Start'}</button>
+    <!-- No Start/Pause here (1.0.2, change note J): the one
+         main-screen Start/Pause sits in the tracker column
+         beside the Setup button. -->
     <div class="menu-wrap">
       <button class="btn ghost" aria-label="Menu" onclick={() => (ui.menuOpen = !ui.menuOpen)}>
         <Icon name="menu" /></button>

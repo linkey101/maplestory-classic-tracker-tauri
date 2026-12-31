@@ -35,8 +35,14 @@
 #      set, emitting "<installer>.sig" beside the installer).
 #   3. Generates latest.json from that .sig (same generator the
 #      app-side tests exercise: scripts/latest-json.mjs).
-#   4. Creates a release v<version> on THIS repo and uploads
-#      the installer, the .sig and latest.json. The installed
+#   4. Creates a release v<version> on THIS repo, titled
+#      "MapleStory Classic Tracker v<version>", and uploads
+#      the installer, the .sig and latest.json. The release
+#      body and the latest.json notes come from
+#      release-notes/v<version>.json in the tagged tree (the
+#      workflow fails if that file is missing — draft the
+#      notes in RELEASES.md first, then mirror them into the
+#      JSON). The installed
 #      app polls this repo's
 #      releases/latest/download/latest.json (endpoint pinned in
 #      tauri.conf.json), verifies the signature against the
@@ -118,6 +124,26 @@ jobs:
           }
           Write-Host "All manifests agree on $v"
 
+      - name: Load release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $version = '${{ steps.tag.outputs.version }}'
+          $path = "release-notes/v$version.json"
+          if (-not (Test-Path $path)) {
+            throw "No release notes file at $path. Draft the notes in RELEASES.md and add this file before releasing."
+          }
+          $doc = Get-Content $path -Raw | ConvertFrom-Json
+          if ($doc.version -ne $version) {
+            throw "Release notes file is for $($doc.version), but the tag is $version."
+          }
+          if (-not $doc.short -or -not $doc.body) {
+            throw "Release notes file needs non-empty 'short' and 'body' fields."
+          }
+          Set-Content -Path 'release-body.md' -Value $doc.body -Encoding utf8
+          "short=$($doc.short)" >> $env:GITHUB_OUTPUT
+          Write-Host "Release notes loaded for $version"
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -169,7 +195,7 @@ jobs:
         shell: pwsh
         run: |
           $version = '${{ steps.tag.outputs.version }}'
-          $notes = 'MapleStory Classic Tracker ' + $version + ' (Tauri).'
+          $notes = '${{ steps.notes.outputs.short }}'
           node scripts/generate-latest-json.mjs `
             --version $version `
             --installer "$env:installer" `
@@ -183,12 +209,8 @@ jobs:
           # No repository/token overrides: defaults are this
           # repo and the job's GITHUB_TOKEN (contents: write).
           tag_name: v${{ steps.tag.outputs.version }}
-          name: MapleStory Classic Tracker v${{ steps.tag.outputs.version }} (Tauri)
-          body: |
-            Tauri build of MapleStory Classic Tracker ${{ steps.tag.outputs.version }}.
-
-            Installed Tauri apps update to this automatically
-            (check on launch, or Settings → Check for updates).
+          name: MapleStory Classic Tracker v${{ steps.tag.outputs.version }}
+          body_path: release-body.md
           draft: false
           prerelease: false
           # No files here: the release is created first so the

@@ -1,7 +1,10 @@
 //! Live mode (Phase 5): tracker-core's LiveEngine drives the
-//! session from validated screen reads, behind the shadow
-//! promotion gate (>= 98% agreement over >= 200 looks). Shadow
-//! mode (shadow.rs) remains available and unchanged.
+//! session from validated screen reads. Since 1.0.2 the
+//! render reader drives from the first poll (the Python
+//! model); the old shadow promotion gate no longer gates the
+//! session (it is diagnostics only — see tracker-core's
+//! live.rs). Shadow mode (shadow.rs) remains available and
+//! unchanged.
 //!
 //! The worker captures with PrintWindow (+ BitBlt fallback),
 //! resolves regions from the hand-owned config, and polls the
@@ -139,8 +142,14 @@ pub struct RatesView {
 #[derive(Debug, Clone, Serialize)]
 pub struct DropsView {
     pub total_items: i64,
-    /// Top drops by count (Python sorted_drops(4)).
+    /// Top drops by count (Python sorted_drops(4)). Serialized
+    /// under the frontend's names (`items`, `last_drop`): the
+    /// 1.0.1 build sent `top`/`last_name` while the UI read
+    /// `items`/`last_drop`, so the Drops card dereferenced
+    /// undefined and the live view broke (1.0.2 fix).
+    #[serde(rename = "items")]
     pub top: Vec<(String, i64)>,
+    #[serde(rename = "last_drop")]
     pub last_name: String,
     pub last_qty: i64,
 }
@@ -149,7 +158,11 @@ pub struct DropsView {
 pub struct DetectionView {
     pub state: String,
     pub message: String,
+    /// Serialized as `name` (the frontend's field); 1.0.1 sent
+    /// `monster_name`, so the detected monster never showed.
+    #[serde(rename = "name")]
     pub monster_name: Option<String>,
+    pub manual: bool,
     pub effective_exp: f64,
 }
 
@@ -200,7 +213,11 @@ impl LiveSnapshot {
         LiveSnapshot {
             running: false,
             error,
-            promoted: false,
+            // No promotion gate exists since 1.0.2: the reader
+            // drives the session from the first poll, so even
+            // the idle snapshot reports promoted (the promoter
+            // view below stays honest diagnostics).
+            promoted: true,
             promoter: PromoterView {
                 looks: 0,
                 agreements: 0,
@@ -238,6 +255,7 @@ impl LiveSnapshot {
                 state: "unknown".into(),
                 message: String::new(),
                 monster_name: None,
+                manual: false,
                 effective_exp: 0.0,
             },
             recent_gains: Vec::new(),
@@ -478,6 +496,7 @@ fn snapshot_from_engine(engine: &mut LiveEngine, now: f64, level_up: bool) -> Li
             state: detection.state.clone(),
             message: detection.message.clone(),
             monster_name: engine.detected_name.clone(),
+            manual: detection.state == "manual",
             effective_exp: detection.effective_exp,
         },
         recent_gains: Vec::new(),
@@ -645,7 +664,12 @@ pub fn start(
                     live.last_snapshot = Some(snap.clone());
                     drop(live);
                     if autosave_due {
-                        let _ = save_session(&app, &state, true);
+                        if let Err(error) = save_session(&app, &state, true) {
+                            if let Ok(mut live) = state.lock() {
+                                live.last_error =
+                                    Some(format!("session autosave failed: {error}"));
+                            }
+                        }
                     }
                     if let Some(templates_copy) = learned_templates {
                         save_templates(&app, &templates_copy);
@@ -817,8 +841,14 @@ pub fn stop(
 ) -> String {
     running.store(false, Ordering::SeqCst);
     // Python close(): save_session(autosave=True) on the way out.
-    let _ = save_session(app, state, true);
-    if let Ok(live) = state.lock() {
+    // The command keeps its String signature, so a save failure
+    // is recorded where live_status surfaces it instead of
+    // vanishing.
+    let save_error = save_session(app, state, true).err();
+    if let Ok(mut live) = state.lock() {
+        if let Some(error) = save_error {
+            live.last_error = Some(format!("session save on stop failed: {error}"));
+        }
         if let Some(engine) = &live.engine {
             persist_promotion(app, engine.promoted);
         }
@@ -851,6 +881,9 @@ pub struct AutoScanResult {
     pub items: Vec<serde_json::Value>,
     pub discovered_saved: usize,
     pub cleared_manual: Vec<String>,
+    /// Character name the scan applied to the config fields,
+    /// when identity detection produced one (1.0.2).
+    pub identity_applied: Option<String>,
 }
 
 /// One Auto scan (v0.9.19 hardening lives in tracker-core):
@@ -887,8 +920,8 @@ pub fn run_scan(
         manual_regions: manual.clone(),
         discovered_relative: discovered.clone(),
         known_maps: &data.known_maps,
-        character: fields["character_name"].as_str().unwrap_or("").to_string(),
-        job: fields["class"].as_str().unwrap_or("").to_string(),
+        character: fields["character"].as_str().unwrap_or("").to_string(),
+        job: fields["job"].as_str().unwrap_or("").to_string(),
     };
     let ocr = TesseractOcr;
     let window = win;
@@ -962,6 +995,20 @@ pub fn run_scan(
             }
         }
     }
+    // Identity (1.0.2): Python's Auto scan writes the detected
+    // character name + class into the fields; the port computed
+    // `identity_apply` but never applied it, so a fresh user's
+    // scan found their character and silently kept nothing.
+    if let Some((name, job)) = &outcome.identity_apply {
+        if let Some(fields) = new_cfg["fields"].as_object_mut() {
+            if let Some(name) = name {
+                fields.insert("character".into(), serde_json::json!(name));
+            }
+            if !job.is_empty() {
+                fields.insert("job".into(), serde_json::json!(job));
+            }
+        }
+    }
     config::save(app, &new_cfg)?;
     let items = outcome
         .items
@@ -983,6 +1030,10 @@ pub fn run_scan(
         items,
         discovered_saved: outcome.discovered_relative.len(),
         cleared_manual: outcome.clear_manual.clone(),
+        identity_applied: outcome
+            .identity_apply
+            .as_ref()
+            .and_then(|(name, _)| name.clone()),
     })
 }
 

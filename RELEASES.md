@@ -44,9 +44,11 @@ retired: nothing points at it any more.
 1. Bruno (or Jarvis, on Bruno's go-ahead) bumps the version in
    all four places, together: `package.json`,
    `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
-   `frontend/src/version.ts`. The Tauri line is strict semver
-   from 1.0.0; the first Actions release is 1.0.1 (1.0.0 was
-   the BrunoPC local build, never published).
+   `frontend/src/version.ts`, and adds
+   `release-notes/v<version>.json` with the person-facing
+   notes (drafted at the bottom of this file). The Tauri line
+   is strict semver from 1.0.0; the first Actions release is
+   1.0.1 (1.0.0 was the BrunoPC local build, never published).
 2. The version bump is pushed to the Tauri repo (Git Data API
    route, below), and a tag `tauri-v<version>` (e.g.
    `tauri-v1.0.1`) is created on that commit. Pushing the tag
@@ -157,3 +159,66 @@ and the manifest the app polls. The last Phase 7 exit
 criterion — an installed app completing the round trip
 (check → download → signature verify → install → restart)
 against that signed release — is proven on BrunoPC.
+
+## Release notes — v1.0.2 (drafted Dec 30, 2026)
+
+As of v1.0.2 the pipeline reads its notes from a file: the
+workflow loads `release-notes/v<version>.json` from the
+tagged tree (failing loudly if it is missing or its version
+drifts), uses its `short` field as the `latest.json` notes,
+its `body` field as the GitHub release body, and titles the
+release plainly `MapleStory Classic Tracker v<version>` —
+the "(Tauri)" suffix is gone, since the release page is what
+friends see. The notes below are the drafting home; the JSON
+file mirrors them and a test pins the two together by
+version. For future releases: draft here, then add the new
+`release-notes/v<version>.json` before tagging.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.2: the live tracker now updates
+on screen as you play, your Python tracker data imports on
+first run, and a one-click Setup button handles calibration.
+
+### Full notes (for the GitHub release body)
+
+**MapleStory Classic Tracker 1.0.2**
+
+A companion overlay for MapleStory Classic. It watches your
+game screen and keeps a live tally of your session — current
+EXP and percent, EXP/kills/mesos per hour, drops with NPC
+values, and a to-level ETA — alongside a full Classic guide
+(builds and skills for all 25 paths, 48 quests with maps, and a
+monster/item/training finder). It only ever *reads* the
+screen: no game input, no automation, no HP/MP scanning, no
+reading of the game's memory or files, and no network traffic
+except checking for its own updates.
+
+**What is fixed in 1.0.2** (over the 1.0.1 first release):
+
+- The live display now updates as you play. In 1.0.1 the
+  reader could watch and log a session without ever driving
+  the numbers on screen; the reader now drives the display
+  from the first good read, like the Python tracker does.
+- Your existing data comes with you. On first run the app now
+  finds the Python tracker's data folder (Projects, then
+  Downloads) and imports your character, quest check-offs,
+  learned digit templates and session history. Fresh installs
+  with no old data simply start clean.
+- One-click Setup. The old Manual Feed is gone; a Setup
+  button beside Start/Pause runs the full Auto scan and data
+  recognition in one press and tells you plainly what it
+  found or what went wrong. Buttons throughout Setup and
+  Settings now report their results instead of failing
+  silently.
+- Start/Pause sits on the main screen and reads Pause while
+  a session is running, so the state is always visible.
+
+**Installing:** download the `.exe` below and run it — it
+installs per-user with no administrator prompt, brings its
+own WebView2 and Tesseract, and needs no other downloads.
+Already on 1.0.1? The app will offer this update itself
+(check on launch, or Settings → Check for updates), verify
+its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

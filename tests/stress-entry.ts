@@ -309,5 +309,32 @@ export async function runStress(): Promise<StressResult> {
   check(document.querySelector('.splash') === null, 'phase7: splash cover still present after load');
   check(document.querySelector('.update-banner') === null, 'phase7: update banner visible without a check');
 
+  // ---- 1.0.2 (change notes I + J): the main screen carries
+  // exactly one Start/Pause and the one-click Setup button,
+  // side by side in the tracker column; the Manual Feed is
+  // gone; in the web preview (no Tauri) both buttons answer
+  // with a visible message instead of failing silently.
+  const allText = () => document.body.textContent ?? '';
+  check(!allText().includes('Manual feed'), '1.0.2: Manual Feed still rendered');
+  const startBtns = [...document.querySelectorAll<HTMLButtonElement>('button')]
+    .filter(b => ['Start', 'Pause'].includes(b.textContent?.trim() ?? ''));
+  check(startBtns.length === 1, '1.0.2: expected exactly one Start/Pause button, got ' + startBtns.length);
+  const setupBtn = [...document.querySelectorAll<HTMLButtonElement>('button')]
+    .find(b => b.textContent?.trim() === 'Setup');
+  check(!!setupBtn, '1.0.2: Setup button missing from the main screen');
+  check(!!startBtns[0] && !!setupBtn && startBtns[0].parentElement === setupBtn.parentElement,
+    '1.0.2: Start and Setup are not side by side in one row');
+  check(startBtns[0]?.textContent?.trim() === 'Start', '1.0.2: idle Start/Pause label is not Start');
+  setupBtn?.click();
+  await sleep(30);
+  check(allText().includes('Setup needs the desktop app on Windows'),
+    '1.0.2: Setup click gave no visible result in the preview');
+  startBtns[0]?.click();
+  await sleep(30);
+  check(allText().includes('Live reading needs the desktop app on Windows'),
+    '1.0.2: Start click gave no visible result in the preview');
+  check(startBtns[0]?.textContent?.trim() === 'Start',
+    '1.0.2: Start label flipped without a live session');
+
   return { ok: failures.length === 0, checks, failures: failures.slice(0, 12), tabsSeen, maxLatencyMs };
 }

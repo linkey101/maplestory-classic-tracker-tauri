@@ -75,7 +75,7 @@ execFileSync('python3', [
   HELPER, 'create-release',
   '--repo', RELEASES_REPO,
   '--tag', 'v' + version,
-  '--title', `MapleStory Classic Tracker v${version} (Tauri)`,
+  '--title', `MapleStory Classic Tracker v${version}`,
   '--notes', notes,
   '--file', installer,
   '--file', sigPath,

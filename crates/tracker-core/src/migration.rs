@@ -1,17 +1,29 @@
-//! First-run migration from Bruno's Python install (Phase 6).
+//! First-run migration from the Python install (Phase 6,
+//! reworked in 1.0.2).
 //!
 //! Reads the Python data folder READ-ONLY (config, sessions,
 //! quest check-offs live inside the config, digit templates)
-//! and copies it into the Tauri app-data folder:
+//! and merges it into the Tauri app-data folder:
 //!
-//! - config is copied verbatim (same JSON schema both sides);
+//! - config lands in the file the Tauri app actually loads
+//!   (`tracker-config.json`, APP_CONFIG_NAME). The Phase 6
+//!   original wrote it under the Python file name
+//!   (`auto-tracker-config.json`), which the app never reads —
+//!   the Dec 30, 2026 "migration did not import" bug. When the
+//!   app config is still fresh (no character fields, no quest
+//!   check-offs, no known level) the Python fields, quest
+//!   check-offs, known level and region maps are imported into
+//!   it; a config the user has already made their own is never
+//!   clobbered (unless `force` is set);
 //! - sessions merge by (session_id, saved_at) so a re-run
 //!   never duplicates a row;
 //! - templates merge by exact grid identity, LOSSLESS: the
 //!   raw JSON maps are unioned per digit rather than passing
 //!   through the template store (whose load caps each digit
 //!   at 16 templates and whose save would drop the rest).
-//!   Duplicate grids keep one copy.
+//!   The union keeps, per distinct grid, the larger of the
+//!   two copy counts, so no source copy is ever dropped and
+//!   re-runs add nothing.
 //!
 //! The report is computed from the TARGET side after the
 //! merge, so `verified` means the migrated data itself checks
@@ -25,7 +37,11 @@ use serde::Serialize;
 
 use crate::session::{parse_session_rows, spot_rankings, write_session_csv, SessionRow, SpotRanking};
 
+/// File name inside the PYTHON data folder.
 pub const CONFIG_NAME: &str = "auto-tracker-config.json";
+/// File name the TAURI app loads its config from (the shell's
+/// config.rs CONFIG_FILE_NAME; the two must stay equal).
+pub const APP_CONFIG_NAME: &str = "tracker-config.json";
 pub const SESSIONS_NAME: &str = "sessions-auto.csv";
 pub const TEMPLATES_NAME: &str = "digit-templates.json";
 
@@ -71,6 +87,10 @@ pub struct MigrationReport {
     pub templates: TemplatesSummary,
     pub imported_session_rows: usize,
     pub imported_templates: usize,
+    /// True when the Python config's fields/quest data were
+    /// imported into the app's own config file (verbatim copy
+    /// onto a missing file, or a merge into a still-fresh one).
+    pub config_imported: bool,
     /// Parts skipped (with reasons), e.g. a config copy on a
     /// merge-only re-run.
     pub skipped: Vec<String>,
@@ -185,8 +205,15 @@ fn summarize_templates_raw(text: &str) -> TemplatesSummary {
     }
 }
 
-/// Union two raw template files per digit, dropping exact
-/// duplicate grids. Returns the merged text.
+/// Union two raw template files per digit, LOSSLESSLY: for
+/// each distinct grid the result keeps the LARGER of the two
+/// copy counts (a max-multiplicity union). The Phase 6
+/// original kept one copy of each grid, which silently
+/// dropped 18 duplicate entries from Bruno's real file on the
+/// merge path (the verbatim-copy path masked it in tests);
+/// duplicates in the source are preserved, target-only grids
+/// are preserved, and a re-run adds nothing (idempotent).
+/// Returns the merged text.
 fn merge_templates_raw(existing: &str, incoming: &str) -> String {
     let mut merged = templates_map_of(existing);
     let incoming_map = templates_map_of(incoming);
@@ -197,8 +224,34 @@ fn merge_templates_raw(existing: &str, incoming: &str) -> String {
         if let (serde_json::Value::Array(have), serde_json::Value::Array(add)) =
             (&mut *entry, &grids)
         {
+            // Occurrence counts in the target so far, and how
+            // many of each grid the incoming side has presented
+            // up to now; append only past the target's count.
+            let mut counts: Vec<(serde_json::Value, usize)> = Vec::new();
+            for grid in have.iter() {
+                match counts.iter_mut().find(|(g, _)| g == grid) {
+                    Some((_, n)) => *n += 1,
+                    None => counts.push((grid.clone(), 1)),
+                }
+            }
+            let mut presented: Vec<(serde_json::Value, usize)> = Vec::new();
             for grid in add {
-                if !have.contains(grid) {
+                let seen = match presented.iter_mut().find(|(g, _)| g == grid) {
+                    Some((_, n)) => {
+                        *n += 1;
+                        *n
+                    }
+                    None => {
+                        presented.push((grid.clone(), 1));
+                        1
+                    }
+                };
+                let have_n = counts
+                    .iter()
+                    .find(|(g, _)| g == grid)
+                    .map(|(_, n)| *n)
+                    .unwrap_or(0);
+                if seen > have_n {
                     have.push(grid.clone());
                 }
             }
@@ -216,11 +269,124 @@ fn read_source(source_dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(source_dir.join(name)).ok()
 }
 
+/// A Tauri config counts as FRESH when the user has not made
+/// it their own yet: no character/class fields, no quest
+/// check-offs, no known level. Only a fresh config receives
+/// the Python config import; anything else is left alone.
+fn config_is_fresh(text: &str) -> bool {
+    let summary = summarize_config(text);
+    summary.character.is_empty()
+        && summary.class_name.is_empty()
+        && summary.quest_done_total == 0
+        && summary.last_known_level == 0
+}
+
+/// Merge the Python config into a still-fresh app config:
+/// fields wholesale (character, class, poll, monster, ...),
+/// quest check-offs and the known level into settings, and
+/// the region/spot maps wherever the app side is still empty.
+/// Everything else in the app config (its own defaults and
+/// any Tauri-side state) survives. Returns the merged text,
+/// or None when either side is not a JSON object.
+fn merge_config_into_fresh(source_text: &str, target_text: &str) -> Option<String> {
+    let source = serde_json::from_str::<serde_json::Value>(source_text).ok()?;
+    let mut target = serde_json::from_str::<serde_json::Value>(target_text).ok()?;
+    let source_obj = source.as_object()?;
+    let target_obj = target.as_object_mut()?;
+
+    if let Some(fields) = source_obj.get("fields") {
+        if fields.as_object().map(|o| !o.is_empty()).unwrap_or(false) {
+            target_obj.insert("fields".into(), fields.clone());
+        }
+    }
+    let source_settings = source_obj.get("settings").and_then(|s| s.as_object());
+    if let Some(source_settings) = source_settings {
+        let target_settings = target_obj
+            .entry("settings".to_string())
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()))
+            .as_object_mut()?;
+        if let Some(done) = source_settings.get("quest_done") {
+            let non_empty = done
+                .as_object()
+                .map(|o| o.values().any(|v| v.as_array().map(|a| !a.is_empty()).unwrap_or(false)))
+                .unwrap_or(false);
+            if non_empty {
+                target_settings.insert("quest_done".into(), done.clone());
+            }
+        }
+        if let Some(level) = source_settings.get("last_known_level") {
+            let known = level.as_i64().unwrap_or(0);
+            if (1..=200).contains(&known) {
+                target_settings.insert("last_known_level".into(), level.clone());
+            }
+        }
+    }
+    for key in ["regions", "regions_relative", "discovered_regions_relative", "remembered_spots"] {
+        let target_empty = target_obj
+            .get(key)
+            .and_then(|v| v.as_object())
+            .map(|o| o.is_empty())
+            .unwrap_or(true);
+        if target_empty {
+            if let Some(value) = source_obj.get(key) {
+                if value.as_object().map(|o| !o.is_empty()).unwrap_or(false) {
+                    target_obj.insert(key.into(), value.clone());
+                }
+            }
+        }
+    }
+    serde_json::to_string_pretty(&target).ok()
+}
+
+/// Where the Python app kept its data, in search order: the
+/// data folder beside the Python exe in the Projects folder
+/// (the tracker's home since Dec 27, 2026), the Projects
+/// folder itself (files beside the exe), then the same two
+/// shapes under the user's Downloads (the pre-move home; the
+/// old copy there is a backup, so it is searched last).
+pub fn candidate_python_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from(r"C:\Projects\MapleStory Classic Tracker\data"),
+        PathBuf::from(r"C:\Projects\MapleStory Classic Tracker"),
+    ];
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        if !profile.trim().is_empty() {
+            let base = PathBuf::from(profile)
+                .join("Downloads")
+                .join("MapleStory Classic Tracker");
+            dirs.push(base.join("data"));
+            dirs.push(base);
+        }
+    }
+    dirs
+}
+
+/// First candidate folder that actually holds Python tracker
+/// data (any of the three data files). None when no Python
+/// install exists — the fresh-user path, which must simply
+/// mean "no migration", never an error.
+pub fn find_python_data_dir_in(candidates: &[PathBuf]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .find(|dir| {
+            [CONFIG_NAME, SESSIONS_NAME, TEMPLATES_NAME]
+                .iter()
+                .any(|name| dir.join(name).is_file())
+        })
+        .cloned()
+}
+
+/// find_python_data_dir_in over candidate_python_data_dirs.
+pub fn find_python_data_dir() -> Option<PathBuf> {
+    find_python_data_dir_in(&candidate_python_data_dirs())
+}
+
 /// Run the migration. The source directory is only ever read.
-/// When the target already holds a config and `force` is
-/// false, the config copy is skipped (never clobber the live
-/// app's own config) but sessions/templates still merge,
-/// which is idempotent.
+/// The config import lands in the app's own config file
+/// (APP_CONFIG_NAME): verbatim when that file does not exist
+/// yet or `force` is set, merged when it exists but is still
+/// fresh, and skipped when the user has already made it their
+/// own. Sessions/templates always merge, which is idempotent.
 pub fn migrate_python_data(
     source_dir: &Path,
     target_dir: &Path,
@@ -240,16 +406,37 @@ pub fn migrate_python_data(
     }
     std::fs::create_dir_all(target_dir).map_err(|e| e.to_string())?;
 
-    // Config: verbatim copy (schema shared with Python).
+    // Config: into the file the app actually loads (1.0.2 fix:
+    // Phase 6 wrote it under the Python name, which the app
+    // never reads, so the import silently did nothing).
     if let Some(text) = read_source(source_dir, CONFIG_NAME) {
         report.config_found = true;
-        let target_path = target_dir.join(CONFIG_NAME);
-        if target_path.exists() && !force {
-            report
-                .skipped
-                .push("config copy skipped: target config already exists".into());
-        } else {
+        let target_path = target_dir.join(APP_CONFIG_NAME);
+        if !target_path.exists() || force {
             std::fs::write(&target_path, &text).map_err(|e| e.to_string())?;
+            report.config_imported = true;
+        } else {
+            let existing = std::fs::read_to_string(&target_path).unwrap_or_default();
+            if config_is_fresh(&existing) {
+                match merge_config_into_fresh(&text, &existing) {
+                    Some(merged) => {
+                        std::fs::write(&target_path, merged).map_err(|e| e.to_string())?;
+                        report.config_imported = true;
+                    }
+                    None => {
+                        report.skipped.push(
+                            "config import skipped: the app config could not be parsed"
+                                .into(),
+                        );
+                    }
+                }
+            } else {
+                report.skipped.push(
+                    "config import skipped: the app config already has character data \
+                     (not fresh); sessions and templates still merge"
+                        .into(),
+                );
+            }
         }
     }
 
@@ -307,7 +494,7 @@ pub fn migrate_python_data(
     let source_templates = read_source(source_dir, TEMPLATES_NAME)
         .map(|t| summarize_templates_raw(&t))
         .unwrap_or_default();
-    if let Ok(text) = std::fs::read_to_string(target_dir.join(CONFIG_NAME)) {
+    if let Ok(text) = std::fs::read_to_string(target_dir.join(APP_CONFIG_NAME)) {
         report.config = summarize_config(&text);
     }
     if let Ok(text) = std::fs::read_to_string(target_dir.join(SESSIONS_NAME)) {

@@ -99,6 +99,9 @@ struct AppState {
     shadow_running: Arc<AtomicBool>,
     live: Arc<Mutex<live::LiveState>>,
     live_running: Arc<AtomicBool>,
+    /// Report of the automatic first-run migration, when one
+    /// ran at startup (Setup shows it; see sessions.rs).
+    migration: Mutex<Option<tracker_core::migration::MigrationReport>>,
 }
 
 #[tauri::command]
@@ -193,7 +196,8 @@ fn shadow_compare_pickup(state: tauri::State<'_, AppState>, line: String) -> Str
 // ------------------------------------------------------------ live (Phase 5)
 
 /// Start the live reader: the engine drives the session from
-/// validated reads, behind the promotion gate. Shadow mode stays
+/// validated reads (the render reader drives from the first
+/// poll since 1.0.2; no promotion gate). Shadow mode stays
 /// available separately.
 #[tauri::command]
 fn live_start(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
@@ -230,8 +234,8 @@ fn sessions_load(app: tauri::AppHandle) -> Result<Vec<tracker_core::session::Ses
     sessions::sessions_load(&app)
 }
 
-/// First-run migration from Bruno's Python data folder
-/// (read-only import, Phase 6).
+/// Migration from a Python install (read-only import,
+/// Phase 6; source search + fresh-config merge, 1.0.2).
 #[tauri::command]
 fn migrate_python_data_cmd(
     app: tauri::AppHandle,
@@ -239,6 +243,16 @@ fn migrate_python_data_cmd(
     force: Option<bool>,
 ) -> Result<tracker_core::migration::MigrationReport, String> {
     sessions::migrate_python_data_cmd(&app, source, force)
+}
+
+/// The automatic first-run migration's report, when one ran
+/// at startup (None for returning users and fresh installs
+/// with no Python data anywhere).
+#[tauri::command]
+fn migration_report(
+    state: tauri::State<'_, AppState>,
+) -> Option<tracker_core::migration::MigrationReport> {
+    state.migration.lock().unwrap().clone()
 }
 
 /// Auto scan runs captures + OCR for a few seconds; keep it off
@@ -278,6 +292,17 @@ pub fn run() {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            // Automatic first-run migration (1.0.2): a fresh
+            // app config + a findable Python data folder means
+            // the import runs before the first config load, so
+            // the character, quest check-offs, templates and
+            // session history are simply there. The report is
+            // kept for the Setup panel to show.
+            if let Some(report) = sessions::run_first_run_migration(app.handle()) {
+                if let Ok(mut slot) = app.state::<AppState>().migration.lock() {
+                    *slot = Some(report);
+                }
+            }
             Ok(())
         })
         .manage(AppState::default())
@@ -297,6 +322,7 @@ pub fn run() {
             live_reset,
             sessions_load,
             migrate_python_data_cmd,
+            migration_report,
             auto_scan,
             live_debug_snapshot,
             runtime_check,

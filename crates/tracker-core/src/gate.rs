@@ -16,6 +16,14 @@
 //! gate, unchanged). It guards itself: too slow or too
 //! error-prone and it switches itself off; after promotion it
 //! keeps revalidating and demotes on collapse.
+//!
+//! 1.0.2 note: in the live engine the ShadowPromoter is now a
+//! diagnostics recorder only. The render-and-compare reader
+//! drives the session from the first poll (the Python model);
+//! the promoter's agreement stats ride the snapshot/debug
+//! output but never gate which reading is used. The class and
+//! its gate maths are unchanged for the shadow-mode comparison
+//! in the shell (shadow.rs) and for these unit tests.
 
 use serde::Serialize;
 use std::collections::BTreeMap;

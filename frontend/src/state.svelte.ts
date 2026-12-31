@@ -7,7 +7,7 @@
 
 import { Session, ShadowCompare, type NpcPrices } from './core';
 import { normalizeConfig, type TrackerConfig } from './config';
-import { inTauri, invoke } from './tauri';
+import { inTauri, invoke, listen } from './tauri';
 import type { Build, GuideTab } from './data';
 
 const CONFIG_STORAGE_KEY = 'tracker-config';
@@ -21,13 +21,15 @@ export const ui = $state({
   tab: 'Skills' as GuideTab,
   className: '',
   buildId: '',
-  feedMsg: '',
   shadowOn: false,
   shadowStatus: 'off',
   shadowLast: '',
   liveOn: false,
   liveStatus: 'off',
   liveSnapshot: null as null | LiveSnapshot,
+  /** Last config-save failure, shown in the panels instead of
+   *  being swallowed (1.0.2 silent-failure audit). */
+  persistError: '',
   scanResult: '',
   runtimeProblems: [] as string[],
   runtimeNote: '',
@@ -109,9 +111,16 @@ export function persistConfig(): void {
   saveTimer = setTimeout(() => {
     const snapshot = JSON.parse(JSON.stringify(cfg.value)) as TrackerConfig;
     if (inTauri()) {
-      invoke('config_save', { config: snapshot }).catch(() => {});
+      invoke('config_save', { config: snapshot })
+        .then(() => { ui.persistError = ''; })
+        .catch((e) => { ui.persistError = 'Settings could not be saved: ' + e; });
     } else {
-      try { localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(snapshot)); } catch { /* private mode */ }
+      try {
+        localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(snapshot));
+        ui.persistError = '';
+      } catch {
+        ui.persistError = 'Settings could not be saved (storage unavailable)';
+      }
     }
   }, 150);
 }
@@ -233,12 +242,14 @@ function beepLevelUp(): void {
 }
 
 /** The one live-snapshot handler (Setup registers the Tauri
- *  listener with it): status line, level-up banner + beep. */
+ *  listener with it): status line, level-up banner + beep.
+ *  Since 1.0.2 the reader drives from the first poll, so the
+ *  status is a plain "live" (the old "earning promotion" line
+ *  described the removed gate; promoter stats remain in the
+ *  snapshot for the debug view only). */
 export function handleLiveSnapshot(s: LiveSnapshot): void {
   ui.liveSnapshot = s;
-  ui.liveStatus = s.error ? s.error
-    : s.promoted ? 'live · render reader promoted'
-    : `live · earning promotion · ${s.promoter.looks}/200 looks · ${(s.promoter.agreement_rate * 100).toFixed(1)}% agreement`;
+  ui.liveStatus = s.error ? s.error : 'live · reading the screen';
   if (s.level_up) {
     ui.levelUpAt = Date.now();
     if (cfg.value.settings.level_sound) beepLevelUp();
@@ -246,8 +257,33 @@ export function handleLiveSnapshot(s: LiveSnapshot): void {
   bump();
 }
 
-export function toggleStart(): void {
-  if (session.running) session.pause(); else session.start();
+let liveListenerReady = false;
+
+/** The one live-reader toggle (1.0.2): shared by the main
+ *  screen's Start/Pause button and the Setup panel, so both
+ *  drive the same state and the snapshot listener registers
+ *  exactly once. Every failure lands in ui.liveStatus, which
+ *  both places display. */
+export async function toggleLive(): Promise<void> {
+  if (!inTauri()) {
+    ui.liveStatus = 'Live reading needs the desktop app on Windows';
+    return;
+  }
+  try {
+    if (!ui.liveOn) {
+      if (!liveListenerReady) {
+        await listen<LiveSnapshot>('live-snapshot', handleLiveSnapshot);
+        liveListenerReady = true;
+      }
+      ui.liveStatus = await invoke<string>('live_start');
+      ui.liveOn = true;
+    } else {
+      ui.liveStatus = await invoke<string>('live_stop');
+      ui.liveOn = false;
+    }
+  } catch (e) {
+    ui.liveStatus = 'Live error: ' + e;
+  }
   bump();
 }
 

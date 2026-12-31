@@ -6,8 +6,8 @@ friends end up told to install Rust.
 
 ## 1. Build tools — only on the machine that BUILDS the app (BrunoPC)
 
-Needed to compile the prototype/finished app from source. Installed
-once by `Install-Tauri-Prototype.cmd` via official winget packages,
+Needed to compile the app from source. Installed
+once by the BrunoPC build package's `Build-Tauri-Tracker.cmd` via official winget packages,
 unattended except the one Windows administrator (UAC) prompt:
 
 | Tool | winget id | Why |
@@ -56,13 +56,15 @@ command and shown by the frontend on startup:
 No Rust, no Visual Studio, no Node, no separate Tesseract or
 WebView2 downloads, no administrator prompt.
 
-## 5. Prototype path (today)
+## 5. Build paths (today)
 
-The prototype is still built on BrunoPC, so Bruno runs
-`Install-Tauri-Prototype.cmd` once (build tools, section 1). That
-same script now also performs the runtime packaging steps above
-(bundled Tesseract copy, `+crt-static` build), so the NSIS installer
-it produces under
-`src-tauri\target\release\bundle\nsis\` is already the
-no-manual-installs installer described in section 2, ready to test
-the friend experience. Nothing is published without Bruno's approval.
+Signed releases are built by the GitHub Actions workflow on
+windows-latest (see RELEASES.md) — that is the installer friends
+receive. The BrunoPC build package (`Build-Tauri-Tracker.cmd`,
+build tools in section 1) remains as a fallback for unsigned
+local test builds; it performs the same runtime packaging steps
+above (bundled Tesseract copy, `+crt-static` build), so the NSIS
+installer it produces under
+`src-tauri\target\release\bundle\nsis\` is the same
+no-manual-installs installer described in section 2, minus the
+updater signature. Nothing is published without Bruno's approval.

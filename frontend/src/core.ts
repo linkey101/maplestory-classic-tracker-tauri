@@ -89,8 +89,9 @@ export class Session {
   elapsedMs(now = Date.now()): number {
     return this.activeMs + (this.running && this.startedAt !== null ? now - this.startedAt : 0);
   }
-  // One validated EXP reading (from the reader later; manual in prototype).
-  // Rejects EXP over the level requirement, like the Python gate.
+  // One validated EXP reading through the same gate the live
+  // reader uses. Rejects EXP over the level requirement, like
+  // the Python gate.
   readExp(exp: number, percent: number): ReadResult {
     const hit = levelFromExpPercent(exp, percent);
     if (!hit || exp > hit.required) return { accepted: false, reason: 'percent/requirement mismatch' };

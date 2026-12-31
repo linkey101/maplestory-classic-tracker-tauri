@@ -1,27 +1,62 @@
 <script lang="ts">
-  // Tracker column (Phase 6): session chart at the top, then the
+  // Tracker column: session chart at the top, then the main
+  // controls (Start/Pause + one-click Setup, 1.0.2), then the
   // session cards. With the live reader running, the cards are
-  // fed by the Rust snapshot (validated reads only); otherwise
-  // the manual prototype feed drives the mirrored JS Session.
-  // Live controls, Auto scan and the debug snapshot live in the
-  // Setup panel now; the shadow reader's manual toggle was
-  // trimmed (promotion runs inside the live reader).
+  // fed by the Rust snapshot (validated reads only); before it
+  // starts they show the idle session. The old Manual Feed
+  // (type-in EXP / pickup lines) was removed in 1.0.2 at
+  // Bruno's request: the one-click Setup button replaces it,
+  // running Auto scan (region discovery + character/class/
+  // level recognition + digit learning) in one click. The
+  // Setup panel keeps the deeper diagnostics.
   import {
-    SessionHistory, chartSeries, dropValue, expNeeded, fmt, fmtDuration, parsePickupLine,
+    SessionHistory, chartSeries, dropValue, expNeeded, fmt, fmtDuration,
   } from './core';
-  import { bump, npcData, session, ui } from './state.svelte';
+  import { loadConfig, loadSessionRows, npcData, session, toggleLive, ui } from './state.svelte';
   import { inTauri, invoke } from './tauri';
   import Icon from './Icon.svelte';
   import type { Monster } from './data';
 
   let { monsters }: { monsters: Monster[] } = $props();
 
-  let expInput = $state('');
-  let pctInput = $state('');
-  let pickupInput = $state('');
   let monsterName = $state('Green Mushroom');
 
   const monsterExp = $derived(monsters.find(m => m.name === monsterName)?.exp ?? 0);
+
+  // ---- one-click setup (1.0.2, change note I)
+  interface ScanResult {
+    checklist: string;
+    discovered_saved: number;
+    identity_applied?: string | null;
+  }
+  let setupBusy = $state(false);
+  let setupMsg = $state('');
+  async function runOneClickSetup() {
+    if (setupBusy) return;
+    if (!inTauri()) { setupMsg = 'Setup needs the desktop app on Windows'; return; }
+    setupBusy = true;
+    setupMsg = 'Setting up… finding the screen regions and reading your character';
+    try {
+      const r = await invoke<ScanResult>('auto_scan');
+      // The scan writes regions + identity into the config on
+      // the Rust side; reload so this side is not stale (and
+      // never overwrites the scan's work on the next save).
+      await loadConfig();
+      await loadSessionRows();
+      setupMsg = 'Setup complete · ' + r.discovered_saved + ' screen regions found'
+        + (r.identity_applied ? ` · character set to ${r.identity_applied}` : '')
+        + '. Press Start when you are in game.';
+    } catch (e) {
+      setupMsg = 'Setup failed: ' + e + '. Make sure the game is open and visible, then try again.';
+    } finally {
+      setupBusy = false;
+    }
+  }
+
+  // One status line under the controls: the setup message
+  // wins while it is fresh; otherwise the live status (the
+  // plain 'off' stays hidden so the idle screen stays quiet).
+  const controlMsg = $derived(setupMsg || (ui.liveStatus !== 'off' ? ui.liveStatus : ''));
   // ui.tick is read so the derived snapshot refreshes on the 1 s timer.
   const stats = $derived.by(() => { void ui.tick; return session.stats(Date.now(), monsterExp); });
   const req = $derived(session.level ? expNeeded(session.level) : null);
@@ -90,33 +125,6 @@
     return { value, priced, unknown };
   });
 
-  interface RustReading { accepted: boolean; level?: number; reason?: string }
-
-  async function readExp() {
-    const exp = parseInt(expInput.replace(/,/g, ''), 10);
-    const pctVal = parseFloat(pctInput);
-    // In Tauri the reading is validated by Rust tracker-core; web
-    // preview uses the mirrored JS gate. Same accept/reject rules.
-    const r: RustReading = inTauri()
-      ? await invoke<RustReading>('validate_reading_cmd', { exp, percent: pctVal })
-      : session.readExp(exp, pctVal);
-    const prevLevel = session.level;
-    if (inTauri() && r.accepted) session.readExp(exp, pctVal);
-    // Manual level-ups raise the same banner (the beep itself
-    // is wired to the live path in state.svelte.ts).
-    if (r.accepted && r.level !== undefined && prevLevel !== null && r.level > prevLevel)
-      ui.levelUpAt = Date.now();
-    ui.feedMsg = r.accepted ? `Lv ${r.level} reading accepted` : `Rejected: ${r.reason}`;
-    bump();
-  }
-
-  function addPickup() {
-    const ev = parsePickupLine(pickupInput);
-    ui.feedMsg = ev ? `${ev.kind} +${ev.qty}` : 'Not a pickup line';
-    session.addPickup(ev);
-    bump();
-  }
-
 </script>
 
 {#if bannerVisible}
@@ -134,6 +142,21 @@
   {:else}
     <div class="muted chart-empty">Grind a few minutes for the session chart</div>
   {/if}
+</div>
+
+<!-- Main controls (1.0.2, change notes I + J): exactly one
+     Start/Pause on the main screen, beside the one-click
+     Setup button, always visible so Pause stays reachable
+     while live. The header's old Start button and the Manual
+     Feed are gone. -->
+<div class="card controls">
+  <div class="row">
+    <button class="btn primary" onclick={() => { setupMsg = ''; void toggleLive(); }}>
+      <Icon name={ui.liveOn ? 'pause' : 'play'} size={14} />{ui.liveOn ? 'Pause' : 'Start'}</button>
+    <button class="btn" onclick={runOneClickSetup} disabled={setupBusy}>
+      <Icon name="scan" size={14} />Setup</button>
+  </div>
+  {#if controlMsg}<div class="muted">{controlMsg}</div>{/if}
 </div>
 
 {#if live}
@@ -200,25 +223,6 @@
     </div>
   </div>
 
-  <div class="card feed">
-    <label>Manual feed</label>
-    <div class="row">
-      <input class="grow" bind:value={expInput} inputmode="numeric" placeholder="EXP e.g. 5807" />
-      <input class="grow" bind:value={pctInput} inputmode="decimal" placeholder="% e.g. 52.60" />
-      <button class="btn" onclick={readExp}><Icon name="scan" size={14} />Read EXP</button>
-    </div>
-    <div class="row">
-      <input class="grow" bind:value={pickupInput} placeholder="Pickup line e.g. You have gained mesos (+24)" />
-      <button class="btn" onclick={addPickup}><Icon name="check" size={14} />Add line</button>
-    </div>
-    <div class="row">
-      <label class="inline" for="monsterSelect">Monster</label>
-      <select id="monsterSelect" class="grow" bind:value={monsterName} onchange={bump}>
-        {#each monsters as m (m.name)}<option>{m.name}</option>{/each}
-      </select>
-      <span class="muted">{ui.feedMsg}</span>
-    </div>
-  </div>
 {/if}
 
 <style>
@@ -245,16 +249,12 @@
   .tick.dim { opacity: 0.45; }
   .drops { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .drops li { background: var(--field); border-radius: var(--radius-pill); padding: 3px 10px; font-size: var(--small); }
-  .feed { margin-top: var(--gap); display: grid; gap: 8px; min-width: 0; }
-  /* Feed rows (change note 1 addendum, Dec 30, 2026): every
-   * row child may shrink — the two feed inputs share the row
-   * via .grow instead of taking their default ~170 px each,
-   * which overflowed the 420 px column and clipped the inputs
-   * behind a horizontal scrollbar. */
+  .controls { margin-bottom: var(--gap); display: grid; gap: 8px; min-width: 0; }
+  /* Controls row (change note 1 discipline kept): children
+   * may shrink instead of overflowing the 420 px column. */
   .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
-  .row .grow { flex: 1; min-width: 0; }
   .row .btn { flex: none; }
-  .row .muted { min-width: 0; overflow-wrap: break-word; }
+  .controls .muted { min-width: 0; overflow-wrap: break-word; }
   .cards > .card { min-width: 0; }
   label.inline { color: var(--muted); font-size: var(--small); flex: none; }
 </style>

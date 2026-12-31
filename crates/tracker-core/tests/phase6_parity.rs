@@ -7,7 +7,9 @@
 
 use std::path::PathBuf;
 use tracker_core::detector::{Detection, DetectorMonster, MonsterDetector};
-use tracker_core::migration::migrate_python_data;
+use tracker_core::migration::{
+    find_python_data_dir_in, migrate_python_data, APP_CONFIG_NAME,
+};
 use tracker_core::session::{load_session_rows, spot_rankings, write_session_csv};
 
 fn proto_dir() -> PathBuf {
@@ -223,4 +225,112 @@ fn migration_on_bruno_fixture_is_lossless_and_read_only() {
         assert_eq!(std::fs::read(source.join(&name)).unwrap().len(), len, "{name} changed");
     }
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn migration_finds_projects_folder_shape_and_fills_a_fresh_app_config() {
+    // 1.0.2 regression test for the Dec 30, 2026 failure: the
+    // Python data sits at the real install shape
+    // (<root>/Projects/MapleStory Classic Tracker/data), the
+    // Tauri app config already exists but is FRESH (the app
+    // created it on first launch), and the import must land
+    // in the file the app actually loads (tracker-config.json)
+    // — Phase 6 wrote it under the Python file name, which the
+    // app never reads, so nothing was imported.
+    let proto = proto_dir();
+    let fixture = proto.join("bench/migration-fixture");
+    let root = std::env::temp_dir().join(format!("phase6-projects-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root
+        .join("Projects")
+        .join("MapleStory Classic Tracker")
+        .join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    for name in ["auto-tracker-config.json", "sessions-auto.csv", "digit-templates.json"] {
+        std::fs::copy(fixture.join(name), data_dir.join(name)).unwrap();
+    }
+    let source_lens: Vec<usize> = ["auto-tracker-config.json", "sessions-auto.csv", "digit-templates.json"]
+        .iter()
+        .map(|n| std::fs::read(data_dir.join(n)).unwrap().len())
+        .collect();
+
+    // The search finds the data folder at the Projects shape.
+    let candidates = vec![
+        root.join("Projects").join("MapleStory Classic Tracker").join("data"),
+        root.join("Projects").join("MapleStory Classic Tracker"),
+    ];
+    let found = find_python_data_dir_in(&candidates).expect("data folder found");
+    assert_eq!(found, candidates[0]);
+
+    // Target: fresh app config + a seed templates file with
+    // one grid of its own (the app writes the seed on first
+    // template save, before any migration runs).
+    let target = root.join("appdata");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(
+        target.join(APP_CONFIG_NAME),
+        r#"{"fields":{},"settings":{"quest_done":{},"last_known_level":0,"update_notifications":true},"regions":{},"regions_relative":{},"discovered_regions_relative":{},"remembered_spots":{}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        target.join("digit-templates.json"),
+        r#"{"templates":{"1":[["seed-grid-row"]]}}"#,
+    )
+    .unwrap();
+
+    let report = migrate_python_data(&found, &target, false).expect("migration runs");
+    assert!(report.config_imported, "fresh config must receive the import: {:?}", report.skipped);
+    assert!(report.verified, "verify notes: {:?}", report.verify_notes);
+    assert_eq!(report.config.character, "BadFrog");
+    assert_eq!(report.config.class_name, "Magician");
+    assert_eq!(report.config.quest_done_total, 10);
+    assert_eq!(report.config.last_known_level, 17);
+    assert_eq!(report.sessions.rows, 33);
+    // 125 imported + the seed grid that was already there.
+    assert_eq!(report.templates.total, 126);
+    assert_eq!(report.imported_templates, 125);
+
+    // The app-side files are what actually changed.
+    let app_config: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(target.join(APP_CONFIG_NAME)).unwrap())
+            .unwrap();
+    assert_eq!(app_config["fields"]["character"], "BadFrog");
+    assert_eq!(app_config["settings"]["quest_done"]["BadFrog"].as_array().unwrap().len(), 10);
+    assert!(!target.join("auto-tracker-config.json").exists(),
+            "the Python file name must NOT be recreated on the target side");
+    let templates_text = std::fs::read_to_string(target.join("digit-templates.json")).unwrap();
+    assert!(templates_text.contains("seed-grid-row"), "existing templates survive the merge");
+
+    // Re-run: nothing imports twice, and the now-populated
+    // config is treated as the user's own (skipped, not merged).
+    let again = migrate_python_data(&found, &target, false).expect("second run");
+    assert_eq!(again.imported_session_rows, 0);
+    assert_eq!(again.imported_templates, 0);
+    assert!(!again.config_imported);
+    assert!(again.skipped.iter().any(|s| s.contains("config")));
+
+    // Source untouched.
+    for (name, len) in ["auto-tracker-config.json", "sessions-auto.csv", "digit-templates.json"]
+        .iter()
+        .zip(source_lens.iter())
+    {
+        assert_eq!(std::fs::read(data_dir.join(name)).unwrap().len(), *len, "{name} changed");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn fresh_user_without_python_data_is_a_clean_no_op() {
+    // The share path: no Python folder anywhere. The search
+    // finds nothing and a migration attempt against a missing
+    // source is a reported no-op, never an error.
+    let root = std::env::temp_dir().join(format!("phase6-fresh-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+    assert!(find_python_data_dir_in(&[root.join("empty"), root.join("missing")]).is_none());
+    let report = migrate_python_data(&root.join("missing"), &root.join("appdata"), false)
+        .expect("missing source is a no-op, not an error");
+    assert!(!report.config_found && !report.sessions_found && !report.templates_found);
+    assert!(report.skipped.iter().any(|s| s.contains("not found")));
+    let _ = std::fs::remove_dir_all(&root);
 }

@@ -298,6 +298,61 @@ dedicated-repo one; the earlier shared-releases-repo draft
     latest.json), then rebuild the local build package with
     the new endpoint and note 9.
 
+- **Chain resumed and run (Dec 30, 2026, after Bruno made the
+  repo public)**:
+  - Repo verified public via the API (`private: false`).
+  - **Rework pushed**: follow-up commit
+    `804b702289306114319c816087a3c02b62ff9ecf` — 16 files
+    (3 new including `.github/workflows/tauri-release.yml`,
+    13 modified), all sha-verified. The workflow file is on
+    the remote and registered with Actions (1 workflow).
+  - **Version bump pushed**: all four manifests to 1.0.1
+    (package.json, tauri.conf.json, Cargo.toml,
+    frontend/src/version.ts), npm tests 105/105, commit
+    `7ff795bcec109fe70a180a010d0d6f761b3c7d33`.
+  - **Tag created**: `refs/tags/tauri-v1.0.1` → the bump
+    commit (HTTP 201).
+  - **BLOCKED on GitHub's side — no runner is ever
+    assigned.** Run 52828704721 (tag push, created 19:58
+    UTC) sat `queued` with runner null and 0 steps for over
+    an hour. It was cancelled and re-triggered via the
+    workflow's own workflow_dispatch: run 52839609458
+    (created 21:04 UTC) shows the identical state, still
+    `queued` at last check. The workflow file and the
+    `windows-latest` label are correct (run and job are
+    created properly), and GitHub's status page reports
+    Actions operational (the Dec 30 runner-group incident
+    resolved 16:21 UTC), so the hold is at account/runner
+    allocation level, not in our code or config. Only Bruno
+    can see the likely causes: his account's Actions billing
+    / spending state (github.com/settings/billing) or an
+    account-level Actions restriction. The API token cannot
+    read those (actions/permissions returns 403).
+  - **Release verification therefore still pending**: no
+    release exists yet (releases list empty;
+    `releases/latest/download/latest.json` returns 404,
+    which the app correctly reports as "No updates available
+    yet"). The moment a run completes, the remaining checks
+    are: release v1.0.1 carries the NSIS installer, its
+    `.sig`, and latest.json; latest.json parses with version
+    1.0.1, the windows-x86_64 URL pointing at this repo's
+    installer asset, and a non-empty signature.
+  - **Local build package rebuilt (v7)**:
+    `TauriTracker-Build-Package.zip` — 2,657,375 bytes,
+    SHA-256
+    `2bf2d4c0efae5eebfe94193c26a2993088e5dd95fd096c3e0821c4f3f802bfbd`.
+    Fresh script in package-fresh-v7/ (no earlier script
+    read), all v5/v6 properties kept (clean top level with
+    source/, cmd /c isolation, full logging, no elevation
+    when tools are present, rc.exe discovery + RC env,
+    local-build override, CRLF, single closing pause), and
+    the source inside carries 1.0.1 with the new update
+    address and the fixed text size. Verified: clean
+    listing, no keys/node_modules/target/dist/.stress-dist,
+    override JSON correct, main.rs subsystem attribute
+    present, committed tauri.conf.json still has
+    createUpdaterArtifacts: true.
+
 ## Future note (Dec 30, 2026, Bruno): simplify install and setup
 
 Bruno, after the first BrunoPC build-package runs: "The install and
@@ -647,3 +702,45 @@ guide data), and Python parity notes stop being written.
 
 ## Rename (Dec 30, 2026, Bruno approved)
 The app is now plain **MapleStory Classic Tracker**: productName "MapleStory Classic Tracker", identifier `ca.clowdiacreates.maplestory-tracker` (the `.tauri-prototype` suffix dropped before any signed release, so the app data dir is final), window title and page title cleaned. Version stays 1.0.0; updater public key unchanged. Bruno also approved building the BrunoPC build package the same day.
+
+## Completeness audit for 1.0.2 (Dec 30, 2026)
+
+Bruno's ask, alongside the 1.0.2 fixes: the rest of the app
+completed in every aspect and ready to share. A dedicated audit
+re-checked all 77 in-scope PARITY items against the code and
+ran the suites fresh (npm 121/121, stress 211 checks,
+tracker-core 72/72 — full record appended to PARITY.md).
+Findings: no missing or stubbed in-scope feature; version
+manifests consistent at 1.0.1 pre-bump; installer config and
+data counts verified; prototype wording confined to docs and
+cleaned (README rewritten to the current app, RUNTIME-INSTALLER
+build-path section corrected). Person-facing 1.0.2 release
+notes are drafted in RELEASES.md — the workflow still
+hardcodes generic notes and a "(Tauri)" release title, so the
+release step should paste the drafted notes in (or wire the
+workflow to them) when v1.0.2 is published. Remaining risks are
+unchanged and live-only: BrunoPC proof of the 1.0.2 reader and
+migration behaviour, the end-to-end signed updater apply, and
+a clean-machine first install. Verdict recorded in PARITY.md:
+ready to share with friends once 1.0.2 proves live on BrunoPC.
+
+## Release v1.0.2 (Dec 30, 2026)
+
+Release step executed after the three focused 1.0.2 workstreams
+(engine, interface, audit) completed and verified:
+
+- Version bumped 1.0.1 → 1.0.2 in all four manifests
+  (package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+  frontend/src/version.ts); suites re-run green before pushing
+  (recorded in the release report).
+- Audit item G1 closed: the release workflow no longer hardcodes
+  generic notes or the "(Tauri)" title. It loads
+  release-notes/v<version>.json from the tagged tree (failing
+  loudly if missing or version-drifted), uses its `short` field
+  as the latest.json notes and its `body` as the release body,
+  and titles the release plainly "MapleStory Classic Tracker
+  v<version>". The manual fallback publisher
+  (scripts/publish-tauri-release.mjs) got the same title fix.
+  tests/release-102.test.ts pins the wiring (G1 tests).
+- Pushed via scripts/push-tauri-followup.py and tagged
+  tauri-v1.0.2; the Actions run record follows below.

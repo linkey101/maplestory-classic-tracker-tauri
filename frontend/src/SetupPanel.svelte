@@ -1,17 +1,19 @@
 <script lang="ts">
   // Setup (Phase 6): live reader controls, Auto scan with its
   // checklist, the debug snapshot button (Python's View capture
-  // panel, trimmed to this), region calibration, and the
-  // first-run migration from the Python install. The shadow
-  // reader's manual toggle is trimmed; promotion runs inside
-  // the live reader itself.
-  import { cfg, handleLiveSnapshot, loadSessionRows, persistConfig, ui } from './state.svelte';
-  import type { LiveSnapshot } from './state.svelte';
-  import { inTauri, invoke, listen } from './tauri';
+  // panel, trimmed to this), region calibration, character
+  // fields, and the migration from a Python install (automatic
+  // on first run since 1.0.2; the manual Import below is the
+  // retry/override path). The main screen's Setup button runs
+  // the same Auto scan as a one-click path (change note I).
+  import { onMount } from 'svelte';
+  import { cfg, loadConfig, loadSessionRows, persistConfig, toggleLive, ui } from './state.svelte';
+  import { inTauri, invoke } from './tauri';
   import Icon from './Icon.svelte';
 
-  interface ScanResult { checklist: string }
+  interface ScanResult { checklist: string; identity_applied?: string | null }
   interface MigrationReport {
+    source_dir: string;
     verified: boolean;
     verify_notes: string[];
     config: { character: string; class_name: string; quest_done_total: number };
@@ -19,35 +21,35 @@
     templates: { total: number; digits: Array<[string, number]> };
     imported_session_rows: number;
     imported_templates: number;
+    config_imported: boolean;
     skipped: string[];
   }
 
   let sourcePath = $state('C:\\Projects\\MapleStory Classic Tracker\\data');
   let migration = $state<MigrationReport | null>(null);
   let migrationMsg = $state('');
+  let autoMigration = $state<MigrationReport | null>(null);
   let regionKey = $state('exp');
   let regionNums = $state(['', '', '', '']);
+  let regionMsg = $state('');
 
-  async function toggleLive() {
-    if (!inTauri()) { ui.liveStatus = 'live needs the Tauri app on Windows'; return; }
+  onMount(async () => {
+    // Show the automatic first-run migration's report when
+    // one ran at startup, so the import is visible, not magic.
+    if (!inTauri()) return;
     try {
-      if (!ui.liveOn) {
-        await listen<LiveSnapshot>('live-snapshot', handleLiveSnapshot);
-        ui.liveStatus = await invoke<string>('live_start');
-        ui.liveOn = true;
-      } else {
-        ui.liveStatus = await invoke<string>('live_stop');
-        ui.liveOn = false;
-      }
-    } catch (e) { ui.liveStatus = 'live error: ' + e; }
-  }
+      autoMigration = await invoke<MigrationReport | null>('migration_report');
+    } catch { /* older shell without the command: stay silent */ }
+  });
 
   async function runAutoScan() {
     if (!inTauri()) { ui.scanResult = 'auto scan needs the Tauri app on Windows'; return; }
     ui.scanResult = 'scanning…';
     try {
       const r = await invoke<ScanResult>('auto_scan');
-      ui.scanResult = r.checklist;
+      ui.scanResult = r.checklist
+        + (r.identity_applied ? `\nCharacter set to ${r.identity_applied}.` : '');
+      await loadConfig();
     } catch (e) { ui.scanResult = 'scan error: ' + e; }
   }
 
@@ -74,12 +76,24 @@
     cfg.value.regions = { ...cfg.value.regions };
     cfg.value.regions_relative = { ...cfg.value.regions_relative };
     persistConfig();
+    regionMsg = `Region ${name} cleared. Auto scan can find it again.`;
   }
 
   function setRegionManual() {
     const nums = regionNums.map(v => parseInt(v, 10));
-    if (nums.some(n => !Number.isFinite(n))) return;
+    // 1.0.2 audit: this used to return silently on bad input,
+    // so the Set button looked dead. Every outcome is stated.
+    if (nums.some(n => !Number.isFinite(n))) {
+      regionMsg = 'Enter all four numbers (x, y, width, height) to set a region.';
+      return;
+    }
     cfg.value.regions = { ...cfg.value.regions, [regionKey]: nums };
+    persistConfig();
+    regionMsg = `Region ${regionKey} set to ${nums.join(', ')}.`;
+  }
+
+  function setField(key: string, value: string) {
+    cfg.value.fields[key] = value;
     persistConfig();
   }
 
@@ -92,6 +106,7 @@
       });
       migrationMsg = migration.verified ? 'Migration verified.' : 'Migration finished with mismatches, see notes.';
       await loadSessionRows();
+      await loadConfig();
     } catch (e) { migrationMsg = 'migration error: ' + e; }
   }
 </script>
@@ -104,9 +119,20 @@
   </div>
 
   <div class="group">
+    <div class="card-label">Character</div>
+    <div class="row">
+      <input class="grow" placeholder="Character name" value={cfg.value.fields.character ?? ''}
+        onchange={e => setField('character', e.currentTarget.value)} />
+      <input class="grow" placeholder="Class e.g. Magician" value={cfg.value.fields.job ?? ''}
+        onchange={e => setField('job', e.currentTarget.value)} />
+    </div>
+    <div class="muted">Auto scan detects these from the screen; typing them here works too.</div>
+  </div>
+
+  <div class="group">
     <div class="card-label">Live reader</div>
     <div class="row">
-      <button class="btn" onclick={toggleLive}>
+      <button class="btn" onclick={() => void toggleLive()}>
         <Icon name={ui.liveOn ? 'pause' : 'play'} size={14} />{ui.liveOn ? 'Stop live' : 'Start live'}</button>
       <button class="btn" onclick={runAutoScan}><Icon name="scan" size={14} />Auto scan</button>
       <button class="btn" onclick={saveDebugSnapshot}><Icon name="camera" size={14} />Debug snapshot</button>
@@ -143,10 +169,17 @@
       <button class="btn" onclick={setRegionManual}><Icon name="check" size={14} />Set</button>
     </div>
     <div class="muted">Manual set takes window-relative pixels, like Python's region fields.</div>
+    {#if regionMsg}<div class="muted">{regionMsg}</div>{/if}
   </div>
 
   <div class="group">
     <div class="card-label">Import from the Python tracker</div>
+    {#if autoMigration}
+      <div class="muted">Imported automatically on first run from {autoMigration.source_dir}:
+        {autoMigration.config.character} · {autoMigration.config.class_name} ·
+        {autoMigration.config.quest_done_total} quests checked off ·
+        {autoMigration.sessions.rows} session rows · {autoMigration.templates.total} digit templates.</div>
+    {/if}
     <div class="row">
       <input class="grow" bind:value={sourcePath} />
       <button class="btn" onclick={runMigration}><Icon name="download" size={14} />Import</button>
@@ -166,6 +199,8 @@
       </div>
     {/if}
   </div>
+
+  {#if ui.persistError}<div class="muted">{ui.persistError}</div>{/if}
 </div>
 
 <style>
