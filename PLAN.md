@@ -810,3 +810,36 @@ consistency) completed and verified:
   releases/latest/download/latest.json serves the 1.0.3
   manifest with a non-empty signature, and its installer URL
   (dotted GitHub-stored name) returns HTTP 200.
+
+## Release v1.0.4 (Dec 31, 2026)
+
+Release step executed after the v1.0.4 workstream (Stats
+visualization completeness + centred Start/Setup) completed
+and verified:
+
+- Version bumped 1.0.3 → 1.0.4 in all four manifests
+  (package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+  frontend/src/version.ts). Suites re-run green on the bumped
+  tree before pushing: npm test 146/146, tsc clean, stress
+  228 checks / 0 failures, tracker-core cargo 72/72.
+- Release notes written to release-notes/v1.0.4.json (short +
+  person-facing body covering the Warrior full stat plan, the
+  Assassin Low-DEX and STR-less Crossbowman stat charts, and
+  the centred Start/Setup buttons).
+- Pushed via scripts/push-tauri-followup.py (dry run first):
+  11 files landed as commit
+  1426f109e505de9290a27b2aeabf08a7d873c442, every pushed path
+  sha-verified against the local tree.
+- Tag tauri-v1.0.4 created on that commit. Actions run
+  53019334187 succeeded end to end, every step green
+  (version discipline, tests before build, build and sign,
+  latest.json generation, publish, asset upload):
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53019334187
+- Release verified: v1.0.4, title "MapleStory Classic Tracker
+  v1.0.4" (no "(Tauri)"), body = the full person-facing notes,
+  assets latest.json (996 B) +
+  MapleStory.Classic.Tracker_1.0.4_x64-setup.exe (7,552,297 B)
+  + its .sig (460 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.4
+  manifest with a non-empty signature, and its installer URL
+  (dotted GitHub-stored name) returns HTTP 200.
