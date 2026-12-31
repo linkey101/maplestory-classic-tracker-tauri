@@ -82,6 +82,46 @@ pub fn exp_candidate_score(exp: Option<i64>, percent: Option<f64>) -> f64 {
     }
 }
 
+/// Percent-authoritative rescue (Dec 31, 2026 rework): the
+/// bracket percent is read from its own glyphs and is
+/// authoritative. When the level is known, the displayed
+/// percent (2 dp) pins the true EXP to the integers v with
+/// round(v / needed * 100, 2) == percent — usually a range of
+/// one or two values. If the candidate EXP falls outside that
+/// range but a pinned value differs from it by a single digit
+/// (the classic 8-read-as-3 error: Bruno's real read 5,133 at
+/// 37.46% on Lv 18, where only 5,138 is consistent), return
+/// the pinned value instead of rejecting the read wholesale.
+/// Returns None when no pinned value is a one-digit neighbour
+/// of the candidate (a genuinely inconsistent read).
+pub fn percent_rescue(exp: i64, percent: f64, level: u32) -> Option<i64> {
+    let needed = exp_needed(level)? as i64;
+    if exp <= 0 || !(percent > 0.0 && percent <= 100.0) || needed <= 0 {
+        return None;
+    }
+    // Displayed percent is the true value rounded to 2 dp;
+    // widen by a hair for float safety.
+    let lo = ((percent - 0.0051) / 100.0 * needed as f64).ceil() as i64;
+    let hi = ((percent + 0.0051) / 100.0 * needed as f64).floor() as i64;
+    if lo > hi {
+        return None;
+    }
+    if (lo..=hi).contains(&exp) {
+        return Some(exp); // already consistent
+    }
+    let one_digit_neighbour = |a: i64, b: i64| -> bool {
+        let (a, b) = (a.to_string(), b.to_string());
+        a.len() == b.len()
+            && a.chars().zip(b.chars()).filter(|(x, y)| x != y).count() == 1
+    };
+    let pinned: Vec<i64> = (lo..=hi).filter(|v| one_digit_neighbour(exp, *v)).collect();
+    if pinned.len() == 1 {
+        Some(pinned[0])
+    } else {
+        None
+    }
+}
+
 /// Single-source level from a clean EXP+percent pair (v0.9.18).
 /// Upward / near corrections sync at once; a far drop below the
 /// current or last proven level never syncs from one pair.
@@ -240,6 +280,24 @@ mod tests {
         assert_eq!(restored_level(Some(1), Some(17)), Some(17));
         assert_eq!(restored_level(Some(16), Some(17)), Some(16));
         assert!((exp_candidate_score(Some(2513), Some(59.83)) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn percent_rescue_pins_bruno_value() {
+        // Bruno's real Dec 31, 2026 read: OCR gave 5,133 at
+        // 37.46% with Lv 18 known (needs 13,716). The percent
+        // pins EXP to [5137.2, 5138.6], so 5,138 is the only
+        // consistent value and a one-digit neighbour of 5,133.
+        assert_eq!(percent_rescue(5133, 37.46, 18), Some(5138));
+        // A consistent read passes through unchanged.
+        assert_eq!(percent_rescue(5138, 37.46, 18), Some(5138));
+        assert_eq!(percent_rescue(2513, 59.83, 13), Some(2513));
+        // A read that is not a one-digit neighbour of any
+        // pinned value stays rejected.
+        assert_eq!(percent_rescue(4000, 37.46, 18), None);
+        assert_eq!(percent_rescue(9133, 37.46, 18), None);
+        // No known level, no rescue.
+        assert_eq!(percent_rescue(5133, 37.46, 0), None);
     }
 
     #[test]

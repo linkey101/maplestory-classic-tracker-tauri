@@ -16,6 +16,7 @@
   } from './core';
   import { loadConfig, loadSessionRows, noteSetupComplete, npcData, session, toggleLive, ui } from './state.svelte';
   import { inTauri, invoke } from './tauri';
+  import { setupSummary, type ScanItemView } from './setupSummary';
   import Icon from './Icon.svelte';
   import type { Monster } from './data';
 
@@ -29,6 +30,7 @@
   interface ScanResult {
     checklist: string;
     discovered_saved: number;
+    items: ScanItemView[];
     identity_applied?: string | null;
   }
   let setupBusy = $state(false);
@@ -45,7 +47,11 @@
       // never overwrites the scan's work on the next save).
       await loadConfig();
       await loadSessionRows();
-      setupMsg = 'Setup complete · ' + r.discovered_saved + ' screen regions found'
+      // Honest per-region verification summary (Dec 31,
+      // 2026 rework): the old blanket "N screen regions
+      // found" headline declared success while core regions
+      // (meso) were missing entirely.
+      setupMsg = setupSummary(r.items)
         + (r.identity_applied ? ` · character set to ${r.identity_applied}` : '')
         + '. Press Start when you are in game.';
       // Preview readings (1.0.6): current EXP and mesos fill

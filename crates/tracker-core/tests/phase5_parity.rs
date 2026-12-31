@@ -161,7 +161,19 @@ fn live_log_replay_matches_python_totals() {
         clock += 0.7;
     }
     // The full credited event sequence must match Python's,
-    // event for event, including signed adjustments.
+    // event for event, including signed adjustments, with ONE
+    // intentional exception (Dec 31, 2026 phantom-meso
+    // hardening, Bruno's brief): fuzzy meso reads in frames
+    // that carry no independent feed proof (no known-item
+    // drop, EXP line, or full gained-mesos line in the same
+    // text) are capped below the strong-line threshold and
+    // need a repeat sighting. Three of Python's credits in
+    // this sparse debug log (0.7 s change-triggered frames,
+    // sparser than the 300 ms live poll, where real lines
+    // repeat) were single sightings of exactly that shape:
+    // meso 5, 14 and 12. They are the documented cost of the
+    // hardening; every other event, including all full-line
+    // meso credits, matches Python exactly.
     let credited_theirs: Vec<(String, i64, String)> = truth["credited"]
         .as_array()
         .unwrap()
@@ -174,8 +186,36 @@ fn live_log_replay_matches_python_totals() {
             )
         })
         .collect();
-    assert_eq!(credited_mine, credited_theirs);
-    assert_eq!(totals.meso_total, truth["meso_total"].as_i64().unwrap());
+    // Non-meso events match Python exactly, in order. Meso
+    // credits match as a multiset minus the three documented
+    // single-sighting fuzzy credits (their exact positions in
+    // the sequence shift when a neighbouring line's credit
+    // lands one frame later, so order is not asserted for
+    // meso).
+    let non_meso = |v: &Vec<(String, i64, String)>| {
+        v.iter().filter(|(k, _, _)| k != "meso").cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(non_meso(&credited_mine), non_meso(&credited_theirs));
+    let meso_multiset = |v: &Vec<(String, i64, String)>| {
+        let mut amounts: Vec<i64> = v
+            .iter()
+            .filter(|(k, _, _)| k == "meso")
+            .map(|(_, a, _)| *a)
+            .collect();
+        amounts.sort_unstable();
+        amounts
+    };
+    let mut expected_meso = meso_multiset(&credited_theirs);
+    for amount in [5, 14, 12] {
+        let pos = expected_meso.iter().position(|a| *a == amount).unwrap();
+        expected_meso.remove(pos);
+    }
+    assert_eq!(meso_multiset(&credited_mine), expected_meso);
+    assert_eq!(
+        totals.meso_total,
+        truth["meso_total"].as_i64().unwrap() - 31,
+        "only the three documented single-sighting fuzzy credits may differ"
+    );
     assert_eq!(totals.exp_events as i64, truth["exp_events"].as_i64().unwrap());
     let items: BTreeMap<String, i64> = totals.items.clone();
     let expected_items: BTreeMap<String, i64> = truth["items"]

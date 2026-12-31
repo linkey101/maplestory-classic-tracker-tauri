@@ -18,8 +18,12 @@ const state = () => read('../frontend/src/state.svelte.ts');
 
 test('A: no promotion language reaches the live status line', () => {
   assert.ok(!state().includes("ui.liveStatus = 'shadow"), 'shadow status still assigned');
-  assert.ok(state().includes("ui.liveStatus = s.error ? s.error : 'live · reading the screen'"),
-    'live status is not the plain reading message');
+  // 1.0.7 rework: the status line is computed by
+  // liveStatusText, which still yields the plain reading
+  // message for a healthy read but names a failing EXP read
+  // (see tests/release-107.test.ts).
+  assert.ok(state().includes('ui.liveStatus = liveStatusText(s);'),
+    'live status is not routed through liveStatusText');
 });
 
 test('A: the Rust snapshot speaks the field names the UI reads', () => {
@@ -85,7 +89,13 @@ test('I: the Setup button runs the one-click setup path', () => {
   assert.ok(c.includes('runOneClickSetup'), 'one-click setup handler missing');
   assert.ok(c.includes("invoke<ScanResult>('auto_scan')"), 'setup does not run auto scan');
   assert.ok(c.includes('Setting up'), 'setup progress text missing');
-  assert.ok(c.includes('Setup complete'), 'setup success text missing');
+  // 1.0.7 rework: the success wording is built by
+  // setupSummary (per-region verification) in setupSummary.ts;
+  // the blanket 'Setup complete · N regions found' headline
+  // is gone by design (see release-107.test.ts).
+  const summary = read('../frontend/src/setupSummary.ts');
+  assert.ok(summary.includes('Setup complete'), 'setup success text missing');
+  assert.ok(c.includes('setupSummary(r.items)'), 'setup does not use the summary builder');
   assert.ok(c.includes('Setup failed'), 'setup failure text missing');
   // The scan writes config on the Rust side; the column must
   // reload it or the next save clobbers the scan's work.

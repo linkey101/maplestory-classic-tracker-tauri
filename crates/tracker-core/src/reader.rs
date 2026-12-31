@@ -74,8 +74,10 @@ pub fn predicted_regions(win: [i32; 4]) -> Regions {
     Regions {
         exp: design_rect([540.0, 728.0, 690.0, 762.0], win),
         exp_search: design_rect([300.0, 680.0, 780.0, 768.0], win),
-        // Pickup feed: right-anchored, above the status bar.
-        pickup: rel(w - 389.0 * s, h - 268.0 * s, w - 4.0 * s, h - 68.0 * s),
+        // Pickup feed: the message/chat window directly above
+        // the status bar (anchor-derived, see
+        // predicted_regions_full for the layout evidence).
+        pickup: design_rect([110.0, 595.0, 660.0, 720.0], win),
     }
 }
 
@@ -295,7 +297,7 @@ fn glyph_rows(ch: char) -> Option<[&'static str; 7]> {
         '4' => ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
         '5' => ["#####", "#....", "#....", ".###.", "....#", "#...#", ".###."],
         '6' => [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
-        '7' => ["#####", "....#", "...#.", "..#..", "..#..", "..#..", "..#.."],
+        '7' => ["#####", "....#", "....#", "....#", "...#.", "..#..", "..#.."],
         '8' => [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
         '9' => [".###.", "#...#", "#...#", ".####", "....#", "#...#", ".###."],
         ',' => [".....", ".....", ".....", ".....", ".....", "...##", ".##.."],
@@ -579,14 +581,48 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+/// Alternate glyph shapes kept as extra variants: '7' exists
+/// in two shapes, the Classic World status-bar shape (primary,
+/// stem stays right then diagonals late; Bruno's real crop
+/// scores 0.94 against it, 0.62 against the old shape) and the
+/// older shape the Python fixtures were rendered with (early
+/// diagonal). Both stay in the variant set so neither source
+/// regresses.
+fn glyph_rows_alt(ch: char) -> Option<[&'static str; 7]> {
+    Some(match ch {
+        '7' => ["#####", "....#", "...#.", "..#..", "..#..", "..#..", "..#.."],
+        _ => return None,
+    })
+}
+
+pub fn render_glyph_alt(ch: char, scale: f64) -> Option<Gray> {
+    let rows = glyph_rows_alt(ch)?;
+    let mut base = Gray::new(5, 7, 0);
+    for (y, row) in rows.iter().enumerate() {
+        for (x, c) in row.chars().enumerate() {
+            if c == '#' {
+                base.px[y * 5 + x] = 255;
+            }
+        }
+    }
+    let w = (5.0 * scale).round().max(1.0) as u32;
+    let h = (7.0 * scale).round().max(1.0) as u32;
+    Some(base.resize(w, h))
+}
+
 fn glyph_variants(ch: char, w: u32, h: u32) -> Vec<Variant> {
     VARIANTS.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(hit) = cache.get(&(ch, w, h)) {
             return hit.clone();
         }
-        let glyph = render_glyph(ch, h as f64 / 7.0);
-        let mut variants = vec![(w, glyph.resize(w, h))];
+        let mut glyphs = vec![render_glyph(ch, h as f64 / 7.0)];
+        if let Some(alt) = render_glyph_alt(ch, h as f64 / 7.0) {
+            glyphs.push(alt);
+        }
+        let mut variants: Vec<(u32, Gray)> = Vec::new();
+        for glyph in &glyphs {
+        variants.push((w, glyph.resize(w, h)));
         let nat_w = (5.0 * h as f64 / 7.0).round().max(1.0) as u32;
         if nat_w != w {
             let mut canvas = Gray::new(w, h, 0);
@@ -609,6 +645,7 @@ fn glyph_variants(ch: char, w: u32, h: u32) -> Vec<Variant> {
             let ink = glyph.crop(first as i32, 0, last as i32 + 1, h as i32);
             variants.push((w, ink.resize(w, h)));
             variants.push((w + 2, ink.resize(w + 2, h)));
+        }
         }
         if ch == '%' {
             variants.push((w, drawn_percent(w, h)));
@@ -785,7 +822,19 @@ fn parse_group(gray: &Gray, group: &LineGroup) -> Option<ExpRead> {
     let mut classified: Vec<(char, f64, Comp)> = Vec::new();
     for comp in &group.comps {
         let (ch, score, lead) = classify(gray, comp, group.top, group.bottom, CHARSET);
-        let floor = if ch == ',' || ch == '.' { MIN_PUNCT_SCORE } else { MIN_SCORE };
+        // Structural characters ('[', ']', '%') get the
+        // punctuation floor, like the shape-only bracket check
+        // in find_exp_bar (0.55 there): at small glyph sizes
+        // (~11 px, Bruno's Dec 31, 2026 capture) the game's
+        // brackets and % correlate 0.70-0.79 against the 5x7
+        // templates while every digit clears 0.80, and their
+        // identity is proven by the full bracket pattern plus
+        // the percent maths downstream, never by score alone.
+        let floor = if matches!(ch, ',' | '.' | '[' | ']' | '%') {
+            MIN_PUNCT_SCORE
+        } else {
+            MIN_SCORE
+        };
         if score < floor || lead < MIN_LEAD {
             return None;
         }
@@ -1110,7 +1159,10 @@ mod tests {
         // [4214,1179,4424,1215] must sit inside the prediction.
         let r = predicted_regions([3195, 2, 3195 + 1922, 2 + 1232]);
         assert!(r.exp[0] <= 4214 && r.exp[1] <= 1179 && r.exp[2] >= 4424 && r.exp[3] >= 1215, "{r:?}");
-        assert_eq!(r.pickup[2], 3195 + 1922 - 6); // right-anchored, 4*scale inset
+        // Pickup = the message/chat window above the status
+        // bar: left-of-centre, never the right-side game world.
+        assert!(r.pickup[0] < 3195 + 1922 / 2 && r.pickup[2] < 3195 + (1922.0 * 0.66) as i32, "{r:?}");
+        assert!(r.pickup[3] <= 2 + 1232 - 60); // ends above the status bar
     }
 
     #[test]
@@ -1238,6 +1290,70 @@ mod tests {
         assert_eq!(calls.get(), 1);
     }
 
+    fn load_pgm_fixture(name: &str) -> Frame {
+        let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        let data = std::fs::read(&path).expect(&path);
+        let mut idx = 0usize;
+        let mut tokens: Vec<String> = Vec::new();
+        while tokens.len() < 4 {
+            while idx < data.len() && (data[idx] as char).is_whitespace() {
+                idx += 1;
+            }
+            if idx < data.len() && data[idx] == b'#' {
+                while idx < data.len() && data[idx] != b'\n' {
+                    idx += 1;
+                }
+                continue;
+            }
+            let start = idx;
+            while idx < data.len() && !(data[idx] as char).is_whitespace() {
+                idx += 1;
+            }
+            tokens.push(String::from_utf8_lossy(&data[start..idx]).to_string());
+        }
+        idx += 1;
+        let (w, h): (u32, u32) = (tokens[1].parse().unwrap(), tokens[2].parse().unwrap());
+        let px = &data[idx..idx + (w * h) as usize];
+        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+        for v in px {
+            rgba.extend_from_slice(&[*v, *v, *v, 255]);
+        }
+        Frame { width: w, height: h, rgba }
+    }
+
+    #[test]
+    fn bruno_real_exp_crop_reads_5138() {
+        // Bruno's real Dec 31, 2026 debug crop: the status bar
+        // reads "EXP 5.138 [37.46%]" (dot thousands separator)
+        // at Lv 18. Before the rework the render reader
+        // returned None on this crop: the game's '7' shape
+        // mismatched the hand template (0.617) and the
+        // brackets/% sat under the digit floor at ~11 px
+        // glyph height.
+        let frame = load_pgm_fixture("bruno-exp.pgm");
+        let read = read_exp_render(&frame, crate::exp_needed(18))
+            .expect("Bruno's real EXP crop must read");
+        assert_eq!(read.exp, Some(5138), "{read:?}");
+        assert!((read.percent - 37.46).abs() < 0.005, "{read:?}");
+        let search = load_pgm_fixture("bruno-exp-search.pgm");
+        let read = read_exp_render(&search, crate::exp_needed(18))
+            .expect("Bruno's real status-bar crop must read");
+        assert_eq!(read.exp, Some(5138), "{read:?}");
+        assert!((read.percent - 37.46).abs() < 0.005, "{read:?}");
+    }
+
+    #[test]
+    fn bruno_real_meso_search_finds_filled_box() {
+        // Bruno's real meso_search crop with the inventory
+        // open: "2,026 MESOS" in a filled light panel. The
+        // outline-only scan returned (None, false) on it.
+        let frame = load_pgm_fixture("bruno-meso-search.pgm");
+        let (found, excluded) = meso_scan(&frame, None);
+        assert!(!excluded);
+        let found = found.expect("filled-box meso must be found");
+        assert_eq!(found.value, 2026, "{found:?}");
+    }
+
     #[test]
     fn frame_hash_stable_and_sensitive() {
         let a = frame_from_gray(&render_text("EXP 914 [10.34%]", 2.0, 1.0), 4, 0);
@@ -1316,7 +1432,18 @@ pub fn predicted_regions_full(win: [i32; 4]) -> FullRegions {
         exp: design_rect([540.0, 728.0, 690.0, 762.0], win),
         exp_search: design_rect([300.0, 680.0, 780.0, 768.0], win),
         level_strip: design_rect([495.0, 718.0, 565.0, 766.0], win),
-        pickup: rel(w - 389.0 * s, h - 268.0 * s, w - 4.0 * s, h - 68.0 * s),
+        // Pickup feed derives from the status-bar anchor: in
+        // Classic World the pickup/system lines print in the
+        // message/chat window directly above the status bar
+        // (left-of-centre, under the All/Social tabs), NOT in
+        // a right-side feed. Bruno's Dec 31, 2026 debug crops
+        // prove it: the old right-anchored region covered game
+        // world + quickslot bar (the phantom-meso source),
+        // while the message lines sit at design roughly
+        // x 110-660, y 595-720. Deriving from the design
+        // layout makes the old wrong anchoring impossible by
+        // construction.
+        pickup: design_rect([110.0, 595.0, 660.0, 720.0], win),
         minimap: rel(0.0, 0.0, 220.0 * s, 185.0 * s),
         meso_search: rel(0.0, h - 165.0 * s, (0.60 * w).max(430.0 * s), h),
         identity: rel(28.0 * s, h - 52.0 * s, 190.0 * s, h - 2.0 * s),
@@ -1350,9 +1477,13 @@ pub fn discovery_regions(
         (
             "pickup",
             vec![
+                // Anchor-derived only: the message/chat window
+                // above the status bar and widenings of it. No
+                // right-side game-world candidate exists, so a
+                // scan can never anchor the feed there again.
                 base.pickup,
-                rel(w - 440.0 * s, h - 340.0 * s, w, h - 50.0 * s),
-                rel(w * 0.55, h * 0.42, w, h - 50.0 * s),
+                rel(0.0, h - 330.0 * s, w * 0.68, h - 55.0 * s),
+                rel(0.0, h - 300.0 * s, w * 0.62, h - 60.0 * s),
             ],
         ),
         (
@@ -1602,14 +1733,138 @@ fn read_digits_inside(gray: &Gray, frame: &Comp, comps: &[Comp]) -> Option<(i64,
     Some((value, scores.iter().sum::<f64>() / scores.len() as f64))
 }
 
+/// Filled-box meso finder (Dec 31, 2026 rework): Classic
+/// World's inventory meso display is a FILLED light panel with
+/// DARK digits ("2,026" beside a coin icon at the bottom of
+/// the inventory window; there is no text label in the crop),
+/// the inverse of the thin bright outline the Python
+/// `meso_scan` hunts, so that scan can never see it (proven on
+/// Bruno's real meso_search crop: (None, false) while 2,026
+/// sits plainly inside the area). This pass inverts the image
+/// (dark digits become bright-on-dark, the reader's native
+/// convention) and looks for a digit line that sits in a
+/// bright panel strip. Panel context + exact thousands
+/// grouping + the caller's consensus/veto rules keep scenery
+/// digits from qualifying.
+fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
+    let inv = gray.inverted();
+    for thr in thresholds(&inv) {
+        let comps = components(&inv, thr);
+        for group in line_groups_mode(&inv, thr, true) {
+            // Classify the line's digit PREFIX on the inverted
+            // image: the amount leads, the MESOS label follows
+            // and is not digit-classifiable, so the first
+            // failing component ends the amount (the grouping,
+            // panel and label checks below validate the prefix).
+            let mut chars = String::new();
+            let mut scores: Vec<f64> = Vec::new();
+            let mut amount_comps: Vec<Comp> = Vec::new();
+            for comp in &group.comps {
+                let (ch, score, lead) =
+                    classify(&inv, comp, group.top, group.bottom, "0123456789,.");
+                // The inventory font is a thin serif face,
+                // not the status-bar font: on Bruno's real
+                // crop every digit classifies CORRECTLY at
+                // 0.53-0.67 (leads 0.07-0.12), far under the
+                // status-bar floor. The evidence here is the
+                // combination: correct top choices with lead,
+                // exact thousands grouping, the light-panel
+                // context, and (in scan/live use) 3-frame
+                // consensus + inventory-tracker sanity.
+                let floor = if ch == ',' || ch == '.' { 0.45 } else { 0.50 };
+                if score < floor || lead < 0.04 {
+                    break;
+                }
+                chars.push(ch);
+                scores.push(score);
+                amount_comps.push(*comp);
+            }
+            if chars.is_empty() || amount_comps.is_empty() {
+                continue;
+            }
+            // The amount must START the line's digit run and use
+            // proper thousands grouping (',' or '.' separators,
+            // as the Classic client renders both).
+            let normalized: String = chars.chars().take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.').collect();
+            let digit_count = normalized.chars().filter(|c| c.is_ascii_digit()).count();
+            if digit_count < 3 || !normalized.as_bytes()[0].is_ascii_digit() {
+                continue;
+            }
+            let parts: Vec<&str> = normalized.split([',', '.']).collect();
+            if parts.len() > 1
+                && (!(1..=3).contains(&parts[0].len()) || parts[1..].iter().any(|p| p.len() != 3))
+            {
+                continue;
+            }
+            let value: i64 = normalized.replace([',', '.'], "").parse().ok()?;
+            if !(1..10_000_000).contains(&value) {
+                continue;
+            }
+            let mean_score = scores.iter().sum::<f64>() / scores.len() as f64;
+            if mean_score < 0.55 {
+                continue;
+            }
+            let gx1 = amount_comps.iter().map(|c| c.x1).min().unwrap();
+            let gx2 = amount_comps.iter().map(|c| c.x2).max().unwrap();
+            // Light panel check on the ORIGINAL image: the
+            // expanded neighbourhood of the digit line must be
+            // predominantly bright (the filled inventory panel),
+            // not dark game world.
+            let (px1, py1) = ((gx1 - group.h).max(0), (group.top - group.h).max(0));
+            let (px2, py2) = (
+                (gx2 + 1 + group.h).min(gray.width as i32),
+                (group.bottom + 1 + group.h).min(gray.height as i32),
+            );
+            let (mut bright, mut total) = (0u64, 0u64);
+            for y in py1..py2 {
+                for x in px1..px2 {
+                    total += 1;
+                    if gray.get(x, y) > 150 {
+                        bright += 1;
+                    }
+                }
+            }
+            if total == 0 || (bright as f64) < 0.55 * (total as f64) {
+                continue;
+            }
+            // Panel-row check: the row just above the digit
+            // line must be bright panel across the line's span
+            // (the inventory strip the amount sits in). There
+            // is no text label to find: Bruno's real crop
+            // shows a coin icon and the amount only.
+            let row_y = (group.top - 2).max(0);
+            let (mut rb, mut rt) = (0u64, 0u64);
+            for x in gx1..gx2 + 1 {
+                rt += 1;
+                if gray.get(x, row_y) > 150 {
+                    rb += 1;
+                }
+            }
+            if rt == 0 || (rb as f64) < 0.75 * (rt as f64) {
+                continue;
+            }
+            return Some(MesoBox {
+                bbox: [gx1, group.top, gx2 + 1, group.bottom + 1],
+                value,
+                score: mean_score,
+            });
+        }
+    }
+    None
+}
+
 /// One meso scan pass (Python `meso_scan`): (box, money-window
 /// excluded). `accept` may veto a readable box (the status-strip
 /// veto); vetoed frames are skipped and the search continues.
+/// When the outline hunt finds nothing, the filled-box pass
+/// (Classic World's inventory display) runs on the full-res
+/// image before giving up.
 pub fn meso_scan(
     frame: &Frame,
     accept: Option<&dyn Fn([i32; 4]) -> bool>,
 ) -> (Option<MesoBox>, bool) {
-    let mut gray = frame.to_gray();
+    let full_gray = frame.to_gray();
+    let mut gray = full_gray.clone();
     let mut scale = 1i32;
     if gray.width > 700 {
         scale = 2;
@@ -1648,6 +1903,15 @@ pub fn meso_scan(
             });
             return (Some(MesoBox { bbox, value, score }), excluded);
         }
+    }
+    // Filled-box fallback (inventory display, full-res).
+    if let Some(found) = meso_scan_filled(&full_gray) {
+        if let Some(accept) = accept {
+            if !accept(found.bbox) {
+                return (None, false);
+            }
+        }
+        return (Some(found), false);
     }
     (None, false)
 }

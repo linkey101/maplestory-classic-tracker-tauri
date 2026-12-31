@@ -18,8 +18,8 @@
 
 use crate::gate::ExpReading;
 use crate::levelmath::{
-    exp_candidate_score, exp_level_sync_candidate, level_from_exp_percent, py_round,
-    sequence_ratio,
+    exp_candidate_score, exp_level_sync_candidate, level_from_exp_percent, percent_rescue,
+    py_round, sequence_ratio,
 };
 use crate::ocr_parse::{parse_exp_text, parse_level_text};
 use crate::pickup::{parse_pickup_text, KnownItems, MesoInventoryTracker, PickupEvent};
@@ -38,6 +38,12 @@ pub struct ScanItem {
     pub key: String,
     pub label: String,
     pub found: bool,
+    /// Proven by a verification read (Dec 31, 2026 rework):
+    /// EXP by percent-consistent consensus, meso by an actual
+    /// amount read, pickup by feed-like lines in the derived
+    /// region. `found` without `verified` means located or
+    /// derived but unproven, and the note says why.
+    pub verified: bool,
     pub value: String,
     pub confidence: f64,
     pub region: Option<[i32; 4]>,
@@ -57,6 +63,7 @@ pub fn auto_scan_item(
         key: key.into(),
         label: label.into(),
         found,
+        verified: found,
         value: value.into(),
         confidence: confidence.clamp(0.0, 1.0),
         region,
@@ -68,7 +75,13 @@ pub fn auto_scan_checklist_text(items: &[ScanItem]) -> String {
     items
         .iter()
         .map(|item| {
-            let mark = if item.found { "✓" } else { "—" };
+            let mark = if item.verified {
+                "✓"
+            } else if item.found {
+                "located"
+            } else {
+                "—"
+            };
             let mut text = format!("{mark} {}", item.label);
             if !item.value.is_empty() {
                 text += &format!(": {}", item.value);
@@ -99,6 +112,13 @@ pub fn repair_discovered_regions(
             frac[0] = (frac[0] - 0.06).max(0.0);
         }
         if key == "meso" && (frac[1] + frac[3]) / 2.0 > 0.93 {
+            continue;
+        }
+        // Legacy pickup regions anchored over the right-side
+        // game world (Bruno's Dec 31, 2026 scan) can never be
+        // the message window, which is left-of-centre by
+        // layout: drop them so the anchor-derived region wins.
+        if key == "pickup" && (frac[0] + frac[2]) / 2.0 > 0.65 {
             continue;
         }
         out.insert(key.clone(), frac);
@@ -272,6 +292,36 @@ pub fn render_reading(frame: &Frame, level: Option<u32>) -> Option<ExpReading> {
     })
 }
 
+/// THE one EXP read path (Dec 31, 2026 rework): render
+/// reader first, then the template/OCR chain with the
+/// percent-authoritative rescue. The Auto scan, the live
+/// worker, the idle preview and the debug snapshot all read
+/// EXP through this function (the live worker through
+/// LiveEngine, which calls it for its fallback chain), so a
+/// value one path accepts is the value every path accepts.
+/// Returns (reading, templates learned).
+pub fn read_exp_unified(
+    frame: &Frame,
+    templates: &mut TemplateMap,
+    level: Option<u32>,
+    ocr: &dyn OcrProvider,
+) -> (ExpReading, usize) {
+    let render = render_reading(frame, level);
+    if let Some(r) = &render {
+        if r.exp.is_some() {
+            return (r.clone(), 0);
+        }
+    }
+    let (fallback, learned) = read_exp_image(frame, templates, level, ocr);
+    if fallback.exp.is_some() {
+        return (fallback, learned);
+    }
+    match render {
+        Some(r) => (r, learned),
+        None => (fallback, learned),
+    }
+}
+
 fn over_requirement(exp: Option<i64>, level: Option<u32>) -> bool {
     match (exp, level.and_then(crate::exp_needed)) {
         (Some(e), Some(needed)) => e > needed as i64,
@@ -318,6 +368,26 @@ pub fn read_exp_image(
         }
         if over_requirement(reading.exp, level) {
             reading.exp = decimal_shift_fit(reading.exp.unwrap(), reading.percent, level);
+        }
+        // Percent-authoritative rescue: with a known level, a
+        // candidate whose own percent pins the true EXP to a
+        // one-digit neighbour (8 read as 3) is corrected, not
+        // rejected, and the corrected pair is percent-proven,
+        // so it is confident like a render read.
+        if let (Some(e), Some(p), Some(lv)) = (reading.exp, reading.percent, level) {
+            // percent_rescue returns the candidate unchanged
+            // when it is already inside the pinned range, a
+            // one-digit neighbour when the percent proves a
+            // digit error, and None when neither holds. The
+            // loose level gate (1.06) cannot tell 5,133 from
+            // 5,138; the pinned range can.
+            if let Some(rescued) = percent_rescue(e, p, lv) {
+                if rescued != e && level_from_exp_percent(rescued, p) == Some(lv) {
+                    reading.exp = Some(rescued);
+                    reading.confident = true;
+                    reading.source = "ocr+rescue".into();
+                }
+            }
         }
         if reading.exp.is_some() && reading.percent.is_some() {
             if exp_candidate_score(Some(reading.exp.unwrap()), Some(reading.percent.unwrap())) <= 1.03 {
@@ -385,14 +455,12 @@ pub fn find_exp_anchor(
     let (wx, wy, wx2, wy2) = (window_rect[0], window_rect[1], window_rect[2], window_rect[3]);
     let win_w = wx2 - wx;
     let read = |crop_image: &Frame, templates: &mut TemplateMap| -> Option<ExpReading> {
-        let mut reading = render_reading(crop_image, level);
-        if reading.as_ref().map_or(true, |r| r.exp.is_none()) {
-            let (ocr_reading, _) = read_exp_image(crop_image, templates, level, ocr);
-            if ocr_reading.exp.is_some() {
-                reading = Some(ocr_reading);
-            }
+        let (reading, _) = read_exp_unified(crop_image, templates, level, ocr);
+        if reading.exp.is_some() || reading.percent.is_some() {
+            Some(reading)
+        } else {
+            None
         }
-        reading
     };
     for region in exp_anchor_candidates(window_rect) {
         let Some(crop_image) = crop_abs(image, window_rect, region) else { continue };
@@ -1071,16 +1139,14 @@ pub fn run_auto_scan(
         for _ in 0..2 {
             let reading = fresh_frame().and_then(|frame| {
                 crop(anchor.region, &frame).map(|c| {
-                    let mut r = render_reading(&c, inputs.current_level);
-                    if r.as_ref().map_or(true, |x| x.exp.is_none()) {
-                        let (ocr_r, learned) =
-                            read_exp_image(&c, templates, inputs.current_level, ocr);
-                        outcome.templates_learned += learned;
-                        if ocr_r.exp.is_some() {
-                            r = Some(ocr_r);
-                        }
+                    let (r, learned) =
+                        read_exp_unified(&c, templates, inputs.current_level, ocr);
+                    outcome.templates_learned += learned;
+                    if r.exp.is_some() || r.percent.is_some() {
+                        Some(r)
+                    } else {
+                        None
                     }
-                    r
                 })
             });
             readings.push(reading.flatten());
@@ -1393,11 +1459,21 @@ pub fn run_auto_scan(
     } else if let Some(regions) = candidates.get("pickup") {
         if let Some(first) = regions.first() {
             remember(&mut discovered, "pickup", *first);
-            results.insert(
+            // The region is derived from the status-bar anchor
+            // (the message window above it), so it is saved,
+            // but without a feed-like line in it the scan must
+            // say UNVERIFIED instead of counting it a success.
+            let mut item = auto_scan_item(
                 "pickup",
-                auto_scan_item("pickup", "Pickup feed", true, "area saved", 0.55,
-                               Some(*first), "no lines yet"),
+                "Pickup feed",
+                true,
+                "message window located",
+                0.55,
+                Some(*first),
+                "no pickup lines visible yet - unverified",
             );
+            item.verified = false;
+            results.insert("pickup", item);
         }
     }
     if !results.contains_key("pickup") {
@@ -1602,7 +1678,7 @@ pub fn run_auto_scan(
         results.insert(
             "meso",
             auto_scan_item("meso", "Mesos", false, "", 0.0, None,
-                           "open inventory · manual kept"),
+                           "inventory closed or unreadable · open your inventory and run Setup again"),
         );
     }
 
@@ -1660,7 +1736,12 @@ mod tests {
 
     #[test]
     fn v0919_repair_and_veto() {
-        // Exact Python v0.9.19 test vectors.
+        // Python v0.9.19 test vectors, plus the Dec 31, 2026
+        // pickup rule: a discovered pickup region centred in
+        // the right-side game world (Bruno's bad scan,
+        // [0.6756, 0.6513, 0.9969, 0.9112]) is dropped so the
+        // anchor-derived message-window region wins; a
+        // chat-side region is kept.
         let mut discovered = HashMap::new();
         discovered.insert("exp".to_string(), [0.523, 0.95, 0.648, 0.985]);
         discovered.insert("meso".to_string(), [0.025, 0.965, 0.142, 0.985]);
@@ -1669,7 +1750,11 @@ mod tests {
         let exp = fixed.get("exp").unwrap();
         assert!((exp[0] - 0.463).abs() < 1e-9, "{exp:?}");
         assert!(!fixed.contains_key("meso"));
-        assert!(fixed.contains_key("pickup"));
+        assert!(!fixed.contains_key("pickup"), "world-anchored pickup must drop");
+        let mut discovered = HashMap::new();
+        discovered.insert("pickup".to_string(), [0.164, 0.774, 0.624, 0.938]);
+        let fixed = repair_discovered_regions(&discovered);
+        assert!(fixed.contains_key("pickup"), "chat-side pickup must be kept");
         assert!(!meso_region_acceptable([40, 965, 227, 985], [0, 0, 1600, 1000]));
         assert!(meso_region_acceptable([100, 800, 324, 822], [0, 0, 1600, 1000]));
     }

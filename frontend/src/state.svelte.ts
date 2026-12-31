@@ -9,6 +9,7 @@ import { Session, ShadowCompare, type NpcPrices } from './core';
 import type { EquipStatsFile } from './items';
 import { normalizeConfig, type TrackerConfig } from './config';
 import { inTauri, invoke, listen } from './tauri';
+import { liveStatusText } from './setupSummary';
 import type { Build, GuideTab } from './data';
 
 const CONFIG_STORAGE_KEY = 'tracker-config';
@@ -275,7 +276,7 @@ function beepLevelUp(): void {
  *  snapshot for the debug view only). */
 export function handleLiveSnapshot(s: LiveSnapshot): void {
   ui.liveSnapshot = s;
-  ui.liveStatus = s.error ? s.error : 'live · reading the screen';
+  ui.liveStatus = liveStatusText(s);
   if (s.level_up) {
     ui.levelUpAt = Date.now();
     if (cfg.value.settings.level_sound) beepLevelUp();

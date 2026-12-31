@@ -238,6 +238,10 @@ pub struct LiveEngine {
     picked_at_meso_read: Option<i64>,
     inventory_rate_gained: i64,
     level_scan_failures: u32,
+    /// When EXP last produced any value; read-health
+    /// surfacing (status line + diagnostics) keys off it.
+    exp_value_at: Option<f64>,
+    exp_unreadable_since: Option<f64>,
     clocks: HashMap<String, f64>,
     last_tick_at: Option<f64>,
     pub last_crops: HashMap<String, Frame>,
@@ -292,6 +296,8 @@ impl LiveEngine {
             picked_at_meso_read: None,
             inventory_rate_gained: 0,
             level_scan_failures: 0,
+            exp_value_at: None,
+            exp_unreadable_since: None,
             clocks: HashMap::new(),
             last_tick_at: None,
             last_crops: HashMap::new(),
@@ -986,8 +992,18 @@ impl LiveEngine {
                     || gate.reason.contains("misfit")
                     || gate.reason.contains("out of range"));
         }
-        let mut candidate_hold = gate_hold || exp_cached;
-        if !exp_cached && !exp.confident && exp.exp.is_some() {
+        // A cached re-presentation of an UNCONFIRMED candidate
+        // is the second look Python gets by re-reading the
+        // frame every poll: it must be able to complete the
+        // candidate confirmation. Before this fix the cached
+        // flag vetoed every repeat, so on a static EXP bar
+        // (idle character) the candidate expired unconfirmed
+        // forever and no EXP ever landed (Bruno, Dec 31,
+        // 2026). Confident cached readings stay vetoed: they
+        // carry no new information.
+        let cached_block = exp_cached && exp.confident;
+        let mut candidate_hold = gate_hold || cached_block;
+        if !exp.confident && exp.exp.is_some() {
             let pending = self.candidate_pending;
             let pending = match pending {
                 Some((_, _, at)) if now - at > 15.0 => None,
@@ -1000,12 +1016,12 @@ impl LiveEngine {
             });
             self.candidate_pending = Some((exp.exp.unwrap(), exp.percent, now));
             candidate_hold = candidate_hold || !agrees;
-        } else if exp.confident {
+        } else if exp.confident && !exp_cached {
             self.candidate_pending = None;
         }
         let result: ExpUpdate = if candidate_hold {
             let mut r = ExpUpdate::default();
-            r.rejected = if exp_cached { "cached frame".into() } else { "unconfirmed candidate".into() };
+            r.rejected = if cached_block { "cached frame".into() } else { "unconfirmed candidate".into() };
             r
         } else {
             self.exp_tracker.update(&exp, Some(now))
@@ -1168,6 +1184,7 @@ impl LiveEngine {
             self.clocks.insert("level".into(), now);
             level_part = self.read_level_part(frame, window, regions, manual, templates, ocr);
         }
+        let exp_has_value = exp.exp.is_some();
         self.handle_reading(
             &exp,
             exp_cached,
@@ -1183,6 +1200,28 @@ impl LiveEngine {
         );
         for (part, err) in &outcome.part_errors {
             self.part_status.set_error(part, err);
+        }
+        // Read health (Dec 31, 2026 rework): the status line
+        // must say when EXP is not reading instead of claiming
+        // "reading the screen". Five seconds of value-less
+        // polls while running flips the exp part to an error
+        // the shell/frontend surface in plain language; any
+        // value restores it. Preview polls (not running) only
+        // record the value time.
+        if exp_has_value {
+            self.exp_value_at = Some(now);
+            self.exp_unreadable_since = None;
+            self.part_status.set_ok("exp");
+        } else if running {
+            if self.exp_unreadable_since.is_none() {
+                self.exp_unreadable_since = Some(now);
+            }
+            if now - self.exp_unreadable_since.unwrap() >= 5.0 {
+                self.part_status.set_error("exp", "not reading - try Setup again");
+                outcome
+                    .part_errors
+                    .push(("exp".into(), "not reading - try Setup again".into()));
+            }
         }
         outcome
     }
@@ -1348,6 +1387,138 @@ mod tests {
         assert!(stats.looks > 0, "promoter still records diagnostic looks");
         assert!(stats.disagreements > 0, "the disagreement is recorded, not acted on");
         assert!(engine.promoted, "promoted is a constant true since 1.0.2");
+    }
+
+    fn load_pgm_fixture(name: &str) -> Frame {
+        let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        let data = std::fs::read(&path).expect(&path);
+        let mut idx = 0usize;
+        let mut tokens: Vec<String> = Vec::new();
+        while tokens.len() < 4 {
+            while idx < data.len() && (data[idx] as char).is_whitespace() {
+                idx += 1;
+            }
+            if idx < data.len() && data[idx] == b'#' {
+                while idx < data.len() && data[idx] != b'\n' {
+                    idx += 1;
+                }
+                continue;
+            }
+            let start = idx;
+            while idx < data.len() && !(data[idx] as char).is_whitespace() {
+                idx += 1;
+            }
+            tokens.push(String::from_utf8_lossy(&data[start..idx]).to_string());
+        }
+        idx += 1;
+        let (w, h): (u32, u32) = (tokens[1].parse().unwrap(), tokens[2].parse().unwrap());
+        let px = &data[idx..idx + (w * h) as usize];
+        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+        for v in px {
+            rgba.extend_from_slice(&[*v, *v, *v, 255]);
+        }
+        Frame { width: w, height: h, rgba }
+    }
+
+    #[test]
+    fn one_read_path_bruno_crops_agree() {
+        // ONE READ PATH guarantee (Dec 31, 2026 rework): the
+        // unified reader and the live worker accept the SAME
+        // value from Bruno's real crops, through both the
+        // render route and the OCR+rescue route.
+        let frame = load_pgm_fixture("bruno-exp.pgm");
+        let mut templates = TemplateMap::new();
+        let (reading, _) = crate::autoscan::read_exp_unified(
+            &frame, &mut templates, Some(18), &NoOcr);
+        assert_eq!(reading.exp, Some(5138), "{reading:?}");
+        assert!(reading.confident);
+
+        // Live worker on the same crop (whole frame as the EXP
+        // region): the identical value lands in the tracker.
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let (regions, window) = exp_regions(&frame);
+        let manual = HashMap::new();
+        let out = engine.poll(&frame, window, &regions, &manual, &mut templates,
+                              &NoOcr, &known, &[], 5000.0, true);
+        assert!(out.exp_accepted, "live poll must accept the unified value");
+        assert_eq!(engine.exp_tracker.last_exp, Some(5138));
+
+        // OCR+rescue route: a blank frame the render reader
+        // cannot read, with Bruno's exact debug OCR text
+        // (5,133 at 37.46%, the 8 read as 3). Both the unified
+        // reader and repeated live polls on the STATIC frame
+        // must land 5,138: the rescue corrects the digit, and
+        // the cached re-presentation completes confirmation
+        // instead of starving it.
+        let blank = Frame::new(310, 43, vec![0u8; 310 * 43 * 4]).unwrap();
+        let ocr = FixedOcr("12/7021 EXP S.133137.46%1");
+        let mut templates = TemplateMap::new();
+        let (reading, _) = crate::autoscan::read_exp_unified(
+            &blank, &mut templates, Some(18), &ocr);
+        assert_eq!(reading.exp, Some(5138), "{reading:?}");
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        let mut templates = TemplateMap::new();
+        let (regions, window) = exp_regions(&blank);
+        let mut now = 6000.0;
+        for _ in 0..4 {
+            engine.poll(&blank, window, &regions, &manual, &mut templates,
+                        &ocr, &known, &[], now, true);
+            now += 0.3;
+        }
+        assert_eq!(engine.exp_tracker.last_exp, Some(5138),
+                   "static-frame polls must not starve the rescued read");
+    }
+
+    #[test]
+    fn world_crop_pickup_credits_nothing_live() {
+        // Bruno's negative fixture through the whole engine:
+        // the pickup region over game world, OCR stub returning
+        // his exact debug garble, several polls: zero mesos.
+        let frame = load_pgm_fixture("bruno-pickup-world.pgm");
+        let garble = "\"4\na\na) le\nwe\"\nfs\nCieew \"S\n4) aS\nAf\ninma,\ni=\n{ A i]\n() Synergy® & £435) NoFlutfGivent J\nha oP an\nee\nAS\nx3\n21)\nLO\n";
+        let ocr = FixedOcr(garble);
+        let mut engine = LiveEngine::default();
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let mut regions = BTreeMap::new();
+        regions.insert("pickup".to_string(),
+                       [0, 0, frame.width as i32, frame.height as i32]);
+        let window = [0, 0, frame.width as i32, frame.height as i32];
+        let manual = HashMap::new();
+        let mut now = 7000.0;
+        for _ in 0..5 {
+            engine.poll(&frame, window, &regions, &manual, &mut templates,
+                        &ocr, &known, &[], now, true);
+            now += 0.3;
+        }
+        assert_eq!(engine.totals.meso_total, 0);
+        assert_eq!(engine.totals.exp_total, 0);
+    }
+
+    #[test]
+    fn exp_health_flips_part_status_after_five_seconds() {
+        // No EXP value for >= 5 s of live running: the exp
+        // part status must say so in plain language.
+        let mut engine = LiveEngine::default();
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let blank = Frame::new(310, 43, vec![0u8; 310 * 43 * 4]).unwrap();
+        let (regions, window) = exp_regions(&blank);
+        let manual = HashMap::new();
+        engine.poll(&blank, window, &regions, &manual, &mut templates,
+                    &NoOcr, &known, &[], 8000.0, true);
+        assert!(!engine.part_status.status_text().contains("not reading"));
+        let out = engine.poll(&blank, window, &regions, &manual, &mut templates,
+                              &NoOcr, &known, &[], 8006.0, true);
+        assert!(engine.part_status.status_text().contains("not reading"),
+                "{}", engine.part_status.status_text());
+        assert!(out.part_errors.iter().any(|(p, _)| p == "exp"));
     }
 
     struct FeedOcr {

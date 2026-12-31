@@ -93,6 +93,30 @@ static AMOUNT_OPEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[+#]\s*([0-9sSoOlI|BgqZz][0-9sSoOlI|BgqZz\s,\.]{0,8})").unwrap()
 });
 static TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z]+").unwrap());
+/// Full gained-mesos line, anchored at the line start (Dec 31,
+/// 2026 hardening): "You have gained mesos (+24)", with the
+/// OCR-garble tolerance the Python replay needs ("mesogh",
+/// unclosed paren, digit-letter swaps in the amount). A meso
+/// credit requires this whole sentence shape; a meso-like
+/// token plus a "+N" fragment ANYWHERE in a line (the old
+/// rule) mined phantom credits out of game-world OCR garble
+/// (player names, quickslot counts) on Bruno's machine.
+static MESO_LINE_START: LazyLock<Regex> = LazyLock::new(|| {
+    ci(r"^\s*(?:you\s+)?(?:have\s+)?ga[il1]ned\s+mes\w{0,4}\b".to_string())
+});
+static MESO_LINE_START_RECEIVED: LazyLock<Regex> = LazyLock::new(|| {
+    ci(r"^\s*(?:you\s+)?(?:have\s+)?received\s+mes\w{0,4}\b".to_string())
+});
+
+/// True when the line is a full gained-mesos sentence, not a
+/// fragment: the gained/received + mesos wording leads the
+/// line and a (+amount) follows it.
+pub fn is_full_meso_line(raw: &str) -> bool {
+    if !(MESO_LINE_START.is_match(raw) || MESO_LINE_START_RECEIVED.is_match(raw)) {
+        return false;
+    }
+    amount_details(raw).0.is_some()
+}
 static MESO_50S: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:50s|os)\b[^0-9]{0,6}\(\+").unwrap());
 static CLEAN_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
@@ -413,6 +437,20 @@ pub fn parse_pickup_line(known: &KnownItems, line: &str) -> Option<PickupEvent> 
                 ev.raw = raw.to_string();
                 ev.confidence = if gained_like { 0.9 } else { 0.7 };
                 ev.closed = amount_closed;
+                // Full-line gate (Dec 31, 2026 hardening): a
+                // meso credit on first sight requires the full
+                // gained-mesos sentence (MESO_LINE_START).
+                // Fuzzy fragments (a meso-like token plus a
+                // "+N" scrap, the shape game-world OCR garble
+                // takes) are capped below the tracker's
+                // strong-line threshold, so they must be seen
+                // again, same amount, before they can credit:
+                // a real feed line persists across polls,
+                // one-frame garble does not. Bruno's phantom
+                // +2s were first-sight fragment credits.
+                if !is_full_meso_line(raw) {
+                    ev.confidence = ev.confidence.min(0.5);
+                }
                 return Some(ev);
             }
         }
@@ -461,12 +499,36 @@ pub fn parse_pickup_line(known: &KnownItems, line: &str) -> Option<PickupEvent> 
 }
 
 /// Python `parse_pickup_text`: lines, then " | " segments.
+///
+/// Frame-verification (Dec 31, 2026 hardening): a fuzzy meso
+/// event (see the cap in parse_pickup_line) regains full
+/// confidence when the SAME OCR text independently proves it
+/// is a pickup feed: a known-item drop, an EXP feed line, or
+/// a full gained-mesos line somewhere in the text. Real feed
+/// frames always carry such company (the Dec 26, 2026 log
+/// replay is unchanged by this rule); game-world OCR garble
+/// never does, so its fragment meso reads stay capped and
+/// need a repeat sighting before they can credit.
 pub fn parse_pickup_text(known: &KnownItems, text: &str) -> Vec<PickupEvent> {
     let mut events = Vec::new();
     for line in text.lines() {
         for segment in line.split(" | ") {
             if let Some(event) = parse_pickup_line(known, segment) {
                 events.push(event);
+            }
+        }
+    }
+    let feed_proven = events.iter().any(|e| {
+        e.kind == "item"
+            || e.kind == "exp"
+            || (e.kind == "meso" && is_full_meso_line(&e.raw))
+    });
+    if feed_proven {
+        for event in &mut events {
+            if event.kind == "meso" && !is_full_meso_line(&event.raw) {
+                // Restore the uncapped Python confidence.
+                let (_, _, gained_like, _) = segment_signals(&event.raw);
+                event.confidence = if gained_like { 0.9 } else { 0.7 };
             }
         }
     }
@@ -1066,6 +1128,72 @@ mod tests {
         assert_eq!((ev.kind, ev.name.as_str()), ("item", "Leaf"));
         let ev = parse_pickup_line(&k, "Squishy Lignin! earned! (Etc)").unwrap();
         assert_eq!((ev.kind, ev.name.as_str()), ("item", "Squishy Liquid"));
+    }
+
+    #[test]
+    fn world_art_garble_credits_nothing() {
+        // Bruno's Dec 31, 2026 negative fixture: the old
+        // pickup region covered game world + the quickslot
+        // bar, and its OCR garble (player names, potion
+        // counts, fragments like "£435)", "x3", "21)") was
+        // mined into phantom meso credits (+2 ticking up
+        // while he collected nothing). None of these lines
+        // may produce a meso event, and the line tracker fed
+        // the full garble text must credit zero.
+        let k = known();
+        for line in [
+            "() Synergy® & £435) NoFlutfGivent J",
+            "x3",
+            "21)",
+            "ha oP an",
+            "inma,",
+            "Cieew \"S",
+            "gained (+2)",
+            "you have gained (+2)",
+            "have gained mesos",
+            "NoFluffGiven x2",
+            "25 48",
+        ] {
+            let ev = parse_pickup_line(&k, line);
+            assert!(
+                ev.as_ref().map_or(true, |e| e.kind != "meso"),
+                "fragment {line:?} produced {ev:?}"
+            );
+        }
+        // Fragment-shaped meso reads (a meso token plus a
+        // "+N" scrap, no gained-mesos sentence) may still
+        // parse as events, but capped below the strong-line
+        // threshold: a single sighting must never credit.
+        for line in ["mesos (+2)", "xPew mesos (+2)", "amesos (+2)"] {
+            let ev = parse_pickup_line(&k, line).expect("capped fragment event");
+            assert_eq!(ev.kind, "meso");
+            assert!(ev.confidence <= 0.5, "{line:?} not capped: {ev:?}");
+            let mut tracker = FrameLineTracker::default();
+            let credited = tracker.update(&[ev], Some(50.0), false);
+            assert!(credited.is_empty(), "fragment {line:?} credited on first sight");
+        }
+        let raw = "\"4\na\na) le\nwe\"\nfs\nCieew \"S\n4) aS\nAf\ninma,\ni=\n{ A i]\n() Synergy® & £435) NoFlutfGivent J\nha oP an\nee\nAS\nx3\n21)\nLO\n";
+        let events = parse_pickup_text(&k, raw);
+        assert!(events.iter().all(|e| e.kind != "meso"), "{events:?}");
+        let mut tracker = FrameLineTracker::default();
+        let mut totals = PickupTotals::default();
+        for i in 0..6 {
+            for ev in tracker.update(&events, Some(100.0 + i as f64 * 0.3), false) {
+                totals.apply(&ev);
+            }
+        }
+        assert_eq!(totals.meso_total, 0);
+        // Repeated identical full lines still dedupe by line
+        // identity: the same line re-read credits once.
+        let line = parse_pickup_text(&k, "You have gained mesos (+24)");
+        let mut tracker = FrameLineTracker::default();
+        let mut totals = PickupTotals::default();
+        for i in 0..4 {
+            for ev in tracker.update(&line, Some(200.0 + i as f64 * 0.3), false) {
+                totals.apply(&ev);
+            }
+        }
+        assert_eq!(totals.meso_total, 24);
     }
 
     #[test]

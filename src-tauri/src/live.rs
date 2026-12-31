@@ -81,27 +81,65 @@ fn run_tesseract(pgm: &[u8], psm: u8) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+/// One OCR preprocessing variant as a PGM (nearest upscale).
+/// Modes: 0 = mean gray (the original shell variant), 1 =
+/// brightest-channel gray (status-bar text is white over a
+/// coloured bar; the mean dilutes it), 2 = feed colour mask
+/// (Python `_pickup_variants`: keep only bright yellow / cyan
+/// / white feed-text pixels, black on white, scenery removed).
+fn ocr_variant_pgm(frame: &Frame, scale: u32, mode: u8) -> Vec<u8> {
+    let (w, h) = (frame.width * scale, frame.height * scale);
+    let mut pgm = format!("P5\n{w} {h}\n255\n").into_bytes();
+    pgm.reserve((w * h) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (((y / scale) * frame.width + (x / scale)) * 4) as usize;
+            let (r, g, b) = (
+                frame.rgba[i] as u16,
+                frame.rgba[i + 1] as u16,
+                frame.rgba[i + 2] as u16,
+            );
+            let v = match mode {
+                0 => ((r + g + b) / 3) as u8,
+                1 => r.max(g).max(b) as u8,
+                _ => {
+                    let feed = (r > 150 && g > 150 && b < 140)
+                        || (g > 150 && b > 150 && r < 140)
+                        || (r > 170 && g > 170 && b > 170);
+                    if feed { 0 } else { 255 }
+                }
+            };
+            pgm.push(v);
+        }
+    }
+    pgm
+}
+
 impl OcrProvider for TesseractOcr {
-    fn texts(&self, frame: &Frame, psm: u8, _max_variants: usize) -> Vec<String> {
-        let scale = 2u32;
-        let (w, h) = (frame.width * scale, frame.height * scale);
-        let mut pgm = format!("P5\n{w} {h}\n255\n").into_bytes();
-        pgm.reserve((w * h) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let i = (((y / scale) * frame.width + (x / scale)) * 4) as usize;
-                let (r, g, b) = (
-                    frame.rgba[i] as u16,
-                    frame.rgba[i + 1] as u16,
-                    frame.rgba[i + 2] as u16,
-                );
-                pgm.push(((r + g + b) / 3) as u8);
+    fn texts(&self, frame: &Frame, psm: u8, max_variants: usize) -> Vec<String> {
+        // The Python provider returns several preprocessing
+        // variants and the parse layer picks the richest; the
+        // old shell returned ONE mean-gray variant, which is
+        // why Tauri OCR garbled text Python read cleanly
+        // (Bruno's debug raw mixed MP digits into the EXP
+        // line). Variants, best first, capped like Python's.
+        let cap = max_variants.clamp(1, 3);
+        let mut variants: Vec<(u32, u8)> = vec![(2, 0), (3, 1)];
+        if psm == 6 || psm == 11 {
+            variants.push((3, 2)); // pickup feed colour mask
+        }
+        let mut out: Vec<String> = Vec::new();
+        for (scale, mode) in variants {
+            if out.len() >= cap {
+                break;
+            }
+            if let Some(text) = run_tesseract(&ocr_variant_pgm(frame, scale, mode), psm) {
+                if !text.trim().is_empty() && !out.contains(&text) {
+                    out.push(text);
+                }
             }
         }
-        match run_tesseract(&pgm, psm) {
-            Some(text) if !text.trim().is_empty() => vec![text],
-            _ => Vec::new(),
-        }
+        out
     }
 }
 
@@ -551,6 +589,12 @@ pub fn start(
     };
     std::thread::spawn(move || {
         let ocr = TesseractOcr;
+        // Diagnostics throttles: log on part-status change, on
+        // a 30 s heartbeat, and capture the debug crops once
+        // per EXP failure streak.
+        let mut last_log_at = 0.0f64;
+        let mut last_logged_status = String::new();
+        let mut streak_captured = false;
         while running.load(Ordering::SeqCst) {
             let frame_result = find_game_window()
                 .ok_or_else(|| "game window not found".to_string())
@@ -578,6 +622,7 @@ pub fn start(
                     // split while the engine is borrowed).
                     let mut gains = live.recent_gains.clone();
                     let mut prev_kills = live.prev_kills;
+                    let mut diag: Option<serde_json::Value> = None;
                     let (mut snap, learned_templates, promotion_changed) = {
                         let LiveState { engine, templates, .. } = &mut *live;
                         let (Some(engine), Some(templates)) =
@@ -609,6 +654,34 @@ pub fn start(
                         } else {
                             None
                         };
+                        // Diagnostics: record the read health
+                        // transition (or the failing frames,
+                        // once per streak) for reader_log.
+                        {
+                            let status = engine.part_status.status_text();
+                            let failing = status.contains("not reading");
+                            if failing && !streak_captured {
+                                streak_captured = true;
+                                let _ = write_debug_dir(&app, engine);
+                            }
+                            if !failing {
+                                streak_captured = false;
+                            }
+                            if status != last_logged_status || now - last_log_at >= 30.0 {
+                                last_logged_status = status.clone();
+                                last_log_at = now;
+                                diag = Some(serde_json::json!({
+                                    "t": now,
+                                    "kind": "poll",
+                                    "part_status": status,
+                                    "exp_raw": engine.last_raw.get("exp").cloned().unwrap_or_default(),
+                                    "exp": engine.exp_tracker.last_exp,
+                                    "percent": engine.exp_tracker.last_percent,
+                                    "accepted": outcome.exp_accepted,
+                                    "part_errors": outcome.part_errors,
+                                }));
+                            }
+                        }
                         let mut snap =
                             snapshot_from_engine(engine, now, outcome.level_up);
                         snap.bad_exp_warning = outcome.bad_exp_warning;
@@ -652,6 +725,9 @@ pub fn start(
                         }
                         (snap, learned, promotion_changed)
                     };
+                    if let Some(diag) = diag {
+                        reader_log(&app, diag);
+                    }
                     live.recent_gains = gains;
                     live.prev_kills = prev_kills;
                     snap.recent_gains = live.recent_gains.clone();
@@ -1084,6 +1160,86 @@ pub fn preview_status(shared: &PreviewShared) -> PreviewSnapshot {
     snap
 }
 
+// ------------------------------------------------------------ diagnostics
+
+/// Rolling reader diagnostics (Dec 31, 2026 rework): one JSON
+/// line per noteworthy read event (scan results, status
+/// changes, periodic poll summaries with the last raw EXP text
+/// and rejection reasons) in the app data `logs/` folder,
+/// rotated at ~512 KB with one backup. Local-only, small, and
+/// written on a best-effort basis: a failed write never breaks
+/// a poll. This is what the next reader failure gets
+/// diagnosed from; before it, the app data folder held no
+/// logs at all.
+pub fn reader_log(app: &tauri::AppHandle, event: serde_json::Value) {
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_data_dir().map(|d| d.join("logs")) else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = dir.join("reader-diagnostics.jsonl");
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > 512_000 {
+            let _ = std::fs::rename(&path, dir.join("reader-diagnostics.1.jsonl"));
+        }
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        use std::io::Write;
+        let _ = writeln!(file, "{event}");
+    }
+}
+
+/// Write the engine's latest crops + a debug.json summary to
+/// `logs/live-debug/` (shared by the Debug snapshot command
+/// and the worker's automatic capture on a read-failure
+/// streak, so the failing frames are on disk even when nobody
+/// pressed the button).
+fn write_debug_dir(
+    app: &tauri::AppHandle,
+    engine: &LiveEngine,
+) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("logs")
+        .join("live-debug");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (name, crop) in &engine.last_crops {
+        let mut pgm = format!("P5\n{} {}\n255\n", crop.width, crop.height).into_bytes();
+        for px in crop.rgba.chunks_exact(4) {
+            pgm.push(px[0].max(px[1]).max(px[2]));
+        }
+        let _ = std::fs::write(dir.join(format!("{name}.pgm")), pgm);
+    }
+    let stats = engine.promoter.stats();
+    let summary = serde_json::json!({
+        "saved_at": now_seconds(),
+        "promoted": engine.promoted,
+        "promoter": {
+            "looks": stats.looks,
+            "agreements": stats.agreements,
+            "agreement_rate": stats.agreement_rate,
+            "promoted": stats.promoted,
+            "disabled": stats.disabled,
+        },
+        "level": engine.level_detector.current,
+        "exp": engine.exp_tracker.last_exp,
+        "percent": engine.exp_tracker.last_percent,
+        "part_status": engine.part_status.status_text(),
+        "raw": engine.last_raw,
+    });
+    std::fs::write(
+        dir.join("debug.json"),
+        serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
 // ------------------------------------------------------------ auto scan
 
 #[derive(Serialize)]
@@ -1171,6 +1327,15 @@ pub fn run_scan(
             )
         }
     };
+    reader_log(app, serde_json::json!({
+        "t": now_seconds(),
+        "kind": "scan",
+        "items": outcome.items.iter().map(|i| serde_json::json!({
+            "key": i.key, "found": i.found, "verified": i.verified,
+            "value": i.value, "note": i.note,
+        })).collect::<Vec<_>>(),
+        "exp_seed": outcome.exp_seed.as_ref().map(|r| (r.exp, r.percent)),
+    }));
     if outcome.templates_learned > 0 {
         let templates_copy = templates.clone();
         save_templates(app, &templates_copy);
@@ -1229,6 +1394,7 @@ pub fn run_scan(
                 "key": item.key,
                 "label": item.label,
                 "found": item.found,
+                "verified": item.verified,
                 "value": item.value,
                 "confidence": item.confidence,
                 "region": item.region,
@@ -1257,47 +1423,11 @@ pub fn debug_snapshot(
     app: &tauri::AppHandle,
     state: &Mutex<LiveState>,
 ) -> Result<String, String> {
-    use tauri::Manager;
     let live = state.lock().unwrap();
     let engine = live
         .engine
         .as_ref()
         .ok_or_else(|| "live reader has not run yet".to_string())?;
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("logs")
-        .join("live-debug");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    for (name, crop) in &engine.last_crops {
-        let mut pgm = format!("P5\n{} {}\n255\n", crop.width, crop.height).into_bytes();
-        for px in crop.rgba.chunks_exact(4) {
-            pgm.push(px[0].max(px[1]).max(px[2]));
-        }
-        let _ = std::fs::write(dir.join(format!("{name}.pgm")), pgm);
-    }
-    let stats = engine.promoter.stats();
-    let summary = serde_json::json!({
-        "saved_at": now_seconds(),
-        "promoted": engine.promoted,
-        "promoter": {
-            "looks": stats.looks,
-            "agreements": stats.agreements,
-            "agreement_rate": stats.agreement_rate,
-            "promoted": stats.promoted,
-            "disabled": stats.disabled,
-        },
-        "level": engine.level_detector.current,
-        "exp": engine.exp_tracker.last_exp,
-        "percent": engine.exp_tracker.last_percent,
-        "part_status": engine.part_status.status_text(),
-        "raw": engine.last_raw,
-    });
-    std::fs::write(
-        dir.join("debug.json"),
-        serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    let dir = write_debug_dir(app, engine)?;
     Ok(dir.to_string_lossy().into_owned())
 }
