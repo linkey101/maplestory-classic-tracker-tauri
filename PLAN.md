@@ -775,3 +775,38 @@ Release step executed after the three focused 1.0.2 workstreams
   serves the 1.0.2 manifest whose installer URL returns 200.
   The workflow at the v1.0.2 tag still contains the old
   generator; the fix is on main and rides the next tag.
+
+## Release v1.0.3 (Dec 31, 2026)
+
+Release step executed after the two focused 1.0.3 workstreams
+(Task A: scroll/icons/layout; Task B: class/build data
+consistency) completed and verified:
+
+- Version bumped 1.0.2 → 1.0.3 in all four manifests
+  (package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+  frontend/src/version.ts). Suites re-run green on the bumped
+  tree before pushing: npm test 143/143, tsc clean, stress
+  228 checks / 0 failures, tracker-core cargo 72/72.
+- Release notes written to release-notes/v1.0.3.json (short +
+  person-facing body covering all eight 1.0.3 changes).
+- Pushed via scripts/push-tauri-followup.py (dry run first):
+  29 files landed as commit
+  18641824f3e2039017ec2c58a111b2524f7c5ef0, every pushed path
+  sha-verified against the local tree. The pushed tree carries
+  the latest.json generator fix (githubAssetName in
+  scripts/latest-json.mjs), so the manifest is generated
+  correctly in the pipeline this time — no in-place swap
+  needed, unlike v1.0.2.
+- Tag tauri-v1.0.3 created on that commit. Actions run
+  53014164561 succeeded end to end, every step green
+  (version discipline, tests before build, build and sign,
+  latest.json generation, publish, asset upload):
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53014164561
+- Release verified: v1.0.3, title "MapleStory Classic Tracker
+  v1.0.3" (no "(Tauri)"), body = the full person-facing notes,
+  assets latest.json (1,011 B) +
+  MapleStory.Classic.Tracker_1.0.3_x64-setup.exe (7,546,275 B)
+  + its .sig (460 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.3
+  manifest with a non-empty signature, and its installer URL
+  (dotted GitHub-stored name) returns HTTP 200.

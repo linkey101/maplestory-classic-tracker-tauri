@@ -222,3 +222,72 @@ Already on 1.0.1? The app will offer this update itself
 its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.3 (Dec 31, 2026)
+
+Published via tag tauri-v1.0.3 (Actions run 53014164561,
+all steps green). The workflow read these notes from
+`release-notes/v1.0.3.json`; they are mirrored here as the
+drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.3: the tracker panel stays
+put while you browse the guide, map zoom no longer hijacks
+scrolling, item icons load instantly, every build shows its
+Stats, and weapons and gear now list their stats in the
+Item Finder.
+
+### Full notes (for the GitHub release body)
+
+**MapleStory Classic Tracker 1.0.3**
+
+A companion overlay for MapleStory Classic. It watches your
+game screen and keeps a live tally of your session — current
+EXP and percent, EXP/kills/mesos per hour, drops with NPC
+values, and a to-level ETA — alongside a full Classic guide
+(builds and skills for all 25 paths, 48 quests with maps, and a
+monster/item/training finder). It only ever *reads* the
+screen: no game input, no automation, no HP/MP scanning, no
+reading of the game's memory or files, and no network traffic
+except checking for its own updates.
+
+**What is new in 1.0.3:**
+
+- The tracker panel on the left now stays in place while
+  you scroll the guide. Scrolling the guide only scrolls
+  the guide, and the tracker column keeps its own place.
+- Maps behave while you scroll. Moving the mouse wheel over
+  a map scrolls the page again; hold Ctrl and scroll when
+  you want to zoom. Maps also keep their size when the
+  window grows instead of swelling to fill a bigger screen.
+- Item Finder icons are instant. Item pictures now come
+  from a single bundled atlas, so scrolling fast through
+  the full item list no longer waits on images loading one
+  by one.
+- Every build shows its Stats. Warrior builds (and a few
+  others) could open to an empty Stats box; that is fixed,
+  and every one of the 25 builds now shows its stat plan,
+  skills, and gear. Assassin gear rows that came up short
+  are fixed too.
+- Weapons and gear show what they give. In the Item
+  Finder, weapons and armour now list their stats (attack,
+  defence, stat bonuses, and the rest) so you can judge a
+  drop without leaving the app.
+- Training rates are labelled. Training spots now say
+  EXP/hr and Mesos/hr right on the numbers, so it is clear
+  at a glance which rate is which.
+- Start and Setup sit at the top. The Start and Setup
+  buttons now live at the top of the tracker panel, just
+  above the session graph, always in reach.
+- The Setup panel fits. Everything in Setup is now
+  readable on screen with nothing clipped off the edge.
+
+**Installing:** download the `.exe` below and run it — it
+installs per-user with no administrator prompt, brings its
+own WebView2 and Tesseract, and needs no other downloads.
+Already running the tracker? The app will offer this update
+itself (check on launch, or Settings → Check for updates),
+verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.
