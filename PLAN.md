@@ -744,3 +744,34 @@ Release step executed after the three focused 1.0.2 workstreams
   tests/release-102.test.ts pins the wiring (G1 tests).
 - Pushed via scripts/push-tauri-followup.py and tagged
   tauri-v1.0.2; the Actions run record follows below.
+- Push record: bump + workstreams landed as commit
+  26e5a19b1dd08b28dca94b31939e07c8684b8d15 (30 files, verified);
+  tag tauri-v1.0.2 created on it. First Actions run
+  (52918139514) failed at "Build and sign": rustc E0599 in
+  src-tauri/src/lib.rs — the migration wiring used
+  app.state::<AppState>() in the setup closure while
+  `use tauri::Manager;` sat inside the nested #[cfg(desktop)]
+  block, out of scope there (the local suites never compile
+  the shell crate on Linux, so only CI could catch it). Fix
+  (import hoisted to the closure top) pushed as
+  43df79ccea43d6847658d55a0a7486786cc7af1b; the unpublished
+  tag was moved to it and the re-triggered run 52918786487
+  succeeded end to end:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/52918786487
+- Release verified: v1.0.2, title "MapleStory Classic Tracker
+  v1.0.2" (no "(Tauri)"), body = the full person-facing notes,
+  assets latest.json + MapleStory.Classic.Tracker_1.0.2_x64-setup.exe
+  (7,548,745 B) + its .sig (460 B).
+- Verification then caught a real updater defect, present in
+  v1.0.1 too: GitHub stores uploaded assets with spaces in the
+  file name replaced by dots, but latest.json pointed at the
+  spaced name, which 404s — an installed app could never have
+  downloaded an update. scripts/latest-json.mjs now builds
+  download URLs from the GitHub-stored name (githubAssetName;
+  tests + the Actions fixture updated to match), and the
+  published v1.0.2 latest.json asset was regenerated with the
+  fixed generator and swapped in place (same signature). The
+  unauthenticated releases/latest/download/latest.json now
+  serves the 1.0.2 manifest whose installer URL returns 200.
+  The workflow at the v1.0.2 tag still contains the old
+  generator; the fix is on main and rides the next tag.

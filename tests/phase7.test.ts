@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import {
-  buildLatestJson, nsisAssetName, nsisDownloadUrl, LATEST_JSON_URL, RELEASES_REPO,
+  buildLatestJson, nsisAssetName, nsisDownloadUrl, githubAssetName, LATEST_JSON_URL, RELEASES_REPO,
 } from '../scripts/latest-json.mjs';
 import {
   shouldCheckOnLaunch, updateBannerKind, updateProgressPercent,
@@ -78,7 +78,7 @@ test('buildLatestJson produces the updater manifest shape', () => {
   assert.deepEqual(Object.keys(doc.platforms), ['windows-x86_64']);
   assert.equal(doc.platforms['windows-x86_64'].signature, 'abc123');
   assert.ok(doc.platforms['windows-x86_64'].url.includes('/releases/download/v1.0.0/'));
-  assert.ok(doc.platforms['windows-x86_64'].url.includes(encodeURIComponent(nsisAssetName('1.0.0'))));
+  assert.ok(doc.platforms['windows-x86_64'].url.includes(githubAssetName(nsisAssetName('1.0.0'))));
   assert.throws(() => buildLatestJson({ version: '1.0', signature: 'x', url: 'u' }),
     /strict semver/);
   assert.throws(() => buildLatestJson({ version: '1.0.0', signature: '', url: 'u' }),

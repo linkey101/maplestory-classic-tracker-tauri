@@ -88,7 +88,7 @@ test('Actions-generated latest.json shape passes the sanity gate', () => {
   if (ev.kind === 'available') {
     assert.equal(ev.version, '1.0.1');
     assert.ok(ev.url.includes('/releases/download/v1.0.1/'));
-    assert.ok(ev.url.endsWith('MapleStory%20Classic%20Tracker_1.0.1_x64-setup.exe'));
+    assert.ok(ev.url.endsWith('MapleStory.Classic.Tracker_1.0.1_x64-setup.exe'));
   }
   // The generator and the fixture must agree on the asset name:
   // if the bundler naming drifts, one of these two breaks.

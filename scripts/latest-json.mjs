@@ -34,8 +34,22 @@ export function nsisAssetName(version) {
   return `MapleStory Classic Tracker_${version}_x64-setup.exe`;
 }
 
+/** The name GitHub actually stores for an uploaded release
+ *  asset: spaces in the file name become dots on upload.
+ *  Observed on the real v1.0.1 and v1.0.2 releases
+ *  (Dec 30, 2026): the bundler's
+ *  "MapleStory Classic Tracker_1.0.2_x64-setup.exe" landed on
+ *  the release as "MapleStory.Classic.Tracker_1.0.2_x64-setup.exe",
+ *  and only the dotted URL resolves — the spaced one 404s,
+ *  which silently breaks the updater's download. Download
+ *  URLs must therefore be built from this name, never from
+ *  the on-disk file name. */
+export function githubAssetName(assetName) {
+  return assetName.replace(/ /g, '.');
+}
+
 export function nsisDownloadUrl(version, assetName = nsisAssetName(version)) {
-  return `https://github.com/${RELEASES_REPO}/releases/download/v${version}/${encodeURIComponent(assetName)}`;
+  return `https://github.com/${RELEASES_REPO}/releases/download/v${version}/${encodeURIComponent(githubAssetName(assetName))}`;
 }
 
 /**
