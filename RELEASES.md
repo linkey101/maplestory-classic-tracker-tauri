@@ -344,3 +344,56 @@ itself (check on launch, or Settings → Check for updates),
 verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.5 (Dec 31, 2026)
+
+Published via tag tauri-v1.0.5 (Actions run 53025940818,
+all steps green). The workflow read these notes from
+`release-notes/v1.0.5.json`; they are mirrored here as the
+drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.5: the expanded Item Finder
+shows item icons again and clicking a tile selects it,
+clicking a drop in the Monster tab opens that item in the
+Item tab, and item stats now follow the in-game tooltip
+layout.
+
+### Full notes (for the GitHub release body)
+
+**MapleStory Classic Tracker 1.0.5**
+
+A companion overlay for MapleStory Classic. It watches your
+game screen and keeps a live tally of your session — current
+EXP and percent, EXP/kills/mesos per hour, drops with NPC
+values, and a to-level ETA — alongside a full Classic guide
+(builds and skills for all 25 paths, 48 quests with maps, and a
+monster/item/training finder). It only ever *reads* the
+screen: no game input, no automation, no HP/MP scanning, no
+reading of the game's memory or files, and no network traffic
+except checking for its own updates.
+
+**What is new in 1.0.5:**
+
+- Item Finder icons are back in the expanded view. Opening
+  the Item Finder to see more items at once could leave the
+  larger tiles blank, with no picture and no way to click
+  them; every tile now shows its icon and selects normally.
+- Monster drops jump straight to the item. Clicking an item
+  in a monster's drop list in the Monster tab now takes you
+  to that same item in the Item tab, so you can see
+  everywhere else it comes from.
+- Item stats read like the game. Weapon and gear stats in
+  the Item Finder are laid out the way the in-game tooltip
+  shows them: the requirements first, then which classes
+  can use the item, then one stat per line.
+
+**Installing:** download the `.exe` below and run it — it
+installs per-user with no administrator prompt, brings its
+own WebView2 and Tesseract, and needs no other downloads.
+Already running the tracker? The app will offer this update
+itself (check on launch, or Settings → Check for updates),
+verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

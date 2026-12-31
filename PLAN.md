@@ -843,3 +843,38 @@ and verified:
   releases/latest/download/latest.json serves the 1.0.4
   manifest with a non-empty signature, and its installer URL
   (dotted GitHub-stored name) returns HTTP 200.
+
+## Release v1.0.5 (Dec 31, 2026)
+
+Release step executed after the v1.0.5 workstream (Item
+Finder expanded-grid fix, Monster-to-Item navigation, and
+the in-game tooltip stats layout) completed and verified:
+
+- Version bumped 1.0.4 → 1.0.5 in all four manifests
+  (package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+  frontend/src/version.ts). Suites re-run green on the bumped
+  tree before pushing: npm test 163/163, tsc clean, stress
+  244 checks / 0 failures, tracker-core cargo 72/72.
+- Release notes written to release-notes/v1.0.5.json (short +
+  person-facing body covering the expanded Item Finder icon
+  and selection fix, Monster-tab drop clicks opening the item
+  in the Item tab, and item stats in the in-game tooltip
+  layout).
+- Pushed via scripts/push-tauri-followup.py (dry run first):
+  12 files landed as commit
+  28bba13cb1c86a97e7d2bed71042e35cac32c373, every pushed path
+  sha-verified against the local tree. (Scratch repro files
+  left by the workstream — tests/.repro-entry.ts,
+  tests/.repro.config.ts, tests/.repro-dist/ — were moved out
+  of the tree before pushing and were NOT pushed.)
+- Tag tauri-v1.0.5 created on that commit. Actions run
+  53025940818 succeeded end to end, every step green:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53025940818
+- Release verified: v1.0.5, title "MapleStory Classic Tracker
+  v1.0.5" (no "(Tauri)"), body = the full person-facing notes,
+  assets latest.json (1,001 B) +
+  MapleStory.Classic.Tracker_1.0.5_x64-setup.exe (7,556,592 B)
+  + its .sig (460 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.5
+  manifest with a non-empty signature, and its installer URL
+  (dotted GitHub-stored name) returns HTTP 200.
