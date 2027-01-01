@@ -609,8 +609,48 @@ fn merge_overlapping(comps: &[Comp], max_w: f64) -> Vec<Comp> {
 
 type Variant = (u32, Vec<u8>, f64, f64); // width, pixels, mean, norm
 thread_local! {
-    static VARIANTS: RefCell<HashMap<(char, u32, u32), Vec<Variant>>> =
+    static VARIANTS: RefCell<HashMap<(char, u32, u32, u8), Vec<Variant>>> =
         RefCell::new(HashMap::new());
+}
+
+/// Which extracted glyph set a classify call matches against.
+/// The status-bar font, the inventory meso font and the LV
+/// badge digits are three renderings of the same UI family at
+/// different sizes/weights; each has its own exemplars in
+/// `fontglyphs` (extracted from Bruno's real captures), with the
+/// other sets and the hand-drawn shapes as fallbacks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GlyphFont {
+    Status,
+    Meso,
+    Badge,
+}
+
+impl GlyphFont {
+    fn key(self) -> u8 {
+        match self {
+            GlyphFont::Status => 0,
+            GlyphFont::Meso => 1,
+            GlyphFont::Badge => 2,
+        }
+    }
+
+    fn exemplars(self) -> Vec<&'static crate::fontglyphs::GlyphTemplate> {
+        let mut out: Vec<&'static crate::fontglyphs::GlyphTemplate> = Vec::new();
+        let primary: &[crate::fontglyphs::GlyphTemplate] = match self {
+            GlyphFont::Status => crate::fontglyphs::STATUS_GLYPHS,
+            GlyphFont::Meso => crate::fontglyphs::MESO_GLYPHS,
+            GlyphFont::Badge => crate::fontglyphs::BADGE_GLYPHS,
+        };
+        out.extend(primary.iter());
+        if self != GlyphFont::Status {
+            // Digits with no exemplar in this font (the meso
+            // captures only ever showed 0, 2, 4, 6, 9) fall back
+            // to the status-font exemplars, the closest match.
+            out.extend(crate::fontglyphs::STATUS_GLYPHS.iter());
+        }
+        out
+    }
 }
 
 /// Alternate glyph shapes kept as extra variants: '7' exists
@@ -642,39 +682,56 @@ pub fn render_glyph_alt(ch: char, scale: f64) -> Option<Gray> {
     Some(base.resize(w, h))
 }
 
-fn glyph_variants(ch: char, w: u32, h: u32) -> Vec<Variant> {
+fn glyph_variants_font(ch: char, w: u32, h: u32, font: GlyphFont) -> Vec<Variant> {
     VARIANTS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(hit) = cache.get(&(ch, w, h)) {
+        let key = (ch, w, h, font.key());
+        if let Some(hit) = cache.get(&key) {
             return hit.clone();
         }
-        let mut glyphs = vec![render_glyph(ch, h as f64 / 7.0)];
+        // Font-matched reader: glyphs extracted from Bruno's
+        // real captures are the primary shapes; the hand-drawn
+        // renders stay as fallbacks (the synthetic fixtures and
+        // letters E/X/P still rely on them).
+        let mut glyphs: Vec<Gray> = font
+            .exemplars()
+            .into_iter()
+            .filter(|t| t.ch == ch)
+            .map(|t| t.bitmap())
+            .collect();
+        glyphs.push(render_glyph(ch, h as f64 / 7.0));
         if let Some(alt) = render_glyph_alt(ch, h as f64 / 7.0) {
             glyphs.push(alt);
         }
         let mut variants: Vec<(u32, Gray)> = Vec::new();
         for glyph in &glyphs {
         variants.push((w, glyph.resize(w, h)));
-        let nat_w = (5.0 * h as f64 / 7.0).round().max(1.0) as u32;
+        let nat_w = (glyph.width as f64 * h as f64 / glyph.height as f64)
+            .round()
+            .max(1.0) as u32;
         if nat_w != w {
             let mut canvas = Gray::new(w, h, 0);
+            let sized = glyph.resize(nat_w, h);
             let ox = ((w as i32 - nat_w as i32) as f64 / 2.0).round() as i32;
             for y in 0..h as i32 {
-                for x in 0..glyph.width as i32 {
+                for x in 0..sized.width as i32 {
                     let dx = ox + x;
                     if dx >= 0 && dx < w as i32 {
                         canvas.px[(y as u32 * w + dx as u32) as usize] =
-                            glyph.px[(y as u32 * glyph.width + x as u32) as usize];
+                            sized.px[(y as u32 * sized.width + x as u32) as usize];
                     }
                 }
             }
             variants.push((w, canvas));
         }
         let cols: Vec<u32> = (0..glyph.width)
-            .filter(|&x| (0..h).any(|y| glyph.px[(y * glyph.width + x) as usize] > 30))
+            .filter(|&x| (0..h).any(|y| {
+                let gy = (y * glyph.height / h.max(1)).min(glyph.height - 1);
+                glyph.px[(gy * glyph.width + x) as usize] > 30
+            }))
             .collect();
         if let (Some(&first), Some(&last)) = (cols.first(), cols.last()) {
-            let ink = glyph.crop(first as i32, 0, last as i32 + 1, h as i32);
+            let ink = glyph.crop(first as i32, 0, last as i32 + 1, glyph.height as i32);
             variants.push((w, ink.resize(w, h)));
             variants.push((w + 2, ink.resize(w + 2, h)));
         }
@@ -690,10 +747,10 @@ fn glyph_variants(ch: char, w: u32, h: u32) -> Vec<Variant> {
                 (vw, img.px, mean, norm)
             })
             .collect();
-        if cache.len() > 1024 {
+        if cache.len() > 4096 {
             cache.clear();
         }
-        cache.insert((ch, w, h), prepared.clone());
+        cache.insert(key, prepared.clone());
         prepared
     })
 }
@@ -701,8 +758,56 @@ fn glyph_variants(ch: char, w: u32, h: u32) -> Vec<Variant> {
 /// Render-and-compare one component against each candidate glyph.
 /// Returns (char, score, lead over runner-up).
 fn classify(gray: &Gray, comp: &Comp, line_top: i32, line_bottom: i32, charset: &str) -> (char, f64, f64) {
+    classify_font(gray, comp, line_top, line_bottom, charset, GlyphFont::Status, false)
+}
+
+/// Font-matched classify. With `search` on, an indecisive
+/// straight alignment (best score under 0.92 or a lead under
+/// 0.05) retries the close candidates at every placement
+/// inside a background-padded canvas around the component and
+/// the best-scoring alignment wins, so sub-pixel placement
+/// variance cannot sink a read on its own. The search is only
+/// used by the whole-strip reader and the meso/badge readers,
+/// whose results are additionally gated by the percent maths
+/// and the bar-fill cross-check; the legacy region reads keep
+/// the straight alignment whose behaviour the parity fixtures
+/// pin.
+fn classify_font(
+    gray: &Gray,
+    comp: &Comp,
+    line_top: i32,
+    line_bottom: i32,
+    charset: &str,
+    font: GlyphFont,
+    search: bool,
+) -> (char, f64, f64) {
     let h = (line_bottom - line_top + 1) as u32;
     let w = comp.w() as u32;
+    let score_all = |crops: &HashMap<u32, (Vec<u8>, f64, f64)>| -> Vec<(f64, char)> {
+        let mut scores: Vec<(f64, char)> = Vec::new();
+        for ch in charset.chars() {
+            let mut best = -2.0f64;
+            for (vw, vals, mean, norm) in glyph_variants_font(ch, w, h, font) {
+                let Some((cvals, cmean, cnorm)) = crops.get(&vw) else {
+                    continue;
+                };
+                let score = if norm == 0.0 || *cnorm == 0.0 {
+                    if vals == *cvals { 1.0 } else { 0.0 }
+                } else {
+                    let dot: f64 =
+                        cvals.iter().zip(&vals).map(|(a, b)| *a as f64 * *b as f64).sum();
+                    (dot - vals.len() as f64 * cmean * mean) / (cnorm * norm)
+                };
+                best = best.max(score);
+                if best >= 0.995 {
+                    break;
+                }
+            }
+            scores.push((best, ch));
+        }
+        scores.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        scores
+    };
     let mut crops: HashMap<u32, (Vec<u8>, f64, f64)> = HashMap::new();
     for (vw, img) in [
         (w, gray.crop(comp.x1, line_top, comp.x2 + 1, line_bottom + 1)),
@@ -711,25 +816,63 @@ fn classify(gray: &Gray, comp: &Comp, line_top: i32, line_bottom: i32, charset: 
         let (mean, norm) = stats(&img.px);
         crops.insert(vw, (img.px, mean, norm));
     }
-    let mut scores: Vec<(f64, char)> = Vec::new();
-    for ch in charset.chars() {
-        let mut best = -2.0f64;
-        for (vw, vals, mean, norm) in glyph_variants(ch, w, h) {
-            let (cvals, cmean, cnorm) = &crops[&vw];
-            let score = if norm == 0.0 || *cnorm == 0.0 {
-                if vals == *cvals { 1.0 } else { 0.0 }
-            } else {
-                let dot: f64 = cvals.iter().zip(&vals).map(|(a, b)| *a as f64 * *b as f64).sum();
-                (dot - vals.len() as f64 * cmean * mean) / (cnorm * norm)
-            };
-            best = best.max(score);
-            if best >= 0.995 {
-                break;
+    let mut scores = score_all(&crops);
+    let (best0, _) = scores[0];
+    let lead0 = if scores.len() > 1 { best0 - scores[1].0 } else { best0 };
+    if search && (best0 < 0.92 || lead0 < 0.05) {
+        // Positional search over a PADDED canvas: the comp crop
+        // is padded with background (2 px each side, 1 px top
+        // and bottom) and each close candidate's templates are
+        // correlated at every placement inside the pad. The
+        // comp's ink never leaves the window, so a placement
+        // must account for all of it; shifting the crop itself
+        // instead would let a wrong glyph win by pushing ink
+        // out of frame. Only candidates within 0.15 of the
+        // unshifted best are re-searched: the search resolves
+        // ambiguity among near leaders, it does not re-rank
+        // the whole charset.
+        let pad = gray.crop(comp.x1 - 2, line_top - 1, comp.x2 + 3, line_bottom + 2);
+        let (pw, ph) = (pad.width as i32, pad.height as i32);
+        let close: Vec<char> = scores
+            .iter()
+            .filter(|(s, _)| best0 - s <= 0.15)
+            .map(|(_, c)| *c)
+            .collect();
+        let mut merged: HashMap<char, f64> = scores.iter().map(|(s, c)| (*c, *s)).collect();
+        for ch in close {
+            let mut best = merged.get(&ch).copied().unwrap_or(-2.0);
+            for (vw, vals, mean, norm) in glyph_variants_font(ch, w, h, font) {
+                let vw_i = vw as i32;
+                if vw_i > pw || h as i32 > ph {
+                    continue;
+                }
+                for oy in 0..=(ph - h as i32) {
+                    for ox in 0..=(pw - vw_i) {
+                        let mut win: Vec<u8> = Vec::with_capacity((vw * h) as usize);
+                        for y in 0..h as i32 {
+                            let row = ((oy + y) * pw + ox) as usize;
+                            win.extend_from_slice(&pad.px[row..row + vw as usize]);
+                        }
+                        let (cmean, cnorm) = stats(&win);
+                        let score = if norm == 0.0 || cnorm == 0.0 {
+                            if vals == win { 1.0 } else { 0.0 }
+                        } else {
+                            let dot: f64 =
+                                win.iter().zip(&vals).map(|(a, b)| *a as f64 * *b as f64).sum();
+                            (dot - vals.len() as f64 * cmean * mean) / (cnorm * norm)
+                        };
+                        best = best.max(score);
+                    }
+                }
+                if best >= 0.995 {
+                    break;
+                }
             }
+            merged.insert(ch, best);
         }
-        scores.push((best, ch));
+        scores = merged.into_iter().map(|(c, s)| (s, c)).collect();
+        scores.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
     }
-    scores.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
     let (best, ch) = scores[0];
     let lead = if scores.len() > 1 { best - scores[1].0 } else { best };
     (ch, best, lead)
@@ -851,9 +994,21 @@ pub struct ExpRead {
 }
 
 fn parse_group(gray: &Gray, group: &LineGroup) -> Option<ExpRead> {
+    parse_group_search(gray, group, false)
+}
+
+fn parse_group_search(gray: &Gray, group: &LineGroup, search: bool) -> Option<ExpRead> {
     let mut classified: Vec<(char, f64, Comp)> = Vec::new();
     for comp in &group.comps {
-        let (ch, score, lead) = classify(gray, comp, group.top, group.bottom, CHARSET);
+        let (ch, score, lead) = classify_font(
+            gray,
+            comp,
+            group.top,
+            group.bottom,
+            CHARSET,
+            GlyphFont::Status,
+            search,
+        );
         // Structural characters ('[', ']', '%') get the
         // punctuation floor, like the shape-only bracket check
         // in find_exp_bar (0.55 there): at small glyph sizes
@@ -1012,6 +1167,415 @@ pub fn read_exp_render(frame: &Frame, exp_needed: Option<u64>) -> Option<ExpRead
         }
     }
     None
+}
+
+/// Bar-fill agreement tolerance, in percentage points. Measured
+/// on Bruno's real captures (Jan 1, 2027): the colour method
+/// landed within 0.75 points of the bracket percent on every
+/// labelled frame and the grayscale method within 1.9 points;
+/// 2.5 covers both with margin.
+pub const BAR_TOLERANCE: f64 = 2.5;
+
+/// One whole-strip read: the EXP line located by its label
+/// inside the bottom status-bar strip, the EXP bar's fill
+/// measured independently from the pixels below the line, and
+/// the LV badge read as a cross-check only.
+///
+/// Acceptance (the font-matched reader's contract): the digit
+/// reading must derive a level from EXP + bracket percent
+/// under the percent-authoritative rules (or be rescued by the
+/// known level's percent pinning), AND the bar fill must agree
+/// with the bracket percent within [`BAR_TOLERANCE`]. The
+/// badge value is reported for comparison and can never set,
+/// override, or verify the level: `level` comes only from the
+/// EXP derivation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StripReading {
+    pub exp: Option<u64>,
+    pub percent: Option<f64>,
+    pub score: f64,
+    /// EXP label evidence: the in-group label score when the
+    /// label parsed with the line, else the whole-block label
+    /// template correlation beside the line.
+    pub label_score: f64,
+    pub text: String,
+    pub bar_percent: Option<f64>,
+    pub level: Option<u32>,
+    pub badge_level: Option<u32>,
+    pub badge_score: f64,
+    /// EXP line bbox [x1, y1, x2, y2] within the strip frame.
+    pub line_rect: [i32; 4],
+    pub accepted: bool,
+    pub reason: String,
+}
+
+/// Score the "EXP." label block immediately left of a digit
+/// group against the extracted label templates. The game
+/// renders the label as one bold block whose letters merge,
+/// so it is matched as a whole bitmap, never letter by
+/// letter; the block is baseline-aligned with the digits and
+/// 14-16 px tall at the digits' 11 px.
+fn exp_label_score(gray: &Gray, group: &LineGroup) -> f64 {
+    let gx1 = group.comps.iter().map(|c| c.x1).min().unwrap_or(0);
+    let mut best = 0.0f64;
+    for t in crate::fontglyphs::EXP_LABELS {
+        let scale = group.h as f64 / 11.0;
+        let lw = (t.w as f64 * scale).round() as i32;
+        let lh = (t.h as f64 * scale).round() as i32;
+        if lw <= 0 || lh <= 0 {
+            continue;
+        }
+        let tmpl = t.bitmap().resize(lw as u32, lh as u32);
+        let (tmean, tnorm) = stats(&tmpl.px);
+        if tnorm == 0.0 {
+            continue;
+        }
+        for gap in 1..=6 {
+            let x2 = gx1 - gap;
+            let x1 = x2 - lw;
+            let y2 = group.bottom + 1;
+            let y1 = y2 - lh;
+            if x1 < 0 || y1 < 0 {
+                continue;
+            }
+            let zone = gray.crop(x1, y1, x2, y2);
+            if zone.width as i32 != lw || zone.height as i32 != lh {
+                continue;
+            }
+            let (zmean, znorm) = stats(&zone.px);
+            if znorm == 0.0 {
+                continue;
+            }
+            let dot: f64 =
+                zone.px.iter().zip(&tmpl.px).map(|(a, b)| *a as f64 * *b as f64).sum();
+            let score = (dot - zone.px.len() as f64 * zmean * tmean) / (znorm * tnorm);
+            best = best.max(score);
+        }
+    }
+    best
+}
+
+pub fn read_status_strip(frame: &Frame, known_level: Option<u32>) -> Option<StripReading> {
+    let gray = frame.to_gray();
+    // Candidates: (read, rect, label score). A parse whose
+    // label sits inside the group (the anchor-style fixtures)
+    // carries its own label score; on Bruno's real captures the
+    // label is a separate taller block, proven by
+    // exp_label_score instead.
+    let mut best: Option<(ExpRead, [i32; 4], f64)> = None;
+    for thr in thresholds(&gray) {
+        for group in line_groups(&gray, thr) {
+            let Some(read) = parse_group_search(&gray, &group, true) else {
+                continue;
+            };
+            let label = match read.label_score {
+                Some(s) => s,
+                None => exp_label_score(&gray, &group),
+            };
+            let rect = [
+                group.comps.iter().map(|c| c.x1).min().unwrap_or(0),
+                group.top,
+                group.comps.iter().map(|c| c.x2 + 1).max().unwrap_or(0),
+                group.bottom + 1,
+            ];
+            let better = match &best {
+                None => true,
+                Some((b, _, bl)) => {
+                    (label >= 0.75, read.score) > (*bl >= 0.75, b.score)
+                }
+            };
+            if better {
+                best = Some((read, rect, label));
+            }
+        }
+    }
+    let (read, line_rect, label_score) = best?;
+    let bar = exp_bar_fill(frame, line_rect);
+    let (badge_level, badge_score) = read_badge(frame).map_or((None, 0.0), |(v, s)| (Some(v), s));
+    let mut level = None;
+    let mut exp_out = read.exp;
+    let (accepted, reason) = if label_score < 0.75 {
+        (false, "EXP label not located beside the line".to_string())
+    } else {
+        match read.exp {
+        Some(exp) => {
+            let pct = read.percent;
+            let derived = crate::levelmath::level_from_exp_percent(exp as i64, pct)
+                .map(|lv| (exp, lv))
+                .or_else(|| {
+                    known_level.and_then(|lv| {
+                        crate::levelmath::percent_rescue(exp as i64, pct, lv)
+                            .map(|fixed| (fixed as u64, lv))
+                    })
+                });
+            match derived {
+                None => (false, "EXP and percent do not agree on a level".to_string()),
+                Some((fixed, lv)) => {
+                    exp_out = Some(fixed);
+                    level = Some(lv);
+                    match bar {
+                        None => (false, "EXP bar fill not measurable".to_string()),
+                        Some(b) if (b - pct).abs() <= BAR_TOLERANCE => {
+                            (true, "ok".to_string())
+                        }
+                        Some(b) => (
+                            false,
+                            format!("bar fill {b:.2}% disagrees with bracket {pct:.2}%"),
+                        ),
+                    }
+                }
+            }
+        }
+        _ => (false, "percent-only line".to_string()),
+        }
+    };
+    Some(StripReading {
+        exp: exp_out,
+        percent: Some(read.percent),
+        score: read.score,
+        label_score,
+        text: read.text,
+        bar_percent: bar,
+        level,
+        badge_level,
+        badge_score,
+        line_rect,
+        accepted,
+        reason,
+    })
+}
+
+/// Measure the EXP bar's fill proportion from the pixels below
+/// the EXP text line. The bar is anchored to the line (never
+/// found by a global colour scan: the strip holds other lime
+/// UI). Colour frames classify fill vs track per pixel;
+/// grayscale frames use the brightness step between fill and
+/// track. Returns a percent 0..100, or None when no bar-shaped
+/// run is found in the band.
+pub fn exp_bar_fill(frame: &Frame, line: [i32; 4]) -> Option<f64> {
+    let lh = (line[3] - line[1]).max(1) as f64;
+    // The bar spans the full text width INCLUDING the EXP
+    // label (about 3.2 digit-heights wide) even when `line`
+    // starts at the first digit, so the band reaches that far
+    // left of the line's left edge.
+    let bx1 = (line[0] as f64 - 3.6 * lh).max(0.0) as i32;
+    let bx2 = ((line[2] as f64 + 2.2 * lh) as i32).min(frame.width as i32);
+    let by1 = ((line[3] as f64 + 0.2 * lh) as i32).max(0);
+    let by2 = ((line[3] as f64 + 2.8 * lh) as i32).min(frame.height as i32);
+    if bx2 - bx1 < 10 || by2 - by1 < 2 {
+        return None;
+    }
+    let px = |x: i32, y: i32| -> (i32, i32, i32) {
+        let i = ((y as u32 * frame.width + x as u32) * 4) as usize;
+        (
+            frame.rgba[i] as i32,
+            frame.rgba[i + 1] as i32,
+            frame.rgba[i + 2] as i32,
+        )
+    };
+    // Colour or grayscale? Sample the band for channel spread.
+    let mut colour = false;
+    'sample: for y in (by1..by2).step_by(2) {
+        for x in (bx1..bx2).step_by(7) {
+            let (r, g, b) = px(x, y);
+            if (r - g).abs() > 12 || (g - b).abs() > 12 {
+                colour = true;
+                break 'sample;
+            }
+        }
+    }
+    let gap = ((0.3 * lh) as i32).max(2);
+    let min_run = (6.0 * lh) as i32;
+    // Longest run of `mask` in row `y`, bridging gaps up to
+    // `gap` px (anti-aliased seams between fill and track).
+    let longest_run = |y: i32, mask: &dyn Fn(i32, i32) -> bool| -> Option<(i32, i32)> {
+        let mut best: Option<(i32, i32)> = None;
+        let mut start: Option<i32> = None;
+        let mut last = 0;
+        let mut gaps = 0;
+        for x in bx1..bx2 {
+            if mask(x, y) {
+                if start.is_none() {
+                    start = Some(x);
+                }
+                last = x;
+                gaps = 0;
+            } else if start.is_some() {
+                gaps += 1;
+                if gaps > gap {
+                    let s = start.take().unwrap();
+                    if best.map_or(true, |(a, b)| last + 1 - s > b - a) {
+                        best = Some((s, last + 1));
+                    }
+                }
+            }
+        }
+        if let Some(s) = start {
+            if best.map_or(true, |(a, b)| last + 1 - s > b - a) {
+                best = Some((s, last + 1));
+            }
+        }
+        best
+    };
+    let mut fracs: Vec<f64> = Vec::new();
+    if colour {
+        let is_fill = |x: i32, y: i32| {
+            let (r, g, b) = px(x, y);
+            g - b > 60 && r - b > 40 && g > 140
+        };
+        let is_track = |x: i32, y: i32| {
+            let (r, g, b) = px(x, y);
+            (r - g).abs() <= 28 && (g - b).abs() <= 28 && (80..=250).contains(&r)
+        };
+        for y in by1..by2 {
+            let Some((a, b)) = longest_run(y, &|x, yy| is_fill(x, yy) || is_track(x, yy)) else {
+                continue;
+            };
+            if b - a < min_run {
+                continue;
+            }
+            let fill = (a..b).filter(|&x| is_fill(x, y)).count();
+            fracs.push(fill as f64 / (b - a) as f64);
+        }
+    } else {
+        let val = |x: i32, y: i32| {
+            let (r, g, b) = px(x, y);
+            r.max(g).max(b)
+        };
+        for y in by1..by2 {
+            let Some((a, b)) = longest_run(y, &|x, yy| (70..=250).contains(&val(x, yy))) else {
+                continue;
+            };
+            if b - a < min_run {
+                continue;
+            }
+            let n = (b - a) as usize;
+            let sm: Vec<f64> = (0..n)
+                .map(|i| {
+                    let lo = i.saturating_sub(2);
+                    let hi = (i + 2).min(n - 1);
+                    (lo..=hi).map(|j| val(a + j as i32, y) as f64).sum::<f64>()
+                        / (hi - lo + 1) as f64
+                })
+                .collect();
+            if sm.is_empty() {
+                continue;
+            }
+            let lo = (n as f64 * 0.06) as usize;
+            let hi = (n as f64 * 0.97) as usize;
+            let mut best_step = 0.0f64;
+            let mut best_j = 0usize;
+            for j in lo..hi.saturating_sub(6) {
+                let step = sm[j] - sm[j + 6];
+                if step > best_step {
+                    best_step = step;
+                    best_j = j;
+                }
+            }
+            if best_step < 5.0 {
+                continue;
+            }
+            fracs.push((best_j + 3) as f64 / n as f64);
+        }
+    }
+    if fracs.is_empty() {
+        return None;
+    }
+    fracs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    Some(fracs[fracs.len() / 2] * 100.0)
+}
+
+/// Read the LV badge digits (white on orange boxes) as a
+/// cross-check value. Returns (level, mean glyph score). The
+/// badge is never a level source on its own; callers compare
+/// it against the EXP-derived level.
+pub fn read_badge(frame: &Frame) -> Option<(u32, f64)> {
+    // Orange mask as a Gray image for the component labeller.
+    let mut mask = Gray::new(frame.width, frame.height, 0);
+    for y in 0..frame.height as i32 {
+        for x in 0..frame.width as i32 {
+            let i = ((y as u32 * frame.width + x as u32) * 4) as usize;
+            let (r, g, b) = (
+                frame.rgba[i] as i32,
+                frame.rgba[i + 1] as i32,
+                frame.rgba[i + 2] as i32,
+            );
+            if r > 150 && (60..=180).contains(&g) && b < 120 && r - b > 80 {
+                mask.px[(y as u32 * frame.width + x as u32) as usize] = 255;
+            }
+        }
+    }
+    let mut boxes: Vec<Comp> = components(&mask, 0.5)
+        .into_iter()
+        .filter(|c| (12..=64).contains(&c.w()) && (8..=32).contains(&c.h()) && c.area >= 40)
+        .collect();
+    boxes.sort_by_key(|c| c.x1);
+    // The badge is one or two adjacent orange boxes at the same
+    // height; union the adjacent group with the most area.
+    let mut badge: Option<Comp> = None;
+    for c in &boxes {
+        badge = Some(match badge {
+            None => *c,
+            Some(mut u) => {
+                if (c.y1 - u.y1).abs() <= 4 && c.x1 - u.x2 <= 8 {
+                    u.x1 = u.x1.min(c.x1);
+                    u.y1 = u.y1.min(c.y1);
+                    u.x2 = u.x2.max(c.x2);
+                    u.y2 = u.y2.max(c.y2);
+                    u.area += c.area;
+                    u
+                } else if c.area > u.area {
+                    *c
+                } else {
+                    u
+                }
+            }
+        });
+    }
+    let badge = badge?;
+    // Whiteness image (min channel) inside the badge box: the
+    // digits are white, the box is orange, the surround dark.
+    let mut white = Gray::new(frame.width, frame.height, 0);
+    for y in badge.y1.max(0)..=badge.y2.min(frame.height as i32 - 1) {
+        for x in badge.x1.max(0)..=badge.x2.min(frame.width as i32 - 1) {
+            let i = ((y as u32 * frame.width + x as u32) * 4) as usize;
+            let m = (frame.rgba[i]).min(frame.rgba[i + 1]).min(frame.rgba[i + 2]);
+            white.px[(y as u32 * frame.width + x as u32) as usize] = m;
+        }
+    }
+    let mut digits: Vec<Comp> = components(&white, 127.0)
+        .into_iter()
+        .filter(|c| c.h() >= badge.h() * 2 / 5 && c.area >= 6 && c.w() <= badge.h())
+        .collect();
+    digits.sort_by_key(|c| c.x1);
+    if digits.is_empty() || digits.len() > 3 {
+        return None;
+    }
+    let top = digits.iter().map(|c| c.y1).min().unwrap();
+    let bottom = digits.iter().map(|c| c.y2).max().unwrap();
+    let mut text = String::new();
+    let mut total = 0.0;
+    for comp in &digits {
+        let (ch, score, _) = classify_font(
+            &white,
+            comp,
+            top,
+            bottom,
+            "0123456789",
+            GlyphFont::Badge,
+            true,
+        );
+        if score < 0.70 {
+            return None;
+        }
+        total += score;
+        text.push(ch);
+    }
+    let value: u32 = text.parse().ok()?;
+    if !(1..=250).contains(&value) {
+        return None;
+    }
+    Some((value, total / digits.len() as f64))
 }
 
 /// Render-and-compare the `(+NN)` amounts in a pickup-feed crop.
@@ -1813,17 +2377,32 @@ fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
             let mut scores: Vec<f64> = Vec::new();
             let mut amount_comps: Vec<Comp> = Vec::new();
             for comp in &group.comps {
-                let (ch, score, lead) =
-                    classify(&inv, comp, group.top, group.bottom, "0123456789,.");
+                // Font-matched: the amount classifies against
+                // the extracted meso-font exemplars (with the
+                // status font as fallback for digits the meso
+                // captures never showed), plus the positional
+                // search.
+                let (ch, score, lead) = classify_font(
+                    &inv,
+                    comp,
+                    group.top,
+                    group.bottom,
+                    "0123456789,.",
+                    GlyphFont::Meso,
+                    true,
+                );
                 // The inventory font is a thin serif face,
-                // not the status-bar font: on Bruno's real
-                // crop every digit classifies CORRECTLY at
-                // 0.53-0.67 (leads 0.07-0.12), far under the
-                // status-bar floor. The evidence here is the
-                // combination: correct top choices with lead,
-                // exact thousands grouping, the light-panel
-                // context, and (in scan/live use) 3-frame
-                // consensus + inventory-tracker sanity.
+                // not the status-bar font: against the old
+                // status-bar templates every digit classified
+                // correctly but only at 0.53-0.67 (leads
+                // 0.07-0.12), far under the status-bar floor.
+                // The extracted meso exemplars score far
+                // higher; the low floors stay as the safety
+                // net for digits with no meso exemplar, where
+                // the evidence is the combination: correct top
+                // choices with lead, exact thousands grouping,
+                // the light-panel context, and (in live use)
+                // the inventory-delta sanity of the MesoLedger.
                 let floor = if ch == ',' || ch == '.' { 0.45 } else { 0.50 };
                 if score < floor || lead < 0.04 {
                     break;

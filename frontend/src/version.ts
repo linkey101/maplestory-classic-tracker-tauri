@@ -3,4 +3,4 @@
 // phase7 test asserts all four agree, because the updater
 // compares manifest versions against this line (strict semver
 // from 1.0.0).
-export const APP_VERSION = '1.0.8';
+export const APP_VERSION = '1.0.9';

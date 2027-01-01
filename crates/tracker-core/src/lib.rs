@@ -6,6 +6,7 @@
 pub mod autoscan;
 pub mod detector;
 pub mod exp_tracker;
+pub mod fontglyphs;
 pub mod gate;
 pub mod levelmath;
 pub mod live;

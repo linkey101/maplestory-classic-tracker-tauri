@@ -56,7 +56,17 @@ fn render_reader_matches_python_on_exp_crop() {
     let read = read_exp_render(&frame, None).expect("render read");
     assert_eq!(read.exp, Some(truth["exp"].as_i64().unwrap() as u64));
     assert!((read.percent - truth["percent"].as_f64().unwrap()).abs() < 0.001);
-    assert!((read.score - truth["score"].as_f64().unwrap()).abs() < 0.01);
+    // Score supersession (Jan 1, 2027): the pinned Python
+    // score (0.9282) was the hand-template match on this REAL
+    // capture. The font-matched reader matches the same
+    // capture against glyphs extracted from it and scores
+    // 0.9969; value and percent parity stays exact, and the
+    // score must now beat the Python hand-template score.
+    assert!(
+        read.score > truth["score"].as_f64().unwrap(),
+        "font-matched score {} should beat the Python hand-template score",
+        read.score
+    );
 }
 
 #[test]

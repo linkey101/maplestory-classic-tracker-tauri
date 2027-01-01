@@ -1,9 +1,10 @@
-// Setup result + live status wording (Dec 31, 2026 rework).
-// Pure functions so the npm tests can pin the behaviour: the
-// one-click Setup message is built from the scan's per-region
-// verification results, never from a blanket region count,
-// and the live status line names a failing EXP read instead
-// of claiming the screen is being read.
+// Setup result + live status wording (Dec 31, 2026 rework;
+// read-back semantics Jan 1, 2027). Pure functions so the npm
+// tests can pin the behaviour: the one-click Setup message is
+// built from the scan's per-field read-back results, never
+// from a blanket region count, and the live status line names
+// a failing EXP read instead of claiming the screen is being
+// read.
 
 export interface ScanItemView {
   key: string;
@@ -17,10 +18,12 @@ export interface ScanItemView {
 /** Core regions, in report order. */
 const CORE_KEYS = ['exp', 'level', 'pickup', 'meso'];
 
-/** Plain-language per-region Setup summary: each core region
- *  is "verified" (a verification read proved it), "located
- *  but unverified" (derived/saved, no proof yet), or "not
- *  found", with the scan's reason attached. */
+/** Plain-language per-field Setup summary: each core field
+ *  is "verified" (the read-back just now proved it: for EXP
+ *  the digits, bracket percent and bar fill agreed; for the
+ *  level, EXP derived it), "located but unverified" (read or
+ *  located, no proof yet - a badge-only level always lands
+ *  here), or "not found", with the scan's reason attached. */
 export function setupSummary(items: ScanItemView[]): string {
   const by = new Map(items.map(i => [i.key, i]));
   const parts: string[] = [];

@@ -491,6 +491,12 @@ impl LiveEngine {
         // has no usable region; it is not a part failure.
         let region = regions.get("exp").copied().or_else(|| manual.get("exp").copied());
         let Some(region) = region else {
+            // No configured EXP region: the whole-strip read
+            // needs no region and is the only source.
+            if let Some(reading) = self.strip_reading(frame, window) {
+                self.last_exp_reading = Some(reading.clone());
+                return (reading, false);
+            }
             return (ExpReading { confident: false, ..Default::default() }, false);
         };
         let Some(image) = Self::crop(frame, window, region) else {
@@ -503,6 +509,18 @@ impl LiveEngine {
             return (self.last_exp_reading.clone().unwrap(), true);
         }
         self.frame_hashes.insert("exp".into(), digest);
+        // Font-matched whole-strip read (Jan 1, 2027): the
+        // bottom status-bar strip is taken from the window on
+        // every changed frame, the EXP line is located by its
+        // label inside the strip, and the reading is used only
+        // when the digits, the bracket percent and the bar
+        // fill all agree (reader::read_status_strip). A strip
+        // read that is not accepted falls through to the
+        // region chain below, unchanged.
+        if let Some(reading) = self.strip_reading(frame, window) {
+            self.last_exp_reading = Some(reading.clone());
+            return (reading, false);
+        }
         let started = std::time::Instant::now();
         let level = self.level_detector.current;
         let mut render = render_reading(&image, level);
@@ -603,6 +621,44 @@ impl LiveEngine {
         }
         self.last_exp_reading = Some(old.clone());
         (old, false)
+    }
+
+    /// The whole-strip EXP read for one poll, or None when the
+    /// strip read is not accepted (line not located, percent
+    /// maths disagreeing, or the bar fill disagreeing). On
+    /// acceptance the strip crop becomes the "exp" debug crop:
+    /// it is what was actually read.
+    fn strip_reading(&mut self, frame: &Frame, window: [i32; 4]) -> Option<ExpReading> {
+        let win_h = window[3] - window[1];
+        if win_h < 96 {
+            return None;
+        }
+        let strip_h = ((win_h as f64 * 0.10).round() as i32).clamp(48, win_h);
+        let strip_rect = [window[0], window[3] - strip_h, window[2], window[3]];
+        let image = Self::crop(frame, window, strip_rect)?;
+        let known = self.level_detector.current;
+        let s = crate::reader::read_status_strip(&image, known)?;
+        if !s.accepted {
+            return None;
+        }
+        self.last_crops.insert("exp".into(), image);
+        let raw = match (s.exp, s.percent) {
+            (Some(e), Some(p)) => format!(
+                "EXP {} [{}%] (strip)",
+                crate::levelmath::fmt_int(e as i64),
+                format!("{p:.2}")
+            ),
+            _ => s.text.clone(),
+        };
+        Some(ExpReading {
+            exp: s.exp.map(|v| v as i64),
+            percent: s.percent,
+            level: None,
+            raw,
+            confident: true,
+            source: "status strip".into(),
+            score: s.score,
+        })
     }
 
     fn read_pickup_part(
@@ -945,10 +1001,23 @@ impl LiveEngine {
             level_changed |=
                 self.sync_level_from_exp(exp_in.exp.unwrap(), exp_in.percent.unwrap());
         }
-        for (candidate, source) in [
-            (level_value, level_source.as_str()),
-            (exp_in.level, "EXP bar"),
-        ] {
+        // The LV badge / level-region read is a cross-check
+        // only (Jan 1, 2027): it can never set, override, or
+        // verify the level. A disagreement with the
+        // EXP-derived level is surfaced as a part error so it
+        // stays visible, never silently applied. (The Jan 1
+        // failure: a badge-only read "verified" Lv 2 for a
+        // Lv 18 character because the badge candidate fed the
+        // same observe loop as the EXP-derived candidates.)
+        if let (Some(badge), Some(current)) = (level_value, self.level_detector.current) {
+            if badge != current {
+                outcome.part_errors.push((
+                    "level".into(),
+                    format!("badge reads Lv {badge}, EXP says Lv {current}"),
+                ));
+            }
+        }
+        for (candidate, source) in [(exp_in.level, "EXP bar")] {
             if let Some(candidate) = candidate {
                 let change = self.level_detector.observe(
                     Some(candidate),
@@ -1711,6 +1780,61 @@ mod tests {
         assert_eq!(engine.totals.items.get("Orange Mushroom Cap"), Some(&1));
         assert_eq!(engine.meso_picked_up(), 19);
         assert_eq!(engine.active_seconds, 0.0, "preview never runs the session clock");
+    }
+
+    #[test]
+    fn badge_read_never_sets_or_verifies_level() {
+        // The Jan 1, 2027 "Lv 2" hole, closed by construction:
+        // a badge/level-region read that disagrees with the
+        // EXP-derived level is a cross-check note only. It
+        // must not move level_detector.current, must not set
+        // last_known, and the disagreement must surface as a
+        // part error.
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        let exp = ExpReading::default();
+        let mut outcome = PollOutcome::default();
+        engine.handle_reading(
+            &exp,
+            false,
+            Vec::new(),
+            "",
+            false,
+            (None, String::new(), false),
+            (Some(2), "2".to_string(), "LV badge (auto)".to_string()),
+            None,
+            0.0,
+            true,
+            &mut outcome,
+        );
+        assert_eq!(engine.level_detector.current, Some(18));
+        assert_eq!(engine.level_detector.last_known, Some(18));
+        assert!(
+            outcome
+                .part_errors
+                .iter()
+                .any(|(p, e)| p == "level" && e.contains("Lv 2") && e.contains("Lv 18")),
+            "{:?}",
+            outcome.part_errors
+        );
+        // An agreeing badge is silent and also changes nothing.
+        let mut outcome2 = PollOutcome::default();
+        engine.handle_reading(
+            &exp,
+            false,
+            Vec::new(),
+            "",
+            false,
+            (None, String::new(), false),
+            (Some(18), "18".to_string(), "LV badge (auto)".to_string()),
+            None,
+            1.0,
+            true,
+            &mut outcome2,
+        );
+        assert_eq!(engine.level_detector.current, Some(18));
+        assert!(outcome2.part_errors.is_empty(), "{:?}", outcome2.part_errors);
     }
 
     #[test]

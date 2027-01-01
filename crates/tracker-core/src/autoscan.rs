@@ -38,11 +38,14 @@ pub struct ScanItem {
     pub key: String,
     pub label: String,
     pub found: bool,
-    /// Proven by a verification read (Dec 31, 2026 rework):
-    /// EXP by percent-consistent consensus, meso by an actual
-    /// amount read, pickup by feed-like lines in the derived
-    /// region. `found` without `verified` means located or
-    /// derived but unproven, and the note says why.
+    /// Proven by the read-back itself (Jan 1, 2027 rework):
+    /// EXP by an accepted whole-strip read (digits, bracket
+    /// percent and bar fill in agreement), the level only by
+    /// the EXP derivation (a badge read alone never verifies),
+    /// meso by an actual amount read, pickup by feed-like
+    /// lines in the fixed region. `found` without `verified`
+    /// means read or located but unproven, and the note says
+    /// why.
     pub verified: bool,
     pub value: String,
     pub confidence: f64,
@@ -68,6 +71,25 @@ pub fn auto_scan_item(
         confidence: confidence.clamp(0.0, 1.0),
         region,
         note: note.into(),
+    }
+}
+
+/// Plain-language version of a strip read's rejection reason
+/// for the Setup read-back (the strip reasons are written for
+/// the diagnostics log; the checklist speaks plainly).
+fn plain_strip_reason(reason: &str) -> String {
+    if reason.starts_with("bar fill") {
+        "EXP bar disagrees with the percent".to_string()
+    } else if reason == "EXP bar fill not measurable" {
+        "EXP bar not measurable".to_string()
+    } else if reason == "EXP and percent do not agree on a level" {
+        "EXP and percent do not agree".to_string()
+    } else if reason == "percent-only line" {
+        "only the percent read".to_string()
+    } else if reason == "EXP label not located beside the line" {
+        "EXP label not found".to_string()
+    } else {
+        reason.to_string()
     }
 }
 
@@ -1076,14 +1098,17 @@ pub struct ScanOutcome {
     pub templates_learned: usize,
 }
 
-/// Run one Auto scan (Python `TrackerApp.auto_scan`, party
-/// section trimmed). `fresh_frame` must return a NEW capture
-/// (~150 ms after the previous one) for consensus reads.
+/// Run one Setup read-back (Python `TrackerApp.auto_scan`,
+/// party section trimmed). Since Jan 1, 2027 the scan reads
+/// each field ONCE from `first_frame` and reports what it
+/// read: no discovery search, no fresh-frame consensus.
+/// `_fresh_frame` is kept in the signature for the shell's
+/// call shape; it is never called.
 #[allow(clippy::too_many_arguments)]
 pub fn run_auto_scan(
     inputs: &ScanInputs,
     first_frame: &Frame,
-    fresh_frame: &mut dyn FnMut() -> Option<Frame>,
+    _fresh_frame: &mut dyn FnMut() -> Option<Frame>,
     ocr: &dyn OcrProvider,
     templates: &mut TemplateMap,
     known_items: &KnownItems,
@@ -1130,66 +1155,62 @@ pub fn run_auto_scan(
 
     let crop = |region: [i32; 4], image: &Frame| crop_abs(image, rect, region);
 
-    // --- EXP bar / percent ---
+    // --- EXP: one whole-strip read-back (Jan 1, 2027) ---
+    // The discovery/consensus scan is gone. Setup takes the
+    // bottom status-bar strip from the first frame, locates
+    // the EXP line by its label, and reports what it read,
+    // plainly. The reading seeds the session only when the
+    // font-matched strip read accepts it (digits, bracket
+    // percent and bar fill in agreement, level derived from
+    // EXP + percent); otherwise nothing is seeded and the
+    // note says why.
+    let win_h = rect[3] - rect[1];
+    let strip_h = ((win_h as f64 * 0.10).round() as i32).clamp(48, win_h.max(48));
+    let strip_rect = [rect[0], rect[3] - strip_h, rect[2], rect[3]];
+    let strip_read = crop(strip_rect, first_frame).and_then(|image| {
+        outcome.last_crops.insert("exp".into(), image.clone());
+        crate::reader::read_status_strip(&image, inputs.current_level)
+    });
     let mut exp = ExpReading { confident: false, ..Default::default() };
     let mut exp_region: Option<[i32; 4]> = None;
     let mut exp_confidence = 0.0f64;
-    let mut exp_consensus = false;
-    let anchor = find_exp_anchor(first_frame, rect, inputs.current_level, templates, ocr);
-    if let Some(anchor) = &anchor {
-        let mut readings: Vec<Option<ExpReading>> = vec![Some(anchor.reading.clone())];
-        for _ in 0..2 {
-            let reading = fresh_frame().and_then(|frame| {
-                crop(anchor.region, &frame).map(|c| {
-                    let (r, learned) =
-                        read_exp_unified(&c, templates, inputs.current_level, ocr);
-                    outcome.templates_learned += learned;
-                    if r.exp.is_some() || r.percent.is_some() {
-                        Some(r)
-                    } else {
-                        None
-                    }
-                })
-            });
-            readings.push(reading.flatten());
-        }
-        exp_consensus = exp_readings_consensus(&readings, 3);
-        if exp_consensus {
-            exp = readings.last().cloned().flatten().unwrap_or_default();
-            exp_region = Some(anchor.region);
-            exp_confidence = anchor.confidence;
-            if let Some(c) = crop(anchor.region, first_frame) {
-                outcome.last_crops.insert("exp".into(), c);
-            }
-        }
-    }
-    let implied = if exp_consensus {
-        match (exp.exp, exp.percent) {
-            (Some(e), Some(p)) => level_from_exp_percent(e, p),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    let sync_level = if exp_consensus {
-        match (exp.exp, exp.percent) {
-            (Some(e), Some(p)) => exp_level_sync_candidate(
-                e,
+    let mut implied: Option<u32> = None;
+    let mut sync_level: Option<u32> = None;
+    let mut exp_ok = false;
+    let capture_note = format!("capture: {}", inputs.capture_method);
+    if let Some(s) = &strip_read {
+        exp_confidence = s.score;
+        implied = s.level;
+        if let (Some(e), Some(p)) = (s.exp, s.percent) {
+            exp = ExpReading {
+                exp: Some(e as i64),
+                percent: Some(p),
+                level: None,
+                raw: format!(
+                    "EXP {} [{}%] (strip)",
+                    crate::levelmath::fmt_int(e as i64),
+                    format!("{p:.2}")
+                ),
+                confident: s.accepted,
+                source: "status strip".into(),
+                score: s.score,
+            };
+            exp_region = Some([
+                strip_rect[0] + s.line_rect[0],
+                strip_rect[1] + s.line_rect[1],
+                strip_rect[0] + s.line_rect[2],
+                strip_rect[1] + s.line_rect[3],
+            ]);
+            sync_level = exp_level_sync_candidate(
+                e as i64,
                 p,
                 inputs.current_level,
                 inputs.last_known_level,
-            ),
-            _ => None,
+            );
+            exp_ok = s.accepted && sync_level.is_some();
         }
-    } else {
-        None
-    };
-    let mut exp_ok = exp_consensus && exp.exp.is_some() && implied.is_some();
-    if exp_ok && sync_level.is_none() {
-        exp_ok = false; // poison guard
     }
     outcome.last_raw.insert("exp".into(), exp.raw.clone());
-    let capture_note = format!("capture: {}", inputs.capture_method);
     if exp_ok {
         outcome.exp_seed = Some(exp.clone());
         outcome.exp_sync_level = sync_level;
@@ -1204,20 +1225,45 @@ pub fn run_auto_scan(
                 &format!("{}{}", crate::levelmath::fmt_int(exp.exp.unwrap()), pct),
                 exp_confidence,
                 exp_region,
-                &format!("3-frame consensus · {capture_note}"),
+                &format!("read back just now · {capture_note}"),
             ),
         );
     } else {
-        let note = if exp_consensus && implied.is_some() {
-            "level contradicts last known · manual kept"
-        } else {
-            "no 3-frame consensus · manual kept"
+        let (found, value, note) = match &strip_read {
+            Some(s) if s.accepted => (
+                true,
+                format!(
+                    "{} · {:.2}%",
+                    crate::levelmath::fmt_int(s.exp.unwrap_or(0) as i64),
+                    s.percent.unwrap_or(0.0)
+                ),
+                format!("level contradicts last known · manual kept · {capture_note}"),
+            ),
+            Some(s) => (
+                true,
+                if s.exp.is_some() {
+                    format!(
+                        "{} · {:.2}%",
+                        crate::levelmath::fmt_int(s.exp.unwrap() as i64),
+                        s.percent.unwrap_or(0.0)
+                    )
+                } else {
+                    s.text.clone()
+                },
+                format!(
+                    "{} · manual kept · {capture_note}",
+                    plain_strip_reason(&s.reason)
+                ),
+            ),
+            None => (
+                false,
+                String::new(),
+                format!("EXP line not read · manual kept · {capture_note}"),
+            ),
         };
-        results.insert(
-            "exp",
-            auto_scan_item("exp", "EXP", false, "", 0.0, None,
-                           &format!("{note} · {capture_note}")),
-        );
+        let mut item = auto_scan_item("exp", "EXP", found, &value, exp_confidence, exp_region, &note);
+        item.verified = false;
+        results.insert("exp", item);
     }
 
     // --- LV badge + character/class identity ---
@@ -1264,16 +1310,14 @@ pub fn run_auto_scan(
         }
     }
     if level_value.is_none() {
-        // Unified read (1.0.8): the manual level region first,
-        // then the effective level strip, both through
+        // Badge cross-check fallback (the unified read from
+        // 1.0.8, demoted Jan 1, 2027): the manual level region
+        // first, then the effective level strip, both through
         // live::read_level_image - the exact chain the live
         // path uses (badge template, bare number templates,
-        // strict OCR). The pre-1.0.8 scan fallback had only
-        // the badge template plus an "LV"-prefixed OCR parse,
-        // so Bruno's tight digits-only manual region (58x26,
-        // no "LV" text in the crop) failed every scan while
-        // the live read - which has the number-template step -
-        // read his Lv 18 fine.
+        // strict OCR). What it reads is only ever a badge
+        // cross-check value now; the level itself comes from
+        // the EXP strip read above.
         let fallbacks: Vec<[i32; 4]> = [
             inputs.manual_regions.get("level").copied(),
             inputs.effective_regions.get("level_strip").copied(),
@@ -1296,31 +1340,48 @@ pub fn run_auto_scan(
             }
         }
     }
-    if let (Some(lv), Some(imp)) = (level_value, implied) {
-        if lv == imp {
-            level_confidence = level_confidence.max(0.99);
-        } else {
-            level_confidence = level_confidence.min(0.55);
-        }
-    }
-    let level_note = match implied {
-        Some(imp) if Some(imp) != level_value => format!("EXP implies Lv {imp}"),
-        _ => String::new(),
-    };
-    if let Some(lv) = level_value {
-        remember(&mut discovered, "level", level_region.unwrap_or(rect));
-        results.insert(
+    // Read-back level (Jan 1, 2027): the level item reports
+    // the EXP-derived level from the strip read. The badge
+    // reads gathered above (identity strip, manual level
+    // region, level strip) are a cross-check only: they can
+    // agree or disagree in the note, but they never set,
+    // override, or verify the level on their own. A
+    // badge-only outcome is shown unverified, always.
+    let badge_value = level_value;
+    let badge_region = level_region;
+    if let Some(lv) = implied {
+        let note = match badge_value {
+            Some(b) if b == lv => "badge agrees".to_string(),
+            Some(b) => format!("badge reads Lv {b} - EXP wins"),
+            None => String::new(),
+        };
+        let mut item = auto_scan_item(
             "level",
-            auto_scan_item(
-                "level",
-                "LV badge",
-                true,
-                &format!("Lv {lv}"),
-                level_confidence,
-                level_region,
-                &level_note,
-            ),
+            "LV badge",
+            true,
+            &format!("Lv {lv}"),
+            exp_confidence,
+            exp_region,
+            &note,
         );
+        if exp_ok {
+            remember(&mut discovered, "level", exp_region.unwrap_or(rect));
+        } else {
+            item.verified = false;
+        }
+        results.insert("level", item);
+    } else if let Some(b) = badge_value {
+        let mut item = auto_scan_item(
+            "level",
+            "LV badge",
+            true,
+            &format!("Lv {b}"),
+            level_confidence,
+            badge_region,
+            "badge only - the level comes from EXP once it reads",
+        );
+        item.verified = false;
+        results.insert("level", item);
     } else {
         results.insert(
             "level",
@@ -1455,15 +1516,6 @@ pub fn run_auto_scan(
         pickup_raw = raw;
     }
     outcome.last_raw.insert("pickup".into(), pickup_raw);
-    let mut pickup_consensus = false;
-    if !pickup_events.is_empty() {
-        if let Some(frame) = fresh_frame() {
-            if let Some(image) = crop(pickup_region, &frame) {
-                let (again, _) = read_pickup_image(ocr, &image, known_items);
-                pickup_consensus = !again.is_empty();
-            }
-        }
-    }
     if !pickup_events.is_empty() {
         let n = pickup_events.len();
         results.insert(
@@ -1578,39 +1630,26 @@ pub fn run_auto_scan(
         // meso_read located a box the veto rejected: strip.
         meso_strip_only = true;
     }
+    // Read-back (Jan 1, 2027): one read of the first frame.
+    // The single amount the scan reports is the amount it
+    // read just now; the inventory tracker's own sanity
+    // (baseline / delta rules) decides acceptance.
     let mut meso_excluded = first_excluded;
     let mut meso_value: Option<i64> = None;
     let mut meso_region: Option<[i32; 4]> = None;
     let mut meso_confidence = 0.0f64;
-    let mut meso_consensus = false;
     if let Some(fv) = first_value {
-        let mut values: Vec<Option<i64>> = vec![Some(fv)];
-        for _ in 0..2 {
-            match fresh_frame() {
-                Some(frame) => {
-                    let (value, _, excluded, _) = meso_read(&frame, &candidates);
-                    if excluded {
-                        meso_excluded = true;
-                    }
-                    values.push(value);
-                }
-                None => values.push(None),
-            }
-        }
-        meso_consensus = meso_values_consensus(&values, 3);
-        if meso_consensus {
-            meso_value = Some(fv);
-            meso_region = first_region;
-            meso_confidence = first_score.clamp(0.75, 0.98);
-            if let Some(r) = meso_region {
-                if let Some(c) = crop(r, first_frame) {
-                    outcome.last_crops.insert("meso".into(), c);
-                }
+        meso_value = Some(fv);
+        meso_region = first_region;
+        meso_confidence = first_score.clamp(0.75, 0.98);
+        if let Some(r) = meso_region {
+            if let Some(c) = crop(r, first_frame) {
+                outcome.last_crops.insert("meso".into(), c);
             }
         }
     }
     let mut meso_accepted = false;
-    if meso_consensus && meso_value.is_some() {
+    if meso_value.is_some() {
         for _ in 0..3 {
             if meso_tracker.update(meso_value, false) {
                 meso_accepted = true;
@@ -1622,10 +1661,11 @@ pub fn run_auto_scan(
             format!("{} (auto scan)", crate::levelmath::fmt_int(meso_value.unwrap())),
         );
     } else if !meso_excluded {
-        // Manual-region fallback, same consensus rule. Python
-        // guards on the effective "meso" region, then reads via
-        // _read_meso_part, which (auto regions on) scans the
-        // meso_search area with the status-strip veto.
+        // Manual-region fallback, one read of the first
+        // frame. Python guards on the effective "meso"
+        // region, then reads via _read_meso_part, which (auto
+        // regions on) scans the meso_search area with the
+        // status-strip veto.
         let manual_region = inputs.effective_regions.get("meso").copied();
         let search_region = inputs
             .effective_regions
@@ -1634,47 +1674,38 @@ pub fn run_auto_scan(
             .or(manual_region);
         match manual_region {
             Some(region) if meso_region_acceptable(region, rect) => {
-                let mut values: Vec<Option<i64>> = Vec::new();
-                for index in 0..3 {
-                    let frame = if index == 0 {
-                        Some(first_frame.clone())
-                    } else {
-                        fresh_frame()
-                    };
-                    let value = frame.and_then(|f| {
-                        search_region.and_then(|sr| {
-                            crop(sr, &f).map(|image| {
-                                let (found, excluded) = meso_scan(&image, Some(&|bbox: [i32; 4]| {
-                                    meso_region_acceptable(
-                                        [bbox[0] + sr[0], bbox[1] + sr[1],
-                                         bbox[2] + sr[0], bbox[3] + sr[1]],
-                                        rect,
-                                    )
-                                }));
-                                if excluded {
-                                    meso_excluded = true;
-                                }
-                                found.map(|b| b.value)
-                            })
-                        })
-                    });
-                    values.push(value.flatten());
-                }
-                if meso_values_consensus(&values, 3) {
-                    meso_consensus = true;
-                    meso_value = values[0];
-                    meso_region = Some(region);
-                    meso_confidence = 0.8;
-                    for _ in 0..3 {
-                        if meso_tracker.update(meso_value, false) {
-                            meso_accepted = true;
-                            break;
+                let value = search_region.and_then(|sr| {
+                    crop(sr, first_frame).map(|image| {
+                        let (found, excluded) = meso_scan(&image, Some(&|bbox: [i32; 4]| {
+                            meso_region_acceptable(
+                                [bbox[0] + sr[0], bbox[1] + sr[1],
+                                 bbox[2] + sr[0], bbox[3] + sr[1]],
+                                rect,
+                            )
+                        }));
+                        if excluded {
+                            meso_excluded = true;
+                        }
+                        found.map(|b| b.value)
+                    })
+                });
+                match value.flatten() {
+                    Some(v) => {
+                        meso_value = Some(v);
+                        meso_region = Some(region);
+                        meso_confidence = 0.8;
+                        for _ in 0..3 {
+                            if meso_tracker.update(meso_value, false) {
+                                meso_accepted = true;
+                                break;
+                            }
                         }
                     }
-                } else {
-                    // The manual panel is there and acceptable;
-                    // its amount just never held a consensus.
-                    meso_located = true;
+                    None => {
+                        // The manual panel is there and
+                        // acceptable; its amount did not read.
+                        meso_located = true;
+                    }
                 }
             }
             Some(_) => meso_strip_only = true,
@@ -1688,7 +1719,7 @@ pub fn run_auto_scan(
         meso_located = true;
     }
     outcome.meso_accepted = meso_accepted;
-    if meso_value.is_some() && meso_accepted && meso_consensus {
+    if meso_value.is_some() && meso_accepted {
         remember(&mut discovered, "meso", meso_region.unwrap());
         results.insert(
             "meso",
@@ -1699,7 +1730,7 @@ pub fn run_auto_scan(
                 &crate::levelmath::fmt_int(meso_value.unwrap()),
                 meso_confidence,
                 meso_region,
-                &format!("3-frame consensus · {capture_note}"),
+                &format!("read back just now · {capture_note}"),
             ),
         );
     } else if meso_excluded {
@@ -1739,17 +1770,16 @@ pub fn run_auto_scan(
         );
     }
 
-    // Manual calibration clears only where discovery proved itself.
-    if exp_ok && exp_consensus && implied.is_some() {
+    // Manual calibration clears only where the read-back
+    // proved itself.
+    if exp_ok {
         outcome.clear_manual.push("exp".into());
-    }
-    if level_value.is_some() && implied.is_some() && level_value == implied {
         outcome.clear_manual.push("level".into());
     }
-    if !pickup_events.is_empty() && pickup_consensus {
+    if !pickup_events.is_empty() {
         outcome.clear_manual.push("pickup".into());
     }
-    if meso_accepted && meso_consensus {
+    if meso_accepted {
         outcome.clear_manual.push("meso".into());
     }
 
@@ -1895,14 +1925,16 @@ mod tests {
 
     #[test]
     fn scan_verifies_level_through_the_unified_read() {
-        // 1.0.8 scan level parity: a composed frame whose EXP
-        // bar proves Lv 18 (5,138 = 37.46% of 13,716) and whose
-        // manual level region is a tight digits-only crop -
-        // the shape that failed every 1.0.7 scan ("unreadable
-        // · manual kept") while the live read succeeded. The
-        // scan must now verify Lv 18 through the same unified
-        // read the live path uses, and the outcome must not
-        // carry a stored pickup region back.
+        // Read-back scan (Jan 1, 2027; originally the 1.0.8
+        // unified-read test): a composed frame whose EXP line
+        // proves Lv 18 (5,138 = 37.46% of 13,716), with the
+        // EXP bar drawn under the line at the same fill, and
+        // whose manual level region is a tight digits-only
+        // crop - the shape that failed every 1.0.7 scan. The
+        // read-back scan must verify Lv 18 from the EXP strip
+        // read (digits + percent + bar in agreement), with the
+        // badge read agreeing as a cross-check, and the
+        // outcome must not carry a stored pickup region back.
         use crate::reader::{predicted_regions_full, render_text};
         let (fw, fh) = (800u32, 300u32);
         let mut buf = vec![0u8; (fw * fh * 4) as usize];
@@ -1911,6 +1943,20 @@ mod tests {
         }
         let exp_line = render_text("EXP 5,138 [37.46%]", 2.0, 1.0);
         blit(&mut buf, fw, &exp_line, 80, 258);
+        // The EXP bar under the line: lime fill at 37.46%,
+        // neutral track, spanning the labelled line's width.
+        let bar_x1 = 78usize;
+        let bar_x2 = bar_x1 + ((exp_line.width as f64) * 1.19).round() as usize;
+        let fill_x2 = bar_x1 + ((bar_x2 - bar_x1) as f64 * 0.3746).round() as usize;
+        for y in 276..286usize {
+            for x in bar_x1..bar_x2 {
+                let i = (y * fw as usize + x) * 4;
+                let (r, g, b) = if x < fill_x2 { (180, 230, 30) } else { (190, 190, 190) };
+                buf[i] = r;
+                buf[i + 1] = g;
+                buf[i + 2] = b;
+            }
+        }
         let digits = render_text("18", 3.0, 1.0);
         let level_region = [
             620,
@@ -1954,7 +2000,7 @@ mod tests {
         let level = outcome.items.iter().find(|i| i.key == "level").unwrap();
         assert!(level.found && level.verified, "{level:?}");
         assert_eq!(level.value, "Lv 18");
-        assert!(level.confidence >= 0.99, "EXP agreement bump: {level:?}");
+        assert_eq!(level.note, "badge agrees", "{level:?}");
         let exp_item = outcome.items.iter().find(|i| i.key == "exp").unwrap();
         assert!(exp_item.verified, "{exp_item:?}");
         // Fixed pickup: the item reports the fixed rect, and
@@ -1977,6 +2023,76 @@ mod tests {
             meso.note,
             "inventory not open - open your inventory and run Setup again"
         );
+    }
+
+    #[test]
+    fn scan_badge_only_level_is_never_verified() {
+        // The Jan 1, 2027 failure shape at scan level: the
+        // only level evidence is a badge read ("Lv 2" for a
+        // Lv 18 character) and the EXP line does not read.
+        // The badge value may be SHOWN, but the level item
+        // must stay unverified and nothing may seed from it.
+        use crate::reader::{predicted_regions_full, render_text};
+        struct Badge2Ocr;
+        impl OcrProvider for Badge2Ocr {
+            fn texts(&self, _frame: &Frame, psm: u8, _max: usize) -> Vec<String> {
+                if psm == 7 {
+                    vec!["2".to_string()]
+                } else {
+                    Vec::new()
+                }
+            }
+        }
+        let (fw, fh) = (800u32, 300u32);
+        let mut buf = vec![0u8; (fw * fh * 4) as usize];
+        for i in (0..buf.len()).step_by(4) {
+            buf[i + 3] = 255;
+        }
+        let digits = render_text("2", 3.0, 1.0);
+        let level_region = [
+            620,
+            255,
+            620 + digits.width as i32,
+            255 + digits.height as i32,
+        ];
+        blit(&mut buf, fw, &digits, 620, 255);
+        let frame = frame_from_rgba(fw as usize, fh as usize, buf);
+        let window = [0, 0, fw as i32, fh as i32];
+        let mut manual = HashMap::new();
+        manual.insert("level".to_string(), level_region);
+        let inputs = ScanInputs {
+            window,
+            capture_method: "test".to_string(),
+            current_level: Some(18),
+            last_known_level: Some(18),
+            effective_regions: predicted_regions_full(window).to_map(),
+            manual_regions: manual,
+            discovered_relative: HashMap::new(),
+            known_maps: &[],
+            character: String::new(),
+            job: String::new(),
+        };
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let mut meso_tracker = MesoInventoryTracker::default();
+        let mut fresh = || Some(frame.clone());
+        let outcome = run_auto_scan(
+            &inputs,
+            &frame,
+            &mut fresh,
+            &Badge2Ocr,
+            &mut templates,
+            &known,
+            &mut meso_tracker,
+        );
+        let level = outcome.items.iter().find(|i| i.key == "level").unwrap();
+        assert!(level.found, "{level:?}");
+        assert_eq!(level.value, "Lv 2");
+        assert!(!level.verified, "badge-only level verified: {level:?}");
+        assert!(level.note.contains("badge only"), "{level:?}");
+        assert!(outcome.exp_seed.is_none());
+        assert!(outcome.exp_sync_level.is_none());
+        assert!(!outcome.clear_manual.contains(&"level".to_string()));
     }
 
     #[test]
