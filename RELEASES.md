@@ -706,3 +706,44 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.12 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.12; the Actions run
+(53213940089) succeeded end to end on the first attempt,
+all steps green, including Build and sign. This release
+wires the researched reading pipeline in as the live
+reader, renames the quest tab to Quest Helper with the
+full 459-quest catalogue, adds item sorting and
+item-to-monster navigation, fixes monster detection and
+kill counting, shows the inventory mesos balance in the
+Mesos Picked Up card, and fixes the inventory panel
+reader. The PP-OCR feed reader stays out (feature off,
+model not bundled) on Bruno's decision. The workflow
+read these notes from `release-notes/v1.0.12.json`;
+they are mirrored here as the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.12 brings the new screen reader to the live tracker: it anchors on the game buttons, so no setup regions are needed. The quest tab is now Quest Helper with every quest listed, items can be sorted and clicked through to the monsters that drop them, monster detection and kill counting are fixed, your mesos balance now shows inside the mesos card, and the inventory mesos reader is fixed.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.12**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP/kills/mesos per hour, drops with NPC values, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, every quest with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.12:**
+
+- **The new screen reader is live.** The tracker now finds the game by its on-screen buttons and anchors everything to them, so there are no setup regions to hunt for. Setup is now just a quick anchor check that reads your EXP, level, and mesos back to you. The old reader stays on as a per-frame backup and the app logs which reader produced each reading.
+- **Quest Helper.** The quest tab now lists every quest in the game (459, up from the old curated 48), with an All view and search on top of the usual Recommended / Upcoming / Missed / Done groups. Your existing check-offs are untouched.
+- **Item sorting and click-through.** The Item tab can now be sorted by name, required level, or NPC value, and clicking a monster that drops an item takes you straight to that monster in the Monster tab.
+- **Monster detection fixed.** Your saved monster no longer blocks auto-detect: it is only a starting guess, and detection takes over as soon as it confirms what you are killing.
+- **Kill counting fixed.** Kills are now counted as they happen, at the rate of the monster in front of you, instead of being recalculated from your whole session. No more inflated totals when the detected monster changes.
+- **Your mesos balance is on the tracker.** The Mesos Picked Up card now shows your current inventory mesos as its own line, and the inventory reader itself is fixed: it reads the real panel reliably instead of refusing it.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Just play as normal and report what the numbers do — the diagnostics log records which reader saw what, so anything odd can be traced.
+
+Free for personal use and sharing with friends. Not for sale.

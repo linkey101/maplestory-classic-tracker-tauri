@@ -1336,3 +1336,104 @@ The three fixes Bruno's live 1.0.10 session exposed:
   with the switch fixed, WGC can now actually run against
   the elevated game; the corpus gates still wait on
   recorded frames.
+
+## Release v1.0.12 (Jan 1, 2027) — the new reader goes live, Quest Helper, Finder and engine fixes
+
+Five verified workstreams since v1.0.11, shipped together
+on Bruno's go ("Ship 1.0.12 now, decide the feed reader
+later" — the PP-OCR feed reader stays feature-off and its
+model unbundled; that decision is revisited separately):
+
+- (a) The researched pipeline is now the live reader:
+  capture → button-cluster anchor localisation (position
+  and scale, no stored regions) → CNN digit reader for
+  the EXP line with the NCC fallback → anchored meso
+  panel reader → fixed-box feed reader → the existing
+  LiveEngine with its poison guards, self-heal, and
+  MesoLedger. The retired strip reader remains as a
+  per-poll fallback when the anchor is missed; every
+  diagnostics heartbeat records read_path and
+  anchor_score. Setup is now an anchor check with
+  read-backs (level verified only from EXP, never from
+  the badge alone). Wiring record:
+  bench/pipeline-wiring-2027-01-01.md; the anchor
+  template is the CASH SHOP + MENU pair after per-button
+  measurement (SHORT CUT anti-aliases differently per
+  capture source).
+- (b) Quest Helper: the tab is renamed, gains an All
+  view and search over the whole catalogue, and the
+  dataset grew 48 → 459 quests (ms-classic.com quest
+  database, cross-checked against MeowDB and
+  mapleclassic.wiki; the original 48 entries are
+  content-identical, so Bruno's quest_done check-offs
+  are untouched). Caveat recorded with the data: a
+  future sync-data run from the Python app would
+  overwrite the expansion, which lives in the Tauri
+  copy only.
+- (c) Item tab: sort control (Default / Name / Req Lv /
+  NPC Value, unpriced items last) across collapsed,
+  expanded, filtered, and searched views; clicking a
+  monster in an item's dropper list navigates to that
+  monster in the Monster tab (filter widened so the
+  target is actually shown), mirroring the v1.0.5
+  Monster → Item direction.
+- (d) Engine: the saved config monster no longer
+  latches the detector when auto-detect is on (it is a
+  seed divisor only; detection replaces it on
+  confirmation — the "Ribbon Pig · manual" stall), and
+  kills are an incremental ledger (each accepted gain
+  divided by the divisor in force at that moment, zero
+  without a confirmed monster, plausibility ceiling),
+  so totals never rescale retroactively. The Mesos
+  Picked Up card now shows the current inventory mesos
+  as a labelled line when a reading exists.
+- (e) Meso panel finder: row-aware line grouping (the
+  shared grouping shattered the amount into fragments),
+  the '8' lead floor lowered for the filled path, a
+  full-height '1' misread as a separator is
+  re-classified against digits, and the panel check is
+  now a white-box check (quest parchment proposed a
+  false 30,300 candidate and is excluded by it).
+  Corpus mesos 5/5 exact, accepted-wrong 0. Record:
+  bench/mesopanel-finder-fix-2027-01-01.md. Known
+  remainder: the CNN second recogniser still vetoes
+  some panel frames (it misreads this panel font), a
+  digit-training follow-up, not a blocker.
+
+- Version bumped 1.0.11 → 1.0.12 in all four manifests.
+- Release notes written to release-notes/v1.0.12.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test
+  226/226, tsc clean, stress 276 checks / 0 failures,
+  tracker-core cargo 133 passing.
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 57 files (the five workstreams, the
+  four-manifest bump, release-notes/v1.0.12.json, and
+  the corpus v2-wgc frames + labels and legacy-sample
+  frames the wiring round ingested; the corpus is
+  versioned with the tree, as with v1) landed as commit
+  ca1773f9d32de326da8609edef694f002c044b0e, every pushed
+  path sha-verified. models/ and the generated CNN
+  datasets were held out of the push and restored
+  afterwards, as in the 1.0.10 and 1.0.11 cycles.
+- Actions run 53213940089 succeeded end to end on the
+  first attempt, every step green, including Build and
+  sign (the new shell wiring compiled clean in CI, as
+  with prior rounds the shell crate's first full
+  compile):
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53213940089
+- Release verified: v1.0.12, title "MapleStory Classic
+  Tracker v1.0.12" (no "(Tauri)"), assets latest.json
+  (1,191 B) + MapleStory.Classic.Tracker_1.0.12_x64-setup.exe
+  (7,871,581 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.12
+  manifest with a non-empty signature (464 chars), and
+  its installer URL (dotted GitHub-stored name) returns
+  HTTP 200 with the matching content length (7,871,581).
+- Next proof is Bruno's: play on the new reader and
+  report what the numbers do; the diagnostics log now
+  shows which reader produced each reading. Open items
+  carried forward: PP-OCR feed-reader bundling decision,
+  CNN panel-font training, corpus growth toward the
+  500+ frame certification target.
