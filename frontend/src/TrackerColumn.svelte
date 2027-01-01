@@ -88,8 +88,13 @@
   // stays 00:00:00 (preview time is never session time) and
   // preview activity is never saved. An inventory balance is
   // still never presented as pickups: the Mesos card shows
-  // the ledger's pickup total, the balance only rides the
-  // "Inventory" sub-line.
+  // the ledger's pickup total as its number, and the balance
+  // rides as a separate labelled "Inventory" line — in the
+  // Current EXP card's sub-line and, since Jan 1, 2027 at
+  // Bruno's word ("I want it to be with the mesos picked up
+  // box"), in the Mesos picked up card itself, in both the
+  // live and preview branches. The line appears only when a
+  // reading exists; nothing is invented when none does.
   const preview = $derived(!live ? ui.preview : null);
   const previewReq = $derived(preview?.level ? expNeeded(preview.level) : null);
   const idleExp = $derived(preview?.exp ?? session.currentExp);
@@ -220,7 +225,8 @@
       <div class="muted">{fmt(live.exp_per_hour)} / hr · 5m {fmt(live.rates5.exp)} · 15m {fmt(live.rates15.exp)}</div></div>
     <div class="card"><label>Mesos picked up</label><div class="big">{fmt(live.pickup_mesos)}
         {#if gainTick('meso')}<span class="tick" class:dim={gainTick('meso')?.dim}>{gainTick('meso')?.text}</span>{/if}</div>
-      <div class="muted">{fmt(live.meso_per_hour)} / hr · {fmt(live.inventory_mesos_gained)} banked</div></div>
+      <div class="muted">{fmt(live.meso_per_hour)} / hr · {fmt(live.inventory_mesos_gained)} banked</div>
+      {#if live.inventory_mesos != null}<div class="muted">Inventory {fmt(live.inventory_mesos)} mesos</div>{/if}</div>
     <div class="card"><label>Kills</label><div class="big">~{fmt(Math.floor(live.kills))}
         {#if gainTick('kills')}<span class="tick" class:dim={gainTick('kills')?.dim}>{gainTick('kills')?.text}</span>{/if}</div>
       <div class="muted">{live.detection.name
@@ -259,7 +265,8 @@
     <div class="card"><label>Mesos picked up</label><div class="big">{fmt(idleMesos)}
         {#if gainTick('meso')}<span class="tick" class:dim={gainTick('meso')?.dim}>{gainTick('meso')?.text}</span>{/if}</div>
       <div class="muted">{#if preview}{fmt(preview.meso_per_hour ?? 0)} / hr · {fmt(preview.inventory_mesos_gained ?? 0)} banked
-        {:else}{fmt(stats.mesosPerHour)} / hr · 5m {fmt(stats.mesosPerHour5)} · 15m {fmt(stats.mesosPerHour15)}{/if}</div></div>
+        {:else}{fmt(stats.mesosPerHour)} / hr · 5m {fmt(stats.mesosPerHour5)} · 15m {fmt(stats.mesosPerHour15)}{/if}</div>
+      {#if preview?.inventory_mesos != null}<div class="muted">Inventory {fmt(preview.inventory_mesos)} mesos</div>{/if}</div>
     <div class="card"><label>Session</label><div class="big">{fmtDuration(stats.elapsedMs)}</div>
       <div class="muted">{#if preview}~{fmt(Math.floor(idleKills ?? 0))} kills · {fmt(Math.floor(idleKillRate ?? 0))} / hr
         {:else}{stats.kills === null ? 'kills —' : `~${fmt(stats.kills)} kills · ${fmt(stats.killsPerHour)} / hr`}{/if}</div></div>

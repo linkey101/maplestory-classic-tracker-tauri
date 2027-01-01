@@ -45,10 +45,12 @@ export function setupSummary(items: ScanItemView[]): string {
 
 /** The live status line: an error wins; a failing EXP part
  *  (the engine's part_status carries "exp: <reason>") is
- *  named in plain language; only a healthy read may claim
- *  the screen is being read. */
+ *  named in plain language; a sustained anchor miss (the
+ *  pipeline fell back to the backup reader) is named too;
+ *  only a healthy read may claim the screen is being read. */
 export function liveStatusText(s: { error?: string | null; part_status: string }): string {
   if (s.error) return s.error;
   if (s.part_status.includes('exp:')) return 'live · EXP not reading - try Setup again';
+  if (s.part_status.includes('anchor:')) return 'live · status bar not found - using the backup reader';
   return 'live · reading the screen';
 }

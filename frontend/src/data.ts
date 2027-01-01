@@ -57,14 +57,15 @@ export const slug = (n: string): string =>
 
 export const iconFile = (kind: string, name: string): string => `${kind}-${slug(name)}.png`;
 
-/** The four guide tabs, current Python structure (v0.9.23). */
-export const GUIDE_TABS = ['Skills', 'Build', 'Quests', 'Finder'] as const;
+/** The four guide tabs, current Python structure (v0.9.23);
+ *  Quests became the Quest Helper in the Tauri line. */
+export const GUIDE_TABS = ['Skills', 'Build', 'Quest Helper', 'Finder'] as const;
 export type GuideTab = (typeof GUIDE_TABS)[number];
 
 /** Tab icons, from the Python vector set (v0.9.22). */
 export const TAB_ICONS: Record<GuideTab, string> = {
   Skills: 'wand',
   Build: 'hammer',
-  Quests: 'scroll',
+  'Quest Helper': 'scroll',
   Finder: 'search',
 };

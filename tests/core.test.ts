@@ -59,7 +59,7 @@ test('reused data is complete', () => {
   const guide = JSON.parse(readFileSync(new URL('../frontend/public/data/guide-data.json', import.meta.url)));
   const monsters = JSON.parse(readFileSync(new URL('../frontend/public/data/monsters.json', import.meta.url)));
   assert.equal(guide.builds.length, 25);
-  assert.equal(guide.quests.length, 48);
+  assert.equal(guide.quests.length, 459);
   assert.equal(monsters.monsters.length, 72);
   assert.ok(guide.builds.some(b => b.id === guide.default_build));
 });

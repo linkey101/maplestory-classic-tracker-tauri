@@ -84,7 +84,7 @@
       {#key ui.tab + ':' + build.id}
         {#if ui.tab === 'Skills'}<SkillsTab {build} />
         {:else if ui.tab === 'Build'}<BuildTab {build} {guide} />
-        {:else if ui.tab === 'Quests'}<QuestsTab {guide} {build} />
+        {:else if ui.tab === 'Quest Helper'}<QuestsTab {guide} {build} />
         {:else if ui.tab === 'Finder'}<FinderTab {guide} {monsters} {build} />
         {/if}
       {/key}

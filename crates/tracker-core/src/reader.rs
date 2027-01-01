@@ -2363,11 +2363,108 @@ fn read_digits_inside(gray: &Gray, frame: &Comp, comps: &[Comp]) -> Option<(i64,
 /// bright panel strip. Panel context + exact thousands
 /// grouping + the caller's consensus/veto rules keep scenery
 /// digits from qualifying.
+/// Row-aware line grouping for the filled meso scan. The
+/// shared `line_groups_mode` splits lines in a single
+/// left-to-right pass that only ever compares a component
+/// against the MOST RECENT group: on a full frame, a
+/// same-height component from another row whose x falls
+/// between two digits steals the "last group" slot, the next
+/// digit then fails the y-overlap test against that foreign
+/// group, and a real text line shatters into fragments (on
+/// Bruno's real panels the amount lost its leading digit at
+/// one threshold and split 3+3 at another, so the finder
+/// never saw the full line). That single-pass behaviour is
+/// Python parity for the cropped-strip readers and stays;
+/// the panel finder, which scans the whole frame, assigns
+/// each component to the existing row it actually aligns
+/// with (y-overlap against the row's median band, smallest
+/// x gap, capped at 3 row heights) or starts a new row.
+/// Small bottom-aligned companions (the thousands comma)
+/// are added back exactly as in `line_groups_mode`.
+fn meso_line_groups(gray: &Gray, thr: f64) -> Vec<LineGroup> {
+    let comps: Vec<Comp> = components(gray, thr).into_iter().filter(|c| c.area >= 2).collect();
+    let mut tall: Vec<Comp> = comps
+        .iter()
+        .cloned()
+        .filter(|c| (5..=48).contains(&c.h()) && c.w() as f64 <= 2.0 * c.h() as f64 + 4.0
+            && c.area as f64 <= 0.88 * (c.w() * c.h()) as f64)
+        .collect();
+    tall.sort_by_key(|c| c.x1);
+    let mut rows: Vec<Vec<Comp>> = Vec::new();
+    for c in &tall {
+        let mut best: Option<usize> = None;
+        let mut best_gap = i32::MAX;
+        for (i, row) in rows.iter().enumerate() {
+            let top = median(row.iter().map(|k| k.y1).collect());
+            let bottom = median(row.iter().map(|k| k.y2).collect());
+            if c.y1 > bottom || top > c.y2 {
+                continue;
+            }
+            let row_h = bottom - top + 1;
+            let right = row.iter().map(|k| k.x2).max().unwrap();
+            let gap = c.x1 - right - 1;
+            if gap as f64 > 3.0 * row_h as f64 {
+                continue;
+            }
+            if gap < best_gap {
+                best_gap = gap;
+                best = Some(i);
+            }
+        }
+        match best {
+            Some(i) => rows[i].push(*c),
+            None => rows.push(vec![*c]),
+        }
+    }
+    let mut out = Vec::new();
+    for group in rows {
+        if group.len() < 4 {
+            continue;
+        }
+        let top = median(group.iter().map(|c| c.y1).collect());
+        let bottom = median(group.iter().map(|c| c.y2).collect());
+        let h = bottom - top + 1;
+        let gx1 = group.iter().map(|c| c.x1).min().unwrap();
+        let gx2 = group.iter().map(|c| c.x2).max().unwrap();
+        let small: Vec<Comp> = comps
+            .iter()
+            .cloned()
+            .filter(|c| {
+                !group.contains(c)
+                    && (c.h() as f64 <= 0.5 * h as f64
+                        || (c.h() as f64 <= 0.9 * h as f64
+                            && top <= (c.y1 + c.y2) / 2 && (c.y1 + c.y2) / 2 <= bottom))
+                    && c.w() as f64 <= 0.75 * h as f64
+                    && (gx1 as f64 - 0.5 * h as f64) <= (c.x1 + c.x2) as f64 / 2.0
+                    && (c.x1 + c.x2) as f64 / 2.0 <= gx2 as f64 + 0.5 * h as f64
+                    && bottom as f64 - 0.35 * h as f64 <= c.y2 as f64
+                    && c.y2 as f64 <= bottom as f64 + 0.35 * h as f64
+            })
+            .collect();
+        let mut merged = merge_overlapping(&[group.clone(), small].concat(), 1.8 * h as f64);
+        merged.sort_by(|a, b| {
+            ((a.x1 + a.x2) as f64 / 2.0).partial_cmp(&((b.x1 + b.x2) as f64 / 2.0)).unwrap()
+        });
+        out.push(LineGroup { comps: merged, top, bottom, h, cluster: group });
+    }
+    out.sort_by_key(|g| g.comps.iter().map(|c| c.x1).min().unwrap_or(0));
+    out
+}
+
 fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
     let inv = gray.inverted();
+    // Candidates are collected across all thresholds and
+    // the highest-scoring one wins, rather than the first
+    // in scan order: bright scenery text (the minimap
+    // header) can pass every gate on some frames and would
+    // otherwise pre-empt the real panel by position. The
+    // real panels score 0.82+ against the meso exemplars;
+    // the scenery candidates seen in the corpus score
+    // 0.70-0.79. The panel reader's two-recogniser
+    // agreement remains the final arbiter either way.
+    let mut best: Option<MesoBox> = None;
     for thr in thresholds(&inv) {
-        let comps = components(&inv, thr);
-        for group in line_groups_mode(&inv, thr, true) {
+        for group in meso_line_groups(&inv, thr) {
             // Classify the line's digit PREFIX on the inverted
             // image: the amount leads, the MESOS label follows
             // and is not digit-classifiable, so the first
@@ -2391,6 +2488,36 @@ fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
                     GlyphFont::Meso,
                     true,
                 );
+                // A full-height component cannot be a
+                // thousands separator: the real comma is a
+                // short baseline glyph (~half the line
+                // height), while the meso '1' is a narrow
+                // full-height stroke that correlates with
+                // the '.' template under the positional
+                // search (Bruno's 483,321 panel: the final
+                // '1' read as '.' at 0.860 and the trailing
+                // separator invalidated the grouping). A
+                // full-height "separator" of digit-plausible
+                // width (>= 3 px; 1-2 px slivers are letter
+                // strokes and decorations, e.g. the minimap
+                // header, and keep their separator read) is
+                // re-classified against digits only.
+                let (ch, score, lead) = if (ch == ',' || ch == '.')
+                    && comp.h() as f64 >= 0.8 * group.h as f64
+                    && comp.w() >= 3
+                {
+                    classify_font(
+                        &inv,
+                        comp,
+                        group.top,
+                        group.bottom,
+                        "0123456789",
+                        GlyphFont::Meso,
+                        true,
+                    )
+                } else {
+                    (ch, score, lead)
+                };
                 // The inventory font is a thin serif face,
                 // not the status-bar font: against the old
                 // status-bar templates every digit classified
@@ -2403,8 +2530,19 @@ fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
                 // choices with lead, exact thousands grouping,
                 // the light-panel context, and (in live use)
                 // the inventory-delta sanity of the MesoLedger.
+                // The lead floor is 0.02, not 0.04: the meso
+                // font has no true '8' exemplar (status-font
+                // fallback), and on Bruno's real 483,455 panel
+                // the '8' classifies correctly at 0.725 with a
+                // lead of only 0.031 — a hard 0.04 floor broke
+                // the prefix on a line every other digit
+                // cleared easily. A near-tie under 0.02 still
+                // breaks, and no value leaves this finder on
+                // its own say-so: the panel reader only
+                // accepts when the independent CNN read of
+                // the same box agrees digit for digit.
                 let floor = if ch == ',' || ch == '.' { 0.45 } else { 0.50 };
-                if score < floor || lead < 0.04 {
+                if score < floor || lead < 0.02 {
                     break;
                 }
                 chars.push(ch);
@@ -2459,30 +2597,50 @@ fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
             if total == 0 || (bright as f64) < 0.55 * (total as f64) {
                 continue;
             }
-            // Panel-row check: the row just above the digit
-            // line must be bright panel across the line's span
-            // (the inventory strip the amount sits in). There
-            // is no text label to find: Bruno's real crop
-            // shows a coin icon and the amount only.
-            let row_y = (group.top - 2).max(0);
-            let (mut rb, mut rt) = (0u64, 0u64);
-            for x in gx1..gx2 + 1 {
-                rt += 1;
-                if gray.get(x, row_y) > 150 {
-                    rb += 1;
+            // White-box check: the amount sits inside a
+            // white rectangle, so the rows just above
+            // (top - 2) and just below (bottom + 3) the digit
+            // line, across the digit span, are solid white
+            // box interior. This is the evidence that
+            // separates the real panel from other dark text
+            // on merely light backgrounds: the quest helper's
+            // parchment measures 0.65 white on those rows
+            // (its "30 / 30" progress lines otherwise read
+            // as a plausible grouped amount), while every
+            // real panel in the corpus measures 0.95+. A row
+            // off the frame edge reads black and rejects,
+            // which is the safe direction for a clipped
+            // panel. There is no text label to find: Bruno's
+            // real crop shows a coin icon and the amount
+            // only.
+            let mut white_box = true;
+            for row_y in [(group.top - 2), group.bottom + 3] {
+                let (mut rb, mut rt) = (0u64, 0u64);
+                for x in gx1..gx2 + 1 {
+                    rt += 1;
+                    if gray.get(x, row_y) > 230 {
+                        rb += 1;
+                    }
+                }
+                if rt == 0 || (rb as f64) < 0.90 * (rt as f64) {
+                    white_box = false;
+                    break;
                 }
             }
-            if rt == 0 || (rb as f64) < 0.75 * (rt as f64) {
+            if !white_box {
                 continue;
             }
-            return Some(MesoBox {
+            let candidate = MesoBox {
                 bbox: [gx1, group.top, gx2 + 1, group.bottom + 1],
                 value,
                 score: mean_score,
-            });
+            };
+            if best.map(|b| candidate.score > b.score).unwrap_or(true) {
+                best = Some(candidate);
+            }
         }
     }
-    None
+    best
 }
 
 /// One meso scan pass (Python `meso_scan`): (box, money-window
@@ -2559,3 +2717,5 @@ pub fn find_meso_box(frame: &Frame) -> Option<MesoBox> {
 pub fn detect_money_window(frame: &Frame) -> bool {
     meso_scan(frame, None).1
 }
+
+

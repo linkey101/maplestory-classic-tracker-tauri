@@ -49,6 +49,12 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 pub const MIN_POLL_MS: u64 = 300;
 
+/// Consecutive anchor-miss polls before the miss is
+/// surfaced on the status line (at the default cadence
+/// this is a few seconds: a transient occlusion should not
+/// cry wolf, a sustained one must not stay silent).
+pub const ANCHOR_MISS_SURFACE: u32 = 5;
+
 /// Python `clamp_poll_ms`.
 pub fn clamp_poll_ms(value: i64) -> u64 {
     let poll = value.clamp(0, 60_000);
@@ -214,6 +220,19 @@ pub struct PollOutcome {
     pub templates_learned: usize,
     pub render_ms: f64,
     pub part_errors: Vec<(String, String)>,
+    /// Which reader produced this poll's reading: "pipeline"
+    /// (the anchor + CNN path) or "fallback" (the retired
+    /// region/strip chain, used when the button anchor is not
+    /// in frame). The shell logs it on every diagnostics entry
+    /// so a silent path switch can never hide (Jan 1, 2027:
+    /// the capture-backend switch failed silently for a whole
+    /// day because nothing recorded which path was live).
+    pub read_path: String,
+    /// The anchor's NCC score when the pipeline path ran.
+    pub anchor_score: Option<f64>,
+    /// Consecutive anchor-miss polls up to and including
+    /// this one (0 on a pipeline poll).
+    pub anchor_miss_streak: u32,
 }
 
 // ------------------------------------------------------------ the engine
@@ -247,6 +266,16 @@ pub struct LiveEngine {
     pub bad_gate: BadExpStatusGate,
     pub rate_window: RateWindow,
     pub detector: MonsterDetector,
+    /// The config's saved monster, restored at engine start
+    /// by the shell (set_manual_monster). Kept so a session
+    /// reset can restore the same starting state. Whether it
+    /// also latches the detector depends on auto-detect: see
+    /// set_manual_monster.
+    pub seeded_monster: Option<(String, f64)>,
+    /// Smallest confirmed monster EXP that has divided an
+    /// accepted gain this session: the plausibility
+    /// ceiling's divisor in kill_count.
+    kill_floor_exp: Option<f64>,
     /// Monster name the detector last applied (Python
     /// apply_detection writes it into the monster field).
     pub detected_name: Option<String>,
@@ -269,6 +298,18 @@ pub struct LiveEngine {
     /// with each other but not with engine state; three in a
     /// row re-sync the state to the readings (Jan 1, 2027).
     heal_streak: Option<HealStreak>,
+    /// The wired pipeline reader (Jan 1, 2027): the CNN is
+    /// built lazily on the first pipeline poll; a build
+    /// failure marks the pipeline unavailable and every poll
+    /// takes the fallback path, stated in the outcome.
+    pipeline_cnn: Option<crate::cnn::DigitCnn>,
+    pipeline_cnn_failed: bool,
+    /// Last pipeline EXP reading, re-presented (cached) when
+    /// the EXP line's pixels have not changed.
+    pipeline_last_exp: Option<ExpReading>,
+    /// Consecutive polls where the button anchor was not
+    /// found and the fallback path ran.
+    pub anchor_miss_streak: u32,
     map_votes: Vec<String>,
     picked_at_meso_read: Option<i64>,
     level_scan_failures: u32,
@@ -313,6 +354,8 @@ impl LiveEngine {
             rate_window: RateWindow::default(),
             detector: MonsterDetector::new(Vec::new()),
             detected_name: None,
+            seeded_monster: None,
+            kill_floor_exp: None,
             history: SessionHistory::default(),
             capped_kills: 0.0,
             last_activity_at: None,
@@ -327,6 +370,10 @@ impl LiveEngine {
             last_pickup_raw: String::new(),
             last_meso_reading: (None, String::new(), false),
             candidate_pending: None,
+            pipeline_cnn: None,
+            pipeline_cnn_failed: false,
+            pipeline_last_exp: None,
+            anchor_miss_streak: 0,
             heal_streak: None,
             map_votes: Vec::new(),
             picked_at_meso_read: None,
@@ -348,19 +395,57 @@ impl LiveEngine {
         self.detector.monsters = monsters;
     }
 
-    /// Python startup/manual-edit behaviour: a saved monster
-    /// with a nonzero EXP is a manual override until detection
-    /// is toggled off and back on.
+    /// The shell restores the config's saved monster here at
+    /// engine start (Python startup did the same). What that
+    /// restore means depends on the auto-detect setting:
+    ///
+    /// - Auto-detect OFF: the saved monster is the monster,
+    ///   full stop — it latches the detector's manual
+    ///   override exactly as before.
+    /// - Auto-detect ON: the saved monster is only a SEED. It
+    ///   sets the kill divisor until detection confirms the
+    ///   real monster, but it must NOT latch the detector.
+    ///   The latch was the Jan 1, 2027 detection failure:
+    ///   Bruno's saved "Ribbon Pig" (19 EXP) latched every
+    ///   session, `MonsterDetector::evaluate` short-circuits
+    ///   to the manual verdict whenever a manual override is
+    ///   set, so feed votes could never produce a detection
+    ///   and every session sat on "Ribbon Pig · manual" while
+    ///   he killed Green Mushrooms and Jr. Neckis. Python's
+    ///   escape hatch (toggling detection off and back on
+    ///   cleared the latch, and its monster fields were
+    ///   editable) was never ported; the Tauri UI has no
+    ///   monster field at all, so the latch had no exit.
     pub fn set_manual_monster(&mut self, name: &str, exp: f64) {
-        self.detector.set_manual(name, exp);
-        if exp > 0.0 {
+        if exp <= 0.0 {
+            self.clear_manual_monster();
+            return;
+        }
+        let name = name.trim().to_string();
+        self.seeded_monster = Some((name.clone(), exp));
+        if self.settings.auto_detect {
             self.settings.monster_exp = exp;
-            self.detected_name = Some(name.trim().to_string());
+        } else {
+            self.detector.set_manual(&name, exp);
+            self.settings.monster_exp = exp;
+            self.detected_name = Some(name);
         }
     }
 
     pub fn clear_manual_monster(&mut self) {
         self.detector.clear_manual();
+        self.seeded_monster = None;
+        // A divisor a confirmed detection put in force
+        // belongs to the detector, not to the cleared manual
+        // restore; anything else the restore set goes.
+        let detection_owns = matches!(
+            self.detector.detection.state.as_str(),
+            "detected" | "mixed"
+        );
+        if !detection_owns {
+            self.settings.monster_exp = 0.0;
+            self.detected_name = None;
+        }
     }
 
     /// Python `apply_detection`: a detected/mixed verdict
@@ -437,12 +522,19 @@ impl LiveEngine {
         self.history.reset();
         self.detector.reset();
         self.capped_kills = 0.0;
+        self.kill_floor_exp = None;
         self.active_seconds = 0.0;
         self.last_activity_at = None;
         self.detected_name = None;
         if self.detector.manual_override() {
             self.settings.monster_exp = self.detector.manual_exp;
             self.detected_name = Some(self.detector.manual_name.clone());
+        } else if self.settings.auto_detect {
+            // Seed restore: the saved monster divides kills
+            // again until detection confirms a new one.
+            if let Some((_, exp)) = &self.seeded_monster {
+                self.settings.monster_exp = *exp;
+            }
         }
     }
 
@@ -473,18 +565,50 @@ impl LiveEngine {
         self.meso_ledger.total(self.totals.meso_total)
     }
 
-    /// Python `kill_count`.
+    /// Kills for one accepted EXP gain, divided by the
+    /// monster EXP in force at the moment the gain lands
+    /// (the confirmed monster: a detection verdict, the
+    /// auto-detect seed, or the manual latch). No confirmed
+    /// monster, no kills: the count is derived ONLY from
+    /// accepted gains divided by a confirmed divisor. (The
+    /// Python-era fallback counted one kill per EXP event
+    /// when the divisor was unknown, and kill_count then
+    /// recomputed the whole session at whatever divisor was
+    /// current — a monster switch, or a stale saved monster,
+    /// rescaled every past kill. Together those produced the
+    /// Jan 1, 2027 inflation: ~220 kills shown for a session
+    /// whose real count was a fraction of that.)
+    fn kill_increment(&self, delta_exp: f64) -> f64 {
+        if delta_exp <= 0.0 || self.settings.monster_exp <= 0.0 {
+            return 0.0;
+        }
+        (delta_exp / self.settings.monster_exp).min(20.0)
+    }
+
+    /// Session kills. The default mode is the incremental
+    /// ledger (capped_kills): each accepted gain contributed
+    /// delta / the divisor in force at that moment, so gains
+    /// are never counted across re-syncs (a re-sync credits
+    /// zero gain, hence zero kills), a level-up transition
+    /// contributes its one accepted delta exactly once, and
+    /// a later monster switch never rescales earlier kills.
+    /// The plausibility ceiling binds the total to what the
+    /// session's accepted EXP gain allows at the smallest
+    /// confirmed divisor used this session.
     pub fn kill_count(&self) -> f64 {
         let mode = self.settings.kill_mode.as_str();
         let kills = if mode == "EXP gain events" {
             self.exp_tracker.events as f64
         } else if mode == "Pickup EXP lines" {
             self.totals.exp_events as f64
-        } else if self.settings.monster_exp > 0.0 {
-            (self.exp_tracker.gained as f64 / self.settings.monster_exp)
-                .min(self.exp_tracker.events as f64 * 20.0)
         } else {
-            self.exp_tracker.events as f64
+            let ceiling = match self.kill_floor_exp {
+                Some(floor) if floor > 0.0 => {
+                    self.exp_tracker.gained as f64 / floor
+                }
+                _ => 0.0,
+            };
+            self.capped_kills.min(ceiling)
         };
         kills.max(0.0)
     }
@@ -1134,7 +1258,7 @@ impl LiveEngine {
         outcome.relearn = result.relearn;
         if let Some(credited) = result.snapback {
             outcome.snapback = Some(credited);
-            let kill_delta = capped_kill_increment(credited as f64, self.settings.monster_exp);
+            let kill_delta = self.kill_increment(credited as f64);
             self.capped_kills = (self.capped_kills - kill_delta).max(0.0);
             self.rate_window.add(now, -credited as f64, 0.0, -kill_delta);
         }
@@ -1178,7 +1302,16 @@ impl LiveEngine {
         }
         if result.event {
             self.last_activity_at = Some(now);
-            let kill_delta = capped_kill_increment(result.delta as f64, self.settings.monster_exp);
+            let kill_delta = self.kill_increment(result.delta as f64);
+            if kill_delta > 0.0 {
+                // The divisor that just divided a real gain
+                // is a confirmed divisor: it can only lower
+                // the plausibility ceiling's floor.
+                let divisor = self.settings.monster_exp;
+                self.kill_floor_exp = Some(
+                    self.kill_floor_exp.map_or(divisor, |f| f.min(divisor)),
+                );
+            }
             self.capped_kills += kill_delta;
             if result.delta != 0 {
                 self.rate_window.add(now, result.delta as f64, 0.0, kill_delta);
@@ -1361,6 +1494,7 @@ impl LiveEngine {
         running: bool,
     ) -> PollOutcome {
         let mut outcome = PollOutcome::default();
+        outcome.read_path = "fallback".to_string();
         let (exp, exp_cached) =
             self.read_exp_part(frame, window, regions, manual, templates, ocr, now, &mut outcome);
         let (events, pickup_raw, pickup_unchanged) =
@@ -1396,16 +1530,25 @@ impl LiveEngine {
             running,
             &mut outcome,
         );
+        self.finish_poll(&mut outcome, exp_has_value, now, running);
+        outcome
+    }
+
+    /// Shared poll tail: apply part errors, then the
+    /// read-health bookkeeping (the status line must say when
+    /// EXP is not reading instead of claiming the screen is
+    /// being read). Used by both the fallback poll and the
+    /// pipeline poll so the two paths can never drift apart
+    /// in how a poll is judged.
+    fn finish_poll(&mut self, outcome: &mut PollOutcome, exp_has_value: bool, now: f64, running: bool) {
         for (part, err) in &outcome.part_errors {
             self.part_status.set_error(part, err);
         }
-        // Read health (Dec 31, 2026 rework): the status line
-        // must say when EXP is not reading instead of claiming
-        // "reading the screen". Five seconds of value-less
-        // polls while running flips the exp part to an error
-        // the shell/frontend surface in plain language; any
-        // value restores it. Preview polls (not running) only
-        // record the value time.
+        // Read health (Dec 31, 2026 rework): five seconds of
+        // value-less polls while running flips the exp part
+        // to an error the shell/frontend surface in plain
+        // language; any value restores it. Preview polls (not
+        // running) only record the value time.
         if exp_has_value {
             self.exp_value_at = Some(now);
             self.exp_unreadable_since = None;
@@ -1421,7 +1564,198 @@ impl LiveEngine {
                     .push(("exp".into(), "not reading - try Setup again".into()));
             }
         }
+    }
+
+    // ------------------------------------------------ pipeline poll
+
+    /// One poll through the researched pipeline (Jan 1, 2027):
+    /// anchor localisation derives every region from the
+    /// frame itself — no stored regions are consulted for
+    /// EXP, mesos or the feed — the CNN digit reader reads
+    /// the EXP line, the panel reader reads inventory mesos,
+    /// and the feed is read from its fixed box. The results
+    /// feed the SAME handle_reading as the fallback poll, so
+    /// the poison guards, self-heal, MesoLedger and session
+    /// accounting apply unchanged. (The map part still reads
+    /// the resolved minimap region: the minimap is not an
+    /// anchor-derived region and its reading is unchanged.)
+    ///
+    /// When the button anchor is not in frame, this poll
+    /// falls back to the retired region/strip chain whole
+    /// (poll()) and says so in the outcome; a sustained miss
+    /// streak surfaces on the status line.
+    #[allow(clippy::too_many_arguments)]
+    pub fn poll_with_pipeline(
+        &mut self,
+        frame: &Frame,
+        window: [i32; 4],
+        regions: &BTreeMap<String, [i32; 4]>,
+        manual: &HashMap<String, [i32; 4]>,
+        templates: &mut TemplateMap,
+        ocr: &dyn OcrProvider,
+        known_items: &KnownItems,
+        known_maps: &[String],
+        now: f64,
+        running: bool,
+    ) -> PollOutcome {
+        if self.pipeline_cnn.is_none() && !self.pipeline_cnn_failed {
+            match crate::cnn::DigitCnn::embedded() {
+                Ok(cnn) => self.pipeline_cnn = Some(cnn),
+                Err(_) => self.pipeline_cnn_failed = true,
+            }
+        }
+        let anchor = if self.pipeline_cnn.is_some() {
+            crate::anchor::find_anchor(frame)
+        } else {
+            None
+        };
+        let Some(anchor) = anchor else {
+            if self.pipeline_cnn.is_some() {
+                self.anchor_miss_streak += 1;
+            }
+            let mut outcome = self.poll(
+                frame, window, regions, manual, templates, ocr, known_items, known_maps, now,
+                running,
+            );
+            outcome.read_path = "fallback".to_string();
+            outcome.anchor_miss_streak = self.anchor_miss_streak;
+            if self.anchor_miss_streak >= ANCHOR_MISS_SURFACE {
+                self.part_status.set_error(
+                    "anchor",
+                    "status bar buttons not found - using the backup reader",
+                );
+            }
+            return outcome;
+        };
+        self.anchor_miss_streak = 0;
+        self.part_status.set_ok("anchor");
+        // The CNN is taken out for the reads so the part
+        // readers can borrow the engine mutably; it goes
+        // straight back afterwards.
+        let cnn = self.pipeline_cnn.take().expect("cnn present");
+        let rois = anchor.rois(frame.width, frame.height);
+        let (exp, exp_cached) = self.pipeline_exp_part(frame, &rois, &cnn);
+        let (events, pickup_raw, pickup_unchanged) =
+            self.pipeline_feed_part(frame, &rois, ocr, known_items);
+        let mut meso = (None, String::new(), false);
+        if self.settings.auto_meso && now - *self.clocks.get("meso").unwrap_or(&0.0) >= 4.0 {
+            self.clocks.insert("meso".into(), now);
+            meso = crate::pipeline::read_mesos_panel(frame, &cnn);
+            if let Some(value) = meso.0 {
+                self.last_raw.insert("meso".into(), format!("{value} (panel)"));
+            }
+        }
+        let mut map_name = None;
+        if now - *self.clocks.get("map").unwrap_or(&0.0) >= 5.0 {
+            self.clocks.insert("map".into(), now);
+            map_name = self.read_map_part(frame, window, regions, ocr, known_maps);
+        }
+        let badge = crate::pipeline::read_badge(frame, &rois, &cnn);
+        let level_part = (
+            badge,
+            badge.map(|b| format!("LV {b} (pipeline badge)")).unwrap_or_default(),
+            "LV badge (pipeline)".to_string(),
+        );
+        self.pipeline_cnn = Some(cnn);
+        let mut outcome = PollOutcome::default();
+        outcome.read_path = "pipeline".to_string();
+        outcome.anchor_score = Some(anchor.score);
+        let exp_has_value = exp.exp.is_some();
+        self.handle_reading(
+            &exp,
+            exp_cached,
+            events,
+            &pickup_raw,
+            pickup_unchanged,
+            meso,
+            level_part,
+            map_name,
+            now,
+            running,
+            &mut outcome,
+        );
+        self.finish_poll(&mut outcome, exp_has_value, now, running);
         outcome
+    }
+
+    /// Pipeline EXP part: CNN line read on the anchor ROI,
+    /// hash-gated like the region reader (an unchanged line
+    /// re-presents the last reading as cached). The reading
+    /// is confident only when the weakest glyph clears the
+    /// pipeline floor; below it, the engine's candidate
+    /// confirmation decides.
+    fn pipeline_exp_part(
+        &mut self,
+        frame: &Frame,
+        rois: &crate::anchor::Rois,
+        cnn: &crate::cnn::DigitCnn,
+    ) -> (ExpReading, bool) {
+        let gray = frame.to_gray();
+        let crop = gray.crop(rois.exp_line[0], rois.exp_line[1], rois.exp_line[2], rois.exp_line[3]);
+        if crop.width == 0 || crop.height == 0 {
+            return (ExpReading { confident: false, ..Default::default() }, false);
+        }
+        let crop_frame = crate::pipeline::gray_frame(&crop);
+        self.last_crops.insert("exp".into(), crop_frame.clone());
+        let digest = frame_hash(&crop_frame);
+        if self.frame_hashes.get("exp_pipeline") == Some(&digest) {
+            if let Some(reading) = &self.pipeline_last_exp {
+                return (reading.clone(), true);
+            }
+        }
+        self.frame_hashes.insert("exp_pipeline".into(), digest);
+        let reading = match crate::pipeline::read_exp(frame, rois, cnn) {
+            Some(read) => ExpReading {
+                exp: Some(read.exp as i64),
+                percent: Some(read.percent),
+                level: Some(read.level),
+                raw: read.raw,
+                confident: read.confidence >= crate::pipeline::EXP_CONFIDENT_FLOOR,
+                source: "pipeline".into(),
+                score: read.confidence,
+            },
+            None => ExpReading { confident: false, ..Default::default() },
+        };
+        self.pipeline_last_exp = Some(reading.clone());
+        (reading, false)
+    }
+
+    /// Pipeline feed part: the fixed feed box from the
+    /// anchor ROIs, hash-gated exactly like the fallback
+    /// feed reader (an unchanged box re-presents the last
+    /// events so the line tracker sees no phantom repeats).
+    fn pipeline_feed_part(
+        &mut self,
+        frame: &Frame,
+        rois: &crate::anchor::Rois,
+        ocr: &dyn OcrProvider,
+        known_items: &KnownItems,
+    ) -> (Vec<PickupEvent>, String, bool) {
+        let [x1, y1, x2, y2] = rois.feed;
+        if x2 <= x1 || y2 <= y1 {
+            return (Vec::new(), String::new(), false);
+        }
+        let image = frame_from(
+            frame,
+            x1.max(0) as usize,
+            y1.max(0) as usize,
+            (x2 - x1) as usize,
+            (y2 - y1) as usize,
+        );
+        self.last_crops.insert("pickup".into(), image.clone());
+        let digest = frame_hash(&image);
+        if self.frame_hashes.get("pickup") == Some(&digest) {
+            return (
+                self.last_pickup_events.clone(),
+                self.last_pickup_raw.clone(),
+                true,
+            );
+        }
+        self.frame_hashes.insert("pickup".into(), digest);
+        let (events, raw) = crate::pipeline::read_feed(&image, ocr, known_items);
+        self.last_pickup_events = events.clone();
+        self.last_pickup_raw = raw.clone();
+        (events, raw, false)
     }
 }
 
@@ -2128,6 +2462,218 @@ mod tests {
         assert_eq!(engine.exp_tracker.gained, 1560);
     }
 
+    struct FeedOcr26 {
+        calls: std::sync::Mutex<usize>,
+    }
+    impl OcrProvider for FeedOcr26 {
+        fn texts(&self, _frame: &Frame, psm: u8, _max: usize) -> Vec<String> {
+            if psm != 6 {
+                return Vec::new();
+            }
+            let mut calls = self.calls.lock().unwrap();
+            *calls += 1;
+            // The feed grows by one Green Mushroom EXP line
+            // per poll.
+            let lines = (*calls).min(3);
+            vec![(0..lines)
+                .map(|_| "You received EXP (+26)".to_string())
+                .collect::<Vec<_>>()
+                .join("\n")]
+        }
+    }
+
+    #[test]
+    fn saved_monster_seeds_but_detection_still_fires() {
+        // Jan 1, 2027 (MONSTER AUTO-DETECT): the config's
+        // saved monster ("Ribbon Pig", 19 EXP) used to latch
+        // the detector's manual override at every engine
+        // start, so with auto-detect ON the verdict could
+        // never leave "manual": Bruno's sessions sat on
+        // "Ribbon Pig · manual" while he killed Green
+        // Mushrooms. The saved monster is now a seed — it
+        // divides kills until the feed votes confirm the
+        // monster actually being killed.
+        let settings = LiveSettings::default(); // auto_detect on
+        let mut engine = LiveEngine::new(settings, &[]);
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../frontend/public/data/monsters.json"
+        ))
+        .expect("monsters.json");
+        engine.set_detector_monsters(
+            crate::detector::DetectorMonster::list_from_monsters_json(&text),
+        );
+        engine.set_manual_monster("Ribbon Pig", 19.0);
+        assert!(!engine.detector.manual_override());
+        assert_ne!(engine.detector.detection.state, "manual");
+        assert_eq!(engine.settings.monster_exp, 19.0, "seed divides until detection");
+        assert_eq!(engine.detected_name, None);
+
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let ocr = FeedOcr26 { calls: std::sync::Mutex::new(0) };
+        let mut frame = exp_frame("EXP 100 [1.13%]", 255);
+        let (mut regions, window) = exp_regions(&frame);
+        regions.insert("pickup".to_string(), [0, 0, 40, 20]);
+        let manual = HashMap::new();
+        let mut now = 3000.0;
+        for i in 0..16 {
+            frame.rgba[(i % 40) * 4] = 200 + (i % 50) as u8;
+            engine.poll(&frame, window, &regions, &manual, &mut templates,
+                        &ocr, &known, &[], now, true);
+            now += 0.7;
+        }
+        let detection = &engine.detector.detection;
+        assert_eq!(detection.state, "detected", "{}", detection.message);
+        assert_eq!(
+            detection.monster.as_ref().map(|m| m.name.as_str()),
+            Some("Green Mushroom")
+        );
+        assert_eq!(engine.settings.monster_exp, 26.0);
+        assert_eq!(engine.detected_name.as_deref(), Some("Green Mushroom"));
+    }
+
+    #[test]
+    fn saved_monster_latches_when_auto_detect_off() {
+        // With detection off the saved monster is the
+        // monster: the manual latch is the correct behaviour
+        // there, unchanged.
+        let mut settings = LiveSettings::default();
+        settings.auto_detect = false;
+        let mut engine = LiveEngine::new(settings, &[]);
+        engine.set_manual_monster("Ribbon Pig", 19.0);
+        assert!(engine.detector.manual_override());
+        assert_eq!(engine.detector.detection.state, "manual");
+        assert_eq!(engine.settings.monster_exp, 19.0);
+        assert_eq!(engine.detected_name.as_deref(), Some("Ribbon Pig"));
+    }
+
+    #[test]
+    fn jan1_replay_kills_stay_sane() {
+        // Item-6 companion (KILL COUNTER): the Jan 1 session
+        // shape with the confirmed monster (Green Mushroom,
+        // 26 EXP) dividing. Kills accrue per accepted gain at
+        // the divisor in force; the poison attempts (stray
+        // percent, garble candidates) are not gains and add
+        // no kills; the level-up contributes its one accepted
+        // delta once. The old recomputation would have shown
+        // gained / 19 (the stale saved monster) ≈ 82, and the
+        // poisoned original showed ~220.
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        engine.exp_tracker.level = Some(18);
+        engine.settings.monster_exp = 26.0;
+        drive_strip(&mut engine, 12489, 91.05, 1000.0);
+        drive_strip(&mut engine, 12600, 91.86, 1000.7);
+        drive_strip(&mut engine, 13500, 98.43, 1005.6);
+        assert_eq!(engine.exp_tracker.gained, 1011);
+        let kills_before_poison = engine.kill_count();
+        assert!(kills_before_poison > 0.0);
+        // Poison attempts: none of these is an accepted gain.
+        let mut stray = ExpReading::default();
+        stray.percent = Some(5.0);
+        stray.confident = true;
+        stray.source = "render".into();
+        let mut out = PollOutcome::default();
+        engine.handle_reading(
+            &stray, false, Vec::new(), "", false,
+            (None, String::new(), false),
+            (None, String::new(), String::new()),
+            None, 1006.0, true, &mut out,
+        );
+        let mut now = 1006.7;
+        for g in [4284, 4284, 105, 105] {
+            let garble = ExpReading {
+                exp: Some(g),
+                percent: None,
+                level: None,
+                raw: "garble".into(),
+                confident: false,
+                source: "ocr".into(),
+                score: 0.0,
+            };
+            let mut o = PollOutcome::default();
+            engine.handle_reading(
+                &garble, false, Vec::new(), "", false,
+                (None, String::new(), false),
+                (None, String::new(), String::new()),
+                None, now, true, &mut o,
+            );
+            now += 0.7;
+        }
+        assert_eq!(engine.kill_count(), kills_before_poison,
+                   "no gain, no kills");
+        // The real level-up and the climb after it.
+        drive_strip(&mut engine, 150, 0.90, 1010.0);
+        drive_strip(&mut engine, 150, 0.90, 1010.7);
+        drive_strip(&mut engine, 334, 2.00, 1011.4);
+        assert_eq!(engine.exp_tracker.gained, 1560);
+        let kills = engine.kill_count();
+        // True kills: 1,560 EXP of Green Mushrooms = 60. The
+        // per-event cap trims the sparse-poll replay (the
+        // +900 jump lands as one poll delta), so the ledger
+        // lands under the truth — never over it.
+        assert!(kills <= 60.0, "kills {kills} exceed the true 60");
+        assert!(kills > 40.0, "kills {kills} implausibly low");
+        assert!(kills < 1560.0 / 19.0, "stale-divisor rescale is back");
+    }
+
+    #[test]
+    fn kill_count_never_rescales_on_monster_switch() {
+        // Gains land under one confirmed monster, then the
+        // confirmed monster switches: earlier kills keep the
+        // divisor they landed under; only new gains divide
+        // by the new one. (The Python v0.7.0 recomputation
+        // rescaled the whole session at the new divisor.)
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        engine.exp_tracker.level = Some(18);
+        engine.settings.monster_exp = 26.0; // Green Mushroom
+        drive_strip(&mut engine, 1000, 7.29, 2000.0);
+        drive_strip(&mut engine, 1520, 11.08, 2000.7); // +520 = 20 kills
+        assert_eq!(engine.kill_count(), 20.0);
+        engine.settings.monster_exp = 12.0; // Slime confirmed
+        drive_strip(&mut engine, 1760, 12.83, 2001.4); // +240 = 20 kills
+        assert_eq!(engine.exp_tracker.gained, 760);
+        assert_eq!(engine.kill_count(), 40.0,
+                   "recompute at the new divisor would show 63.3");
+    }
+
+    #[test]
+    fn kills_need_a_confirmed_monster() {
+        // No confirmed monster EXP: gains still count as EXP,
+        // but kills stay at zero instead of falling back to
+        // one kill per EXP event.
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        engine.exp_tracker.level = Some(18);
+        assert_eq!(engine.settings.monster_exp, 0.0);
+        drive_strip(&mut engine, 1000, 7.29, 3000.0);
+        drive_strip(&mut engine, 1520, 11.08, 3000.7);
+        assert_eq!(engine.exp_tracker.gained, 520);
+        assert_eq!(engine.kill_count(), 0.0);
+    }
+
+    #[test]
+    fn kill_ceiling_binds_a_corrupt_ledger() {
+        // Plausibility ceiling: even if the accrued ledger
+        // were corrupted upward, the displayed count cannot
+        // exceed the session's accepted gain divided by the
+        // smallest confirmed divisor used.
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        engine.exp_tracker.level = Some(18);
+        engine.settings.monster_exp = 26.0;
+        drive_strip(&mut engine, 1000, 7.29, 4000.0);
+        drive_strip(&mut engine, 1520, 11.08, 4000.7);
+        engine.capped_kills = 500.0; // corrupt on purpose
+        assert_eq!(engine.kill_count(), 20.0, "520 gained / 26 = 20");
+    }
+
     #[test]
     fn meso_ledger_reconciles_through_handle_reading() {
         // Bruno's inventory sequence through the whole engine
@@ -2192,5 +2738,71 @@ mod tests {
         let blank = Frame::new(58, 26, vec![0u8; 58 * 26 * 4]).unwrap();
         let (value, _) = read_level_image(&blank, &TemplateMap::new(), &FixedOcr("18"));
         assert_eq!(value, Some(18));
+    }
+
+    fn fixture_frame(name: &str, w: u32, h: u32) -> Frame {
+        let mut path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("tests/fixtures");
+        path.push(name);
+        let raw = std::fs::read(&path).expect("fixture readable");
+        Frame::new(w, h, raw).expect("fixture frame")
+    }
+
+    #[test]
+    fn pipeline_poll_reads_the_jan1_strip_end_to_end() {
+        // The wired pipeline on a real frame: the anchor is
+        // found, the CNN reads the EXP line, and the engine
+        // lands the true value (6,173 @ 45.01%, Lv 18)
+        // through the unchanged gate/tracker path.
+        let mut engine = LiveEngine::default();
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let frame = fixture_frame("jan1-strip.rgba", 1922, 130);
+        let window = [0, 0, 1922, 130];
+        let regions = BTreeMap::new();
+        let manual = HashMap::new();
+        let mut outcome = None;
+        for i in 0..3 {
+            let out = engine.poll_with_pipeline(
+                &frame, window, &regions, &manual, &mut templates, &NoOcr, &known, &[],
+                3000.0 + i as f64 * 0.7, true,
+            );
+            assert_eq!(out.read_path, "pipeline");
+            assert!(out.anchor_score.unwrap_or(0.0) >= crate::anchor::ACCEPT_SCORE);
+            outcome = Some(out);
+        }
+        let _ = outcome;
+        assert_eq!(engine.exp_tracker.last_exp, Some(6173));
+        assert_eq!(engine.level_detector.current, Some(18));
+        assert_eq!(engine.anchor_miss_streak, 0);
+    }
+
+    #[test]
+    fn anchor_miss_falls_back_and_surfaces_when_sustained() {
+        // A frame with no button cluster: every poll takes
+        // the fallback path and says so; after the surface
+        // threshold the status line names the backup reader
+        // in plain language.
+        let mut engine = LiveEngine::default();
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let frame = Frame::new(800, 600, vec![0u8; 800 * 600 * 4]).unwrap();
+        let window = [0, 0, 800, 600];
+        let regions = BTreeMap::new();
+        let manual = HashMap::new();
+        for i in 0..ANCHOR_MISS_SURFACE {
+            let out = engine.poll_with_pipeline(
+                &frame, window, &regions, &manual, &mut templates, &NoOcr, &known, &[],
+                4000.0 + i as f64 * 0.7, true,
+            );
+            assert_eq!(out.read_path, "fallback");
+            assert_eq!(out.anchor_miss_streak, i + 1);
+            assert!(out.anchor_score.is_none());
+        }
+        let status = engine.part_status.status_text();
+        assert!(
+            status.contains("status bar buttons not found - using the backup reader"),
+            "status: {status}"
+        );
     }
 }

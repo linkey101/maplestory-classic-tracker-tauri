@@ -9,8 +9,8 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
 // Phase 2 structure gates (PLAN.md Phase 2): the guide is exactly
 // the four current Python tabs, every tab has a real vector icon,
 // and tokens.css carries the Python theme constants verbatim.
-test('guide tabs are exactly Skills/Build/Quests/Finder', () => {
-  assert.deepEqual([...GUIDE_TABS], ['Skills', 'Build', 'Quests', 'Finder']);
+test('guide tabs are exactly Skills/Build/Quest Helper/Finder', () => {
+  assert.deepEqual([...GUIDE_TABS], ['Skills', 'Build', 'Quest Helper', 'Finder']);
   for (const t of GUIDE_TABS) assert.ok(ICONS[TAB_ICONS[t]], `icon for ${t}`);
 });
 

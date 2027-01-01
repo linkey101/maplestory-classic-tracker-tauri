@@ -23,7 +23,7 @@
 
 use crate::cnn::DigitCnn;
 use crate::digits::{read_number_line, segment_glyphs};
-use crate::reader::{detect_money_window, find_meso_box};
+use crate::reader::{detect_money_window, find_meso_box, MesoBox};
 use crate::Frame;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,8 +55,40 @@ pub fn read_mesos(frame: &Frame, cnn: &DigitCnn) -> MesoRead {
         return MesoRead::Rejected("shop or trade window open");
     }
     let Some(found) = find_meso_box(frame) else {
-        return MesoRead::Rejected("inventory panel not found");
+        // The framed scan reads the whole frame at half
+        // resolution; on wide frames (Bruno's 1936x1239) its
+        // components merge the amount's glyphs with the panel
+        // frame and the amount is never isolated. Second
+        // chance: the same scan over the bottom-left quadrant
+        // at full resolution, where the inventory panel lives
+        // when open. Still the same finder and the same gates.
+        let quad = crate::reader::frame_from(
+            frame,
+            0,
+            (frame.height / 2) as usize,
+            (frame.width / 2) as usize,
+            (frame.height - frame.height / 2) as usize,
+        );
+        let Some(found_q) = find_meso_box(&quad) else {
+            return MesoRead::Rejected("inventory panel not found");
+        };
+        let y_off = (frame.height / 2) as i32;
+        let found = MesoBox {
+            bbox: [
+                found_q.bbox[0],
+                found_q.bbox[1] + y_off,
+                found_q.bbox[2],
+                found_q.bbox[3] + y_off,
+            ],
+            value: found_q.value,
+            score: found_q.score,
+        };
+        return finish_meso_read(frame, &found, cnn);
     };
+    finish_meso_read(frame, &found, cnn)
+}
+
+fn finish_meso_read(frame: &Frame, found: &MesoBox, cnn: &DigitCnn) -> MesoRead {
     let gray = frame.to_gray();
     let [x1, y1, x2, y2] = found.bbox;
     let crop = gray.crop(x1 - 2, y1 - 2, x2 + 2, y2 + 2);
@@ -125,6 +157,67 @@ mod tests {
         Frame::new(w, h, raw).expect("frame")
     }
 
+    pub(crate) fn corpus_frame(rel: &str) -> Frame {
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("../../");
+        path.push(rel);
+        let file = std::fs::File::open(&path).expect("corpus png");
+        let decoder = png::Decoder::new(file);
+        let mut reader = decoder.read_info().expect("png info");
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).expect("png frame");
+        let (w, h) = (info.width, info.height);
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
+            png::ColorType::Rgb => buf[..info.buffer_size()]
+                .chunks_exact(3)
+                .flat_map(|c| [c[0], c[1], c[2], 255])
+                .collect(),
+            other => panic!("corpus color type {other:?}"),
+        };
+        Frame::new(w, h, rgba).expect("frame")
+    }
+
+    #[test]
+    fn real_open_panels_read_exactly() {
+        // Regression for the full-frame grouping failure
+        // (Jan 1, 2027): the shared single-pass line grouping
+        // shattered the amount line on real frames, so the
+        // panel finder rejected panels whose amount is
+        // plainly legible. Both labelled corpus panels must
+        // now read exactly, end to end (finder + CNN
+        // agreement).
+        let cnn = DigitCnn::embedded().expect("embedded weights");
+        // Frame 21 pins the full-height-separator fix: its
+        // amount ends in the meso '1', which the classifier
+        // first read as '.'.
+        let wgc21 = corpus_frame("corpus/v2-wgc/frames/frame-000021.png");
+        assert_eq!(read_mesos(&wgc21, &cnn), MesoRead::Accepted(483_321));
+        let wgc31 = corpus_frame("corpus/v2-wgc/frames/frame-000031.png");
+        assert_eq!(read_mesos(&wgc31, &cnn), MesoRead::Accepted(483_350));
+        let wgc = corpus_frame("corpus/v2-wgc/frames/frame-000051.png");
+        assert_eq!(read_mesos(&wgc, &cnn), MesoRead::Accepted(483_455));
+        let legacy =
+            corpus_frame("corpus/v1/frames/legacy-sample-2027-01-01/frame-000934.png");
+        assert_eq!(read_mesos(&legacy, &cnn), MesoRead::Accepted(474_445));
+    }
+
+    #[test]
+    fn closed_inventory_frame_never_accepts() {
+        // Legacy frame-000004: Perion town, inventory closed,
+        // no meso amount anywhere on screen. The read must
+        // reject, never invent a balance.
+        let cnn = DigitCnn::embedded().expect("embedded weights");
+        let frame =
+            corpus_frame("corpus/v1/frames/legacy-sample-2027-01-01/frame-000004.png");
+        match read_mesos(&frame, &cnn) {
+            MesoRead::Accepted(v) => panic!("closed-inventory frame accepted {v}"),
+            MesoRead::Rejected(reason) => {
+                eprintln!("closed-inventory read rejected: {reason}");
+            }
+        }
+    }
+
     #[test]
     fn synthetic_panel_rejects_until_recognisers_agree() {
         // meso-window.rgba is a synthetic panel whose amount the
@@ -166,3 +259,5 @@ mod tests {
         }
     }
 }
+
+

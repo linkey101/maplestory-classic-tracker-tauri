@@ -55,9 +55,9 @@ export async function runStress(): Promise<StressResult> {
 
   const tabButtons = () => [...document.querySelectorAll<HTMLButtonElement>('.tabs button')];
   const tabBody = () => document.querySelector('.tab-body');
-  const tabNames = ['Skills', 'Build', 'Quests', 'Finder'];
+  const tabNames = ['Skills', 'Build', 'Quest Helper', 'Finder'];
   const markers: Record<string, string> = {
-    Skills: '1st job', Build: 'Pros', Quests: 'Quests ·', Finder: 'Search monsters',
+    Skills: '1st job', Build: 'Pros', 'Quest Helper': 'Quest Helper ·', Finder: 'Search monsters',
   };
   // Finder marker is an input placeholder, not text content.
   const hasMarker = (name: string): boolean => {
@@ -135,12 +135,14 @@ export async function runStress(): Promise<StressResult> {
   await sleep(30);
   check(text().includes('Where to get it'), 'build: slot detail missing sources');
 
-  // Quests: sections, default map is the first recommended
-  // quest's location map, selecting Betty swaps to Ellinia with
+  // Quest Helper: sections, default map follows the first
+  // recommended quest (Letter for Lucas, a Maple Island quest, so
+  // the Victoria map), selecting Betty swaps to Ellinia with
   // the pin inside the image rect at the audited fraction.
-  await clickTab('Quests');
+  await clickTab('Quest Helper');
   check(text().includes('Recommended now'), 'quests: no Recommended section');
-  check(text().includes('Magic Library'), 'quests: default map is not the Magic Library location map');
+  check(text().includes('Victoria Island · Maria · Maple Island'),
+    'quests: default map is not the first recommended quest (Letter for Lucas)');
   const bettyCard = [...body()?.querySelectorAll<HTMLElement>('.quest') ?? []]
     .find(c => c.textContent?.includes("Betty's Research") || c.textContent?.includes('Betty'));
   check(!!bettyCard, 'quests: Betty card not found');
@@ -174,6 +176,25 @@ export async function runStress(): Promise<StressResult> {
   await sleep(650);
   check(text().includes('Done'), 'quests: Done section did not appear after check-off');
   check(doneBefore || true, 'quests: placeholder');
+
+  // Quest Helper All view: the whole catalog is browsable one
+  // page at a time, and the search box filters it.
+  const allBtn = [...body()?.querySelectorAll<HTMLButtonElement>('.modes .chip') ?? []]
+    .find(b => b.textContent === 'All');
+  check(!!allBtn, 'quests: All view toggle missing');
+  allBtn?.click();
+  await sleep(60);
+  check((body()?.querySelectorAll('.quest').length ?? 0) === 60,
+    'quests: All view first page is not 60 cards, got ' + (body()?.querySelectorAll('.quest').length ?? 0));
+  const qSearch = body()?.querySelector<HTMLInputElement>('input[placeholder="Search quests"]');
+  check(!!qSearch, 'quests: search box missing');
+  qSearch!.value = 'gladius';
+  qSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  check(text().includes('Old Gladius'), 'quests: All search did not surface Old Gladius');
+  qSearch!.value = '';
+  qSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(30);
 
   // Finder (Monster): chips filter, search selects, drops
   // accordion opens ETC by default and toggles.
@@ -372,6 +393,44 @@ export async function runStress(): Promise<StressResult> {
   expandBtn()?.click();
   await sleep(40);
 
+  // ---- Item -> Monster navigation + Item sort (Bruno,
+  // Jan 1, 2027): the dropper table's monster cells are
+  // buttons opening that monster in Monster mode (the
+  // mirror of the drop navigation above), and the sort
+  // chips beside the filter chips order the item list.
+  const navSearch = body()?.querySelector<HTMLInputElement>('input[placeholder="Search items"]');
+  check(!!navSearch, 'item->monster: item search missing');
+  navSearch!.value = 'blue training shirt';
+  navSearch!.dispatchEvent(new Event('input', { bubbles: true }));
+  await sleep(60);
+  check(text().includes('Sources · 2 monsters'), 'item->monster: Blue Training Shirt not selected');
+  const mobBtn = [...body()?.querySelectorAll<HTMLButtonElement>('.moblink') ?? []]
+    .find(b => (b.textContent ?? '').includes('Slime'));
+  check(!!mobBtn, 'item->monster: Slime dropper cell is not a clickable button');
+  mobBtn?.click();
+  await waitFor(() => !!body()?.querySelector('input[placeholder="Search monsters"]'),
+    'item->monster: click did not switch to Monster mode');
+  check(text().includes('Slime · Lv 6 · 12 EXP'), 'item->monster: Slime detail not shown after navigation');
+  await waitFor(() => xTiles().some(t => (t.textContent ?? '').includes('Slime')
+    && t.classList.contains('on')), 'item->monster: expanded grid did not land on Slime');
+  expandBtn()?.click();
+  await sleep(40);
+  modeBtns().find(b => b.textContent?.includes('Item'))?.click();
+  await sleep(60);
+  const sortChips = () => [...body()?.querySelectorAll<HTMLButtonElement>('.sortchips .chip') ?? []];
+  check(sortChips().length === 4, 'item sort: expected 4 sort chips, got ' + sortChips().length);
+  sortChips().find(b => b.textContent === 'Value')?.click();
+  await sleep(40);
+  expandBtn()?.click();
+  await sleep(80);
+  check((body()?.querySelector('.xtile')?.textContent ?? '').includes('Rotten Mushmom Cap'),
+    'item sort: Value did not put the top NPC-priced item first, got: '
+    + (body()?.querySelector('.xtile')?.textContent ?? '').slice(0, 80));
+  expandBtn()?.click();
+  await sleep(40);
+  sortChips().find(b => b.textContent === 'Default')?.click();
+  await sleep(40);
+
   // ---- Phase 4: Training mode ----
   modeBtns().find(b => b.textContent?.includes('Training'))?.click();
   await sleep(60);
@@ -534,8 +593,16 @@ export async function runStress(): Promise<StressResult> {
     'preview: idle EXP card does not show the preview reading, got: ' + cardByLabel('Current EXP').slice(0, 120));
   check(cardByLabel('Current EXP').includes('Inventory 4,802 mesos'),
     'preview: idle EXP card lacks the labelled inventory balance');
-  check(cardByLabel('Mesos picked up').includes('0') && !cardByLabel('Mesos picked up').includes('4,802'),
-    'preview: inventory balance leaked into the session pickups card');
+  // Bruno, Jan 1, 2027: the inventory balance belongs WITH
+  // the Mesos picked up box — as its own labelled line,
+  // never as the pickup number (the big stays 0 here: this
+  // preview has picked up nothing).
+  const previewMesoCard = [...document.querySelectorAll<HTMLElement>('.cards .card')]
+    .find(c => c.querySelector('label')?.textContent?.trim() === 'Mesos picked up');
+  check((previewMesoCard?.querySelector('.big')?.textContent ?? '').trim() === '0'
+    && (previewMesoCard?.textContent ?? '').includes('Inventory 4,802 mesos'),
+    'preview: mesos card must carry the labelled inventory line without counting it as pickups, got: '
+      + (previewMesoCard?.textContent ?? '').slice(0, 120));
   // A failing preview says so in the tracker column.
   handlePreviewSnapshot({
     running: true, level: null, exp: null, percent: null,
@@ -575,9 +642,16 @@ export async function runStress(): Promise<StressResult> {
   await sleep(40);
   check(cardByLabel('EXP gained').includes('289'),
     'preview counting: EXP gained card does not move in preview, got: ' + cardByLabel('EXP gained').slice(0, 120));
-  check(cardByLabel('Mesos picked up').includes('300')
-    && !cardByLabel('Mesos picked up').includes('2,940'),
-    'preview counting: mesos card must show pickups, not the balance, got: ' + cardByLabel('Mesos picked up').slice(0, 120));
+  // The pickup number is the ledger total (300); the
+  // balance rides as its own labelled line (Bruno, Jan 1,
+  // 2027: the balance belongs with the Mesos picked up box)
+  // and is never the card's number.
+  const countingMesoCard = [...document.querySelectorAll<HTMLElement>('.cards .card')]
+    .find(c => c.querySelector('label')?.textContent?.trim() === 'Mesos picked up');
+  check((countingMesoCard?.querySelector('.big')?.textContent ?? '').includes('300')
+    && (countingMesoCard?.textContent ?? '').includes('Inventory 2,940 mesos'),
+    'preview counting: mesos card must show pickups as the number and the balance as a labelled line, got: '
+      + (countingMesoCard?.textContent ?? '').slice(0, 120));
   check(cardByLabel('Session').includes('00:00:00'),
     'preview counting: the session clock must stay at zero in preview, got: ' + cardByLabel('Session').slice(0, 120));
   check(cardByLabel('Session').includes('24'),
@@ -663,6 +737,8 @@ export async function runStress(): Promise<StressResult> {
     'start path: mesos picked up card does not move, got: ' + cardByLabel('Mesos picked up').slice(0, 120));
   check(cardByLabel('Current EXP').includes('Inventory 4,988 mesos'),
     'start path: live EXP card lost the inventory balance line');
+  check(cardByLabel('Mesos picked up').includes('Inventory 4,988 mesos'),
+    'start path: live mesos card lacks the labelled inventory line');
   ui.liveOn = false;
   ui.liveSnapshot = null;
 

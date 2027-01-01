@@ -515,6 +515,26 @@ export function defaultQuestId(sections: QuestSections): string | null {
   return null;
 }
 
+/** Quest Helper catalog search: the quest name, giver or location
+ *  contains the query (case-insensitive); an empty query matches
+ *  every quest. */
+export function matchQuest(quest: Quest, query: string): boolean {
+  const q = (query ?? '').trim().toLowerCase();
+  if (!q) return true;
+  return [quest.name, quest.npc, quest.location]
+    .some(v => String(v ?? '').toLowerCase().includes(q));
+}
+
+/** Quest Helper "All" view: every quest in the dataset — no class
+ *  or worthwhile filtering, nothing hidden — sorted by level then
+ *  name, with the catalog search applied. */
+export function questCatalog(quests: Quest[] | null | undefined, query = ''): Quest[] {
+  return (quests ?? [])
+    .filter(q => matchQuest(q, query))
+    .sort((a, b) =>
+      (Math.trunc(a.level || 0) - Math.trunc(b.level || 0)) || a.name.localeCompare(b.name));
+}
+
 export interface QuestTownPin { name: string; town: string; x: number; y: number; quest_ids: string[] }
 
 /** Python quest_map_pins: recommended quests grouped into
@@ -722,6 +742,18 @@ export function monsterFilterMatch(monster: Monster, filterName: string, hasQuer
   const band = MONSTER_BANDS[filterName];
   if (band) return band[0] <= (monster.level || 0) && (monster.level || 0) <= band[1];
   return true;
+}
+
+/** The Monster-mode chip that keeps `monster` in the result
+ *  list under an empty search: 'All' hides bosses (the legacy
+ *  exclusion in monster_filter_match above), so a boss target
+ *  needs the Bosses chip. The Item -> Monster navigation
+ *  (FinderTab goToMonster) picks its chip through here, so
+ *  the target is always actually shown — the same guarantee
+ *  the Monster -> Item direction gets from clearing its
+ *  filters to 'All', which for items excludes nothing. */
+export function monsterNavChip(monster: Monster | null | undefined): string {
+  return monster?.boss ? 'Bosses' : 'All';
 }
 
 // --- Location access notes (Python: location_access et al.) ---

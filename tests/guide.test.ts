@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   defaultQuestId, finderDropRows, gearBandForLevel, gearSourceTag,
-  groupDropRows, levelRange, monsterFilterMatch, parseGearProgression,
-  parseSkillPoints, parseStatPlan, QUEST_NPC_PINS, questMapBoxHeight,
+  groupDropRows, levelRange, matchQuest, monsterFilterMatch, parseGearProgression,
+  parseSkillPoints, parseStatPlan, QUEST_NPC_PINS, questCatalog, questMapBoxHeight,
   questMapImageRect, questMapPinPoint, questMapView, questNpcRoute,
   questSections, questTownMap, searchMonsters,
 } from '../frontend/src/guide.ts';
@@ -126,16 +126,53 @@ test('gearBandForLevel and gearSourceTag match Python rules', () => {
 });
 
 // --- Quests: sections (Python quest_sections) ---
+// Counts re-pinned when the dataset grew from the curated 48 to
+// the full 459-quest catalog (MS-Classic quest database merge):
+// database entries carry no `until`, so they take the Python
+// fallback window (level + 15) in the status sections.
 
-test('questSections at Lv 17 Magician matches Python counts', () => {
+test('questSections at Lv 17 Magician over the full catalog', () => {
   const s = questSections(guide.quests, 17, 'Magician', new Set());
   assert.deepEqual(
     [s.recommended.length, s.upcoming.length, s.missed.length, s.done.length],
-    [10, 10, 7, 0]);
-  assert.equal(defaultQuestId(s), 'job-1-magician');
+    [175, 10, 18, 0]);
+  assert.equal(defaultQuestId(s), 'letter-for-lucas');
   const withDone = questSections(guide.quests, 17, 'Magician', new Set(['betty-research']));
   assert.equal(withDone.done.length, 1);
-  assert.equal(withDone.recommended.length, 9);
+  assert.equal(withDone.recommended.length, 174);
+});
+
+// --- Quest Helper: All view + catalog search ---
+
+test('questCatalog holds every quest, sorted, nothing hidden', () => {
+  const all = questCatalog(guide.quests);
+  assert.equal(all.length, guide.quests.length);
+  assert.equal(all.length, 459);
+  // Sorted by level then name.
+  for (let i = 1; i < all.length; i++) {
+    const a = all[i - 1], b = all[i];
+    assert.ok(
+      a.level < b.level || (a.level === b.level && a.name.localeCompare(b.name) <= 0),
+      `catalog out of order at ${i}: ${a.name} -> ${b.name}`);
+  }
+  // Other classes' quests are present (the status sections filter
+  // them out; the All view must not).
+  assert.ok(all.some(q => q.id === 'the-warrior-s-next-journey'));
+  assert.ok(all.some(q => q.id === 'job-1-warrior'));
+  // Not-worthwhile / past-window quests are present too.
+  assert.ok(all.some(q => q.id === 'midnight-rest-quest'));
+});
+
+test('questCatalog search matches name, giver and location', () => {
+  assert.equal(questCatalog(guide.quests, 'pia').length, 12);
+  assert.ok(questCatalog(guide.quests, 'pia').every(q => matchQuest(q, 'pia')));
+  assert.ok(questCatalog(guide.quests, 'henesys').length > 40);
+  assert.equal(questCatalog(guide.quests, 'zzz-no-such-quest').length, 0);
+  assert.equal(questCatalog(guide.quests, '  ').length, 459);
+  const betty = quest('betty-research');
+  assert.ok(matchQuest(betty, 'BETTY'));
+  assert.ok(matchQuest(betty, 'ellinia'));
+  assert.ok(!matchQuest(betty, 'perion'));
 });
 
 // --- Quests: town/location maps + pins (Python v0.9.20/v0.9.24 tests) ---

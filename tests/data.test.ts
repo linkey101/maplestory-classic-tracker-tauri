@@ -27,7 +27,10 @@ test('synced data matches the Python v0.9.31 manifest', () => {
   const guide = JSON.parse(readFileSync(join(dataDir, 'guide-data.json'), 'utf8'));
   const monsters = JSON.parse(readFileSync(join(dataDir, 'monsters.json'), 'utf8'));
   assert.equal(guide.builds.length, 25);
-  assert.equal(guide.quests.length, 48);
+  // Quests grew Tauri-side from the curated 48 to the full
+  // 459-quest catalog (MS-Classic quest database merge, the
+  // Quest Helper); the Python manifest still holds the 48.
+  assert.equal(guide.quests.length, 459);
   assert.equal(monsters.monsters.length, 72);
   const drops = monsters.monsters.reduce((n: number, m: { drop_items?: unknown[] }) => n + (m.drop_items?.length ?? 0), 0);
   assert.equal(drops, 1402);

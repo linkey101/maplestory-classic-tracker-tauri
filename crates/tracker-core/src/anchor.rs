@@ -10,21 +10,30 @@
 //! regions, no Setup: if the anchor is not found, the reader
 //! reports the bar as not visible instead of guessing.
 //!
-//! The template is a crop of Bruno's real Jan 1, 2027 screenshot
-//! (1922x1232 window), stored in `assets/anchor-buttons.rgba`
-//! (420x51 RGBA; the PNG beside it is the same crop for humans).
-//! Reference offsets below are measured on that same screenshot,
-//! so they are exact at scale 1.0 and rigid under the scale the
-//! anchor reports. Single-resolution caveat: the corpus holds
-//! exactly one real full frame, so multi-size behaviour is
+//! The template is the CASH SHOP + MENU pair only, cropped from
+//! Bruno's legacy-recording frame-000934 (Jan 1, 2027), stored in
+//! `assets/anchor-buttons.rgba` (277x43 RGBA; the PNG beside it is
+//! the same crop for humans). The pair, not the full trio: measured
+//! Jan 1, 2027, the SHORT CUT button's rendering differs between
+//! capture sources (its sheet icon anti-aliases differently in the
+//! WGC recording than in the PrintWindow/legacy frames — per-button
+//! NCC 1.000 for CASH SHOP and MENU across both sources, 0.41 for
+//! SHORT CUT), and a whole-trio template scored 0.43-0.67 on the
+//! WGC frame, under any sane threshold, while the pair scores
+//! 1.000 on both sources. ROI reference offsets are measured from
+//! the pair's top-left, which sits at [1237,1182] in frame-000934
+//! and [1230,1182] in the WGC frame — the same UI at the same
+//! scale, 7-8 px apart because the legacy window is 14 px wider.
+//! Single-resolution caveat stands: multi-size behaviour is
 //! validated by construction (scale search) and awaits the
 //! recorder corpus from BrunoPC for certification.
 
 use crate::reader::Gray;
 
-/// Template dimensions (assets/anchor-buttons.rgba).
-pub const TEMPLATE_W: u32 = 420;
-pub const TEMPLATE_H: u32 = 51;
+/// Template dimensions (assets/anchor-buttons.rgba): the
+/// CASH SHOP + MENU pair, buttons only (no frame border).
+pub const TEMPLATE_W: u32 = 277;
+pub const TEMPLATE_H: u32 = 43;
 static TEMPLATE_RGBA: &[u8] = include_bytes!("../assets/anchor-buttons.rgba");
 
 /// Scales tried, finest first. The game renders this UI at a
@@ -206,10 +215,11 @@ fn coarse_locate(img: &Gray, tpl: &Gray, zone_x: u32, zone_y: u32) -> Option<(u3
 
 impl Anchor {
     /// Derive every region of interest from this anchor.
-    /// Reference offsets measured on the Jan 1, 2027 screenshot
-    /// (cluster top-left = origin, reference scale 1.0):
-    /// EXP line [1024,1182]-[1268,1202] vs cluster [1222,1178];
-    /// LV badge digits box [390,1185]-[460,1222].
+    /// Reference offsets measured from the pair's top-left
+    /// ([1237,1182] in legacy frame-000934, [1230,1182] in the
+    /// WGC frame-000051; reference scale 1.0): EXP line
+    /// [1000,1180]-[1292,1204] and LV badge digits box
+    /// [390,1185]-[460,1222] in frame-000934 coords.
     pub fn rois(&self, frame_w: u32, frame_h: u32) -> Rois {
         let s = self.scale;
         let (ax, ay) = (self.x as f64, self.y as f64);
@@ -226,8 +236,10 @@ impl Anchor {
             // block; the line reader trims unreadable edge
             // glyphs) but stops before the button cluster
             // itself: the percent text ends ~40 px left of it.
-            exp_line: rect(-222.0, 2.0, -30.0, 26.0),
-            badge: rect(-832.0, 7.0, -762.0, 44.0),
+            // In frame-000934 coords (pair at [1237,1182]):
+            // [1000,1180]-[1292,1204].
+            exp_line: rect(-237.0, -2.0, 55.0, 22.0),
+            badge: rect(-847.0, 3.0, -777.0, 40.0),
             bar_strip: [
                 0,
                 (ay - 76.0 * s).round() as i32,
@@ -261,17 +273,20 @@ mod tests {
     #[test]
     fn anchor_found_in_jan1_strip() {
         // The strip is the bottom 130 rows of the Jan 1 full
-        // screenshot; the cluster sits at its bottom, x = 1222 in
-        // full-frame coords, y = 1178 - 1102 = 76 in strip coords.
+        // screenshot; the pair sits at its bottom, x = 1230 in
+        // full-frame coords (the strip is from the same source
+        // as the WGC frame: pair top-left [1230,1182]), y =
+        // 1182 - 1102 = 80 in strip coords.
         let frame = fixture_rgba("jan1-strip.rgba");
         let anchor = find_anchor(&frame).expect("cluster found in the Jan 1 strip");
-        assert!((anchor.x - 1222).abs() <= 3, "x = {}", anchor.x);
-        assert!((anchor.y - 76).abs() <= 3, "y = {}", anchor.y);
+        assert!((anchor.x - 1230).abs() <= 3, "x = {}", anchor.x);
+        assert!((anchor.y - 80).abs() <= 3, "y = {}", anchor.y);
         assert!((anchor.scale - 1.0).abs() < 0.01, "scale = {}", anchor.scale);
         let rois = anchor.rois(frame.width, frame.height);
-        // EXP line in strip coords: full [1000,1180]-[1292,1204]
+        // EXP line in strip coords: full [993,1180]-[1285,1204]
+        // (pair-relative offsets from the [1230,1182] pair)
         // minus the strip's 1102 top offset.
-        assert!((rois.exp_line[0] - 1000).abs() <= 4, "exp x1 {:?}", rois.exp_line);
+        assert!((rois.exp_line[0] - 993).abs() <= 4, "exp x1 {:?}", rois.exp_line);
         assert!((rois.exp_line[1] - 78).abs() <= 4, "exp y1 {:?}", rois.exp_line);
     }
 
@@ -282,5 +297,32 @@ mod tests {
         // anchor must say so rather than invent a location.
         let frame = fixture_rgba("anchor-window.rgba");
         assert!(find_anchor(&frame).is_none());
+    }
+
+    #[test]
+    fn live_cluster_variant_scores_above_threshold() {
+        // anchor-live-cluster.rgba: the CASH SHOP + MENU pair
+        // cropped from Bruno's WGC recording frame (corpus
+        // v2-wgc frame-000051, pair at [1230,1182], 277x43).
+        // The pair renders pixel-identically across the legacy
+        // and WGC capture sources (per-button NCC 1.000,
+        // measured Jan 1, 2027), unlike the SHORT CUT button,
+        // which is why the template is the pair. The best NCC
+        // of the template against this crop must clear
+        // ACCEPT_SCORE by a wide margin; if a future UI variant
+        // drops it, this test names it before Bruno hits it
+        // live.
+        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        path.push("tests/fixtures/anchor-live-cluster.rgba");
+        let raw = std::fs::read(&path).expect("live cluster fixture");
+        let frame = Frame::new(277, 43, raw).expect("frame");
+        let gray = frame.to_gray();
+        let tpl = template_gray();
+        assert_eq!((tpl.width, tpl.height), (gray.width, gray.height));
+        let score = ncc_at(&gray, &tpl, 0, 0);
+        assert!(
+            score >= ACCEPT_SCORE,
+            "live pair variant NCC {score:.3} below ACCEPT_SCORE {ACCEPT_SCORE}"
+        );
     }
 }

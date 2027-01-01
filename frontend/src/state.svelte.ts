@@ -73,7 +73,9 @@ export interface LiveSnapshot {
   gained_exp: number;
   kills: number;
   pickup_mesos: number;
-  inventory_mesos: number;
+  /** Latest accepted inventory balance, or null when no
+   *  inventory reading has landed yet (never invented). */
+  inventory_mesos: number | null;
   inventory_mesos_gained: number;
   exp_per_hour: number;
   meso_per_hour: number;

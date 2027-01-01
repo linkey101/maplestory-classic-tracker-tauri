@@ -13,7 +13,12 @@
   // Weapons/Gear (v0.9.29), top-8 tiles, NO selected-item title
   // header (v0.9.28), the dropper table with expandable
   // "+N more spots", and the segmented source lines (shop lines
-  // included). No map in Item mode.
+  // included). No map in Item mode. A sort chip row sits with
+  // the filter chips (Default / Name / Req Lv / Value; Bruno,
+  // Jan 1, 2027) and orders the collapsed and expanded grids
+  // alike. The dropper table's monster cells are buttons:
+  // clicking one opens the monster in Monster mode
+  // (goToMonster), the mirror of goToItem.
   //
   // Both modes share the Expand footer (v0.9.26/v0.9.28): the
   // full result grid in its own framed scroll area, fixed 4
@@ -26,17 +31,17 @@
   // Training mode is TrainingMode.svelte.
   import { assetUrl, iconFile, type Build, type GuideData, type Monster } from './data';
   import {
-    finderDropRows, groupDropRows, monsterFilterMatch, monsterTableRows,
+    finderDropRows, groupDropRows, monsterFilterMatch, monsterNavChip, monsterTableRows,
     MONSTER_FILTERS, pinLabelSuffix, searchMonsters,
   } from './guide';
   import {
     buildItemIndex, buildItemTooltip, buildSlotStats, formatItemStats,
     itemFilterMatch, itemInList, itemMonsterRows, itemSourceSegments,
-    itemStatsLine, resolveItemEntry, searchItems,
-    ITEM_CLASS_FILTERS, ITEM_FILTERS, type ItemEntry, type ItemMonsterRow,
+    itemStatsLine, resolveItemEntry, searchItems, sortItems,
+    ITEM_CLASS_FILTERS, ITEM_FILTERS, ITEM_SORTS, type ItemEntry, type ItemMonsterRow,
   } from './items';
   import { mapBoxHeight } from './core';
-  import { cfg, equipStatsData, session } from './state.svelte';
+  import { cfg, equipStatsData, npcData, session } from './state.svelte';
   import { preloadIcons, prioritizeIcons } from './iconCache';
   import { atlasIconStyle, ensureIconAtlas, type IconAtlas } from './iconAtlas';
   import MapView from './MapView.svelte';
@@ -95,10 +100,16 @@
   const itemIndex = $derived(buildItemIndex(monsters, guide, equipStatsData.value));
   let itemFilter = $state<string>('All');
   let itemClassFilter = $state<string>('All classes');
+  let itemSort = $state<string>('Default');
   let selectedItem = $state<ItemEntry | null>(null);
 
+  // The sort orders the searched + filtered list itself, so
+  // it applies identically to the collapsed top-8, the
+  // expanded grid, the class sub-filters and search results.
   const allItems = $derived(
-    searchItems(query, itemIndex).filter(e => itemFilterMatch(e, itemFilter, itemClassFilter)));
+    sortItems(
+      searchItems(query, itemIndex).filter(e => itemFilterMatch(e, itemFilter, itemClassFilter)),
+      itemSort, npcData.value));
   const itemTiles = $derived(allItems.slice(0, 8));
   const itemRows = $derived(itemMonsterRows(selectedItem));
   const itemSegments = $derived(itemSourceSegments(selectedItem));
@@ -162,7 +173,7 @@
       // the raw list entries (see items.ts itemInList).
       const idx = mode === 'item'
         ? (selectedItem ? allItems.findIndex(e => e.name === selectedItem.name) : -1)
-        : (selectedMonster ? allMonsters.indexOf(selectedMonster) : -1);
+        : (selectedMonster ? allMonsters.findIndex(m => m.name === selectedMonster.name) : -1);
       if (idx > 0) requestAnimationFrame(() => expandVL?.scrollToIndex(idx));
     }
   }
@@ -185,6 +196,28 @@
     itemClassFilter = 'All classes';
     mode = 'item';
     selectedItem = entry;
+    setExpanded(true);
+  }
+
+  // Item -> Monster navigation (Bruno, Jan 1, 2027): clicking
+  // a dropper in Item mode opens that monster in Monster
+  // mode, selected, with its locations, map and drops — the
+  // mirror of goToItem above. Search is cleared and the chip
+  // is picked through monsterNavChip, so the monster is in
+  // the result list even when the current level chip would
+  // have excluded it (and even for a boss, which the 'All'
+  // chip hides on an empty search). The grid lands EXPANDED
+  // on it, exactly like goToItem: the selection effect only
+  // keeps a programmatic selection in expanded mode, and
+  // expanding scrolls the monster into view.
+  function goToMonster(name: string) {
+    const target = monsters.find(m => m.name === name);
+    if (!target) return;
+    if (expanded) setExpanded(false);
+    query = '';
+    chip = monsterNavChip(target);
+    mode = 'monster';
+    selectedMonster = target;
     setExpanded(true);
   }
 
@@ -266,7 +299,7 @@
     }
   });
   $effect(() => {
-    void mode; void query; void itemFilter; void itemClassFilter;
+    void mode; void query; void itemFilter; void itemClassFilter; void itemSort;
     if (mode === 'item') {
       if (!(expanded && selectedItem && itemInList(selectedItem, allItems))) {
         selectedItem = allItems[0] ?? null;
@@ -278,11 +311,20 @@
 </script>
 
 {#snippet dropperRow(r: ItemMonsterRow, i: number)}
+  {@const mob = selectedItem?.monsters[i] ?? null}
   <div class="trow">
     <span class="mcell">
-      {#if r.sprite}<img src={assetUrl(r.sprite)} alt=""
-        onerror={(ev) => (ev.currentTarget as HTMLImageElement).remove()} />{/if}
-      <strong class="mname">{r.monster}</strong>
+      {#if mob}
+        <button class="moblink" onclick={() => goToMonster(mob.name)}>
+          {#if r.sprite}<img src={assetUrl(r.sprite)} alt=""
+            onerror={(ev) => (ev.currentTarget as HTMLImageElement).remove()} />{/if}
+          <strong class="mname">{r.monster}</strong>
+        </button>
+      {:else}
+        {#if r.sprite}<img src={assetUrl(r.sprite)} alt=""
+          onerror={(ev) => (ev.currentTarget as HTMLImageElement).remove()} />{/if}
+        <strong class="mname">{r.monster}</strong>
+      {/if}
     </span>
     <span class="exp">{r.exp}</span>
     <span>
@@ -337,6 +379,11 @@
         <button class="chip sm" class:on={itemFilter === f} onclick={() => setItemFilter(f)}>{f}</button>
       {/each}
     </div>
+    <div class="chips sortchips">
+      {#each ITEM_SORTS as s (s)}
+        <button class="chip sm" class:on={itemSort === s} onclick={() => (itemSort = s)}>{s}</button>
+      {/each}
+    </div>
     {#if itemFilter === 'Weapons' || itemFilter === 'Gear'}
       <div class="chips classchips">
         {#each ITEM_CLASS_FILTERS as f (f)}
@@ -351,7 +398,7 @@
       <VirtualList bind:this={expandVL} count={allItems.length} cols={4}
         rowHeight={TILE_PITCH} height={EXPAND_HEIGHT} overscanRows={2}
         onrange={warmAround}
-        resetKey={`${query}|${itemFilter}|${itemClassFilter}`}>
+        resetKey={`${query}|${itemFilter}|${itemClassFilter}|${itemSort}`}>
         {#snippet row(_r: number, first: number, last: number)}
           <div class="xgrid">
             {#each allItems.slice(first, last) as e (e.name)}
@@ -595,6 +642,17 @@
   td { padding: 5px 6px; vertical-align: top; }
   .mcell { display: inline-flex; gap: 6px; align-items: flex-start; }
   .mcell img { width: 36px; height: 36px; image-rendering: pixelated; object-fit: contain; }
+  /* Dropper monster cells are buttons (Item -> Monster
+   * navigation): same negative-margin compensation as
+   * .dropcell, so the row height is unchanged. */
+  .moblink {
+    display: inline-flex; gap: 6px; align-items: flex-start; text-align: left;
+    background: none; border: 0; border-radius: 6px; cursor: pointer;
+    padding: 2px 4px; margin: -2px -4px; color: inherit; font: inherit;
+  }
+  .moblink:hover { background: var(--field); }
+  .moblink:hover .mname { color: var(--accent); }
+  .moblink:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .mname { white-space: pre-line; }
   td.exp, .exp { color: var(--accent); }
   .access { display: block; color: var(--muted); font-size: var(--small); }

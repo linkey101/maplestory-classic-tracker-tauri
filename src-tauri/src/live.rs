@@ -631,6 +631,7 @@ pub fn start(
         // per EXP failure streak.
         let mut last_log_at = 0.0f64;
         let mut last_logged_status = String::new();
+        let mut last_read_path = String::new();
         let mut streak_captured = false;
         while running.load(Ordering::SeqCst) {
             let frame_result = find_game_window()
@@ -660,6 +661,7 @@ pub fn start(
                     let mut gains = live.recent_gains.clone();
                     let mut prev_kills = live.prev_kills;
                     let mut diag: Option<serde_json::Value> = None;
+                    let mut path_log: Option<serde_json::Value> = None;
                     let mut discrepancy_logs: Vec<serde_json::Value> = Vec::new();
                     let (mut snap, learned_templates, promotion_changed) = {
                         let LiveState {
@@ -669,7 +671,7 @@ pub fn start(
                         else {
                             break;
                         };
-                        let outcome = engine.poll(
+                        let outcome = engine.poll_with_pipeline(
                             &frame,
                             window,
                             &regions,
@@ -681,6 +683,21 @@ pub fn start(
                             now,
                             true,
                         );
+                        // Read-path transitions are logged
+                        // unthrottled: the moment the pipeline
+                        // and the backup reader swap is exactly
+                        // what a silent failure hides.
+                        if outcome.read_path != last_read_path {
+                            path_log = Some(serde_json::json!({
+                                "t": now,
+                                "kind": "read_path",
+                                "from": last_read_path,
+                                "to": outcome.read_path,
+                                "anchor_score": outcome.anchor_score,
+                                "anchor_miss_streak": outcome.anchor_miss_streak,
+                            }));
+                            last_read_path = outcome.read_path.clone();
+                        }
                         engine.tick(now, true);
                         engine.sample_history(now, true);
                         let learned = if outcome.templates_learned > 0 {
@@ -712,6 +729,14 @@ pub fn start(
                                 diag = Some(serde_json::json!({
                                     "t": now,
                                     "kind": "poll",
+                                    // Which reader produced this
+                                    // poll (pipeline vs fallback)
+                                    // and the anchor's score:
+                                    // a silent path switch must
+                                    // never hide again (Jan 1,
+                                    // 2027 capture-switch lesson).
+                                    "path": outcome.read_path,
+                                    "anchor_score": outcome.anchor_score,
                                     "part_status": status,
                                     "exp_raw": engine.last_raw.get("exp").cloned().unwrap_or_default(),
                                     "exp": engine.exp_tracker.last_exp,
@@ -821,6 +846,9 @@ pub fn start(
                         }
                         (snap, learned, promotion_changed)
                     };
+                    if let Some(entry) = path_log {
+                        reader_log(&app, entry);
+                    }
                     if let Some(diag) = diag {
                         reader_log(&app, diag);
                     }
@@ -1279,7 +1307,7 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
                     // 1.0.8) but no session is timed or saved -
                     // tick and save_session belong to the live
                     // worker alone.
-                    let outcome = engine.poll(
+                    let outcome = engine.poll_with_pipeline(
                         &frame,
                         window,
                         &regions,
@@ -1594,11 +1622,151 @@ pub fn run_scan(
             )
         }
     };
+    let mut outcome = outcome;
+    // ANCHOR CHECK (Jan 1, 2027): on the new live path, Setup
+    // is first an anchor check. The button-cluster anchor is
+    // located on the scan's first frame and EXP / level /
+    // mesos are read back through the pipeline; when the
+    // anchor is found, those read-backs REPLACE the legacy
+    // items (same keys), an "anchor" item leads the checklist,
+    // and the pipeline's verified EXP seeds the engine in
+    // preference to the legacy seed. The legacy scan still
+    // runs for identity / map / pickup and for its region
+    // persistence, which the fallback reader uses; the new
+    // path itself reads no stored regions.
+    let anchor_check = tracker_core::cnn::DigitCnn::embedded()
+        .ok()
+        .map(|cnn| tracker_core::pipeline::anchor_check(&first_frame, &cnn));
+    if let Some(check) = &anchor_check {
+        let comma = comma_i64;
+        let mut merged: Vec<tracker_core::autoscan::ScanItem> = Vec::new();
+        if let Some(anchor) = &check.anchor {
+            merged.push(tracker_core::autoscan::ScanItem {
+                key: "anchor".into(),
+                label: "Buttons anchor".into(),
+                found: true,
+                verified: true,
+                value: format!("scale {:.2}", anchor.scale),
+                confidence: anchor.score,
+                region: None,
+                note: format!("button cluster matched {:.0}%", anchor.score * 100.0),
+            });
+            let (exp_item, level_item, meso_item) = {
+                let exp = match &check.exp {
+                    Some(read) => tracker_core::autoscan::ScanItem {
+                        key: "exp".into(),
+                        label: "EXP".into(),
+                        found: true,
+                        verified: true,
+                        value: format!("{} · {:.2}%", comma(read.exp as i64), read.percent),
+                        confidence: read.confidence,
+                        region: None,
+                        note: "read back just now by the new reader".into(),
+                    },
+                    None => tracker_core::autoscan::ScanItem {
+                        key: "exp".into(),
+                        label: "EXP".into(),
+                        found: false,
+                        verified: false,
+                        value: String::new(),
+                        confidence: 0.0,
+                        region: None,
+                        note: "not read - is the EXP bar visible?".into(),
+                    },
+                };
+                let level = match check.level {
+                    Some(level) => tracker_core::autoscan::ScanItem {
+                        key: "level".into(),
+                        label: "LV badge".into(),
+                        found: true,
+                        verified: true,
+                        value: format!("Lv {level}"),
+                        confidence: check.exp.as_ref().map(|r| r.confidence).unwrap_or(0.0),
+                        region: None,
+                        note: "from the EXP read".into(),
+                    },
+                    None => tracker_core::autoscan::ScanItem {
+                        key: "level".into(),
+                        label: "LV badge".into(),
+                        found: check.badge.is_some(),
+                        verified: false,
+                        value: check.badge.map(|b| format!("Lv {b}")).unwrap_or_default(),
+                        confidence: 0.0,
+                        region: None,
+                        note: if check.badge.is_some() {
+                            "badge seen but not verified - level comes from EXP".into()
+                        } else {
+                            "not read - level comes from EXP".into()
+                        },
+                    },
+                };
+                let (m_value, m_found, m_verified, m_note) = match &check.meso {
+                    (Some(v), _, _) => (
+                        comma(*v),
+                        true,
+                        true,
+                        "read back just now by the new reader".to_string(),
+                    ),
+                    (None, reason, excluded) => {
+                        let note = if *excluded || reason.contains("shop") {
+                            "shop or trade window open".to_string()
+                        } else if reason.contains("not found") {
+                            "inventory not open - open your inventory and run Setup again"
+                                .to_string()
+                        } else {
+                            reason.clone()
+                        };
+                        (String::new(), false, false, note)
+                    }
+                };
+                let meso = tracker_core::autoscan::ScanItem {
+                    key: "meso".into(),
+                    label: "Mesos".into(),
+                    found: m_found,
+                    verified: m_verified,
+                    value: m_value,
+                    confidence: if m_verified { 1.0 } else { 0.0 },
+                    region: None,
+                    note: m_note,
+                };
+                (exp, level, meso)
+            };
+            merged.push(exp_item);
+            merged.push(level_item);
+            for item in outcome.items.iter() {
+                if item.key == "exp" || item.key == "level" || item.key == "meso" {
+                    continue;
+                }
+                merged.push(item.clone());
+            }
+            merged.push(meso_item);
+            outcome.items = merged;
+            // Prefer the pipeline's verified read-back as the
+            // engine seed.
+            if let (Some(read), Some(level)) = (&check.exp, check.level) {
+                outcome.exp_seed = Some(tracker_core::gate::ExpReading {
+                    exp: Some(read.exp as i64),
+                    percent: Some(read.percent),
+                    level: Some(level),
+                    raw: read.raw.clone(),
+                    confident: true,
+                    source: "pipeline".into(),
+                    score: read.confidence,
+                });
+                outcome.exp_sync_level = Some(level);
+            }
+        }
+    }
     reader_log(
         app,
         serde_json::json!({
             "t": now_seconds(),
             "kind": "scan",
+            "anchor": anchor_check.as_ref().map(|c| serde_json::json!({
+                "found": c.anchor.is_some(),
+                "score": c.anchor.map(|a| a.score),
+                "scale": c.anchor.map(|a| a.scale),
+            })),
             "items": outcome.items.iter().map(|i| serde_json::json!({
                 "key": i.key, "found": i.found, "verified": i.verified,
                 "value": i.value, "note": i.note,

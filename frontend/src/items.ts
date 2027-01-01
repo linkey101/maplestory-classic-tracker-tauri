@@ -9,6 +9,7 @@
 // produced by running Python's own functions on the synced data.
 
 import type { Build, GuideData, Monster, TrainingBand } from './data.ts';
+import type { NpcPrices } from './core.ts';
 import {
   DROP_CATEGORY_LABELS, itemIconFilename, levelRange, locationAccess,
   cleanAccessNote, normalizeName,
@@ -402,6 +403,73 @@ export function resolveItemEntry(
   const exact = index.find(e => (e.norm || normalizeName(e.name)) === key);
   if (exact) return exact;
   return searchItems(name, index)[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Item sort (Bruno, Jan 1, 2027): a sort control alongside the
+// Item tab's filter chips, applied to the filtered/searched
+// result list in both the collapsed grid and the Expand view.
+// 'Default' is the Finder's own order (the search ranking, or
+// the index order on an empty search); the other three are
+// plain data orders. Unknown values sort LAST in both data
+// orders (an item whose required level no record states, an
+// item the NPC price data does not list), and ties fall back
+// to the index's own name order, so every sort is total and
+// stable across filter/search changes.
+// ---------------------------------------------------------------------------
+
+export const ITEM_SORTS = ['Default', 'Name', 'Req Lv', 'Value'] as const;
+
+/** The item's required level: the OSMS client record's
+ *  reqLevel when one was matched, else the level the guide
+ *  prose req states ('Lv 15'). Null when neither states one —
+ *  most non-equips, and equips no record covers. */
+export function itemReqLevel(entry: ItemEntry | null | undefined): number | null {
+  if (!entry) return null;
+  if (entry.equip?.reqLevel != null) return entry.equip.reqLevel;
+  const m = String(entry.req ?? '').match(/Lv\s*(\d+)/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+/** The item's NPC sell price from data/npc-prices.json, via
+ *  the same alias resolution dropValue uses (core.ts). Null
+ *  when the price data does not list the item. */
+export function itemNpcPrice(
+  entry: ItemEntry | null | undefined, npc: NpcPrices | null | undefined,
+): number | null {
+  if (!entry || !npc) return null;
+  const price = npc.prices[npc.aliases[entry.name] ?? entry.name];
+  return price === undefined ? null : price;
+}
+
+/** The index's own name order (buildItemIndex's comparator):
+ *  lowercase codepoint order. */
+function itemNameOrder(a: ItemEntry, b: ItemEntry): number {
+  const ka = a.name.toLowerCase();
+  const kb = b.name.toLowerCase();
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+}
+
+/** Sort a Finder result list by one of ITEM_SORTS. Returns
+ *  the input unchanged for 'Default' (and unknown values);
+ *  otherwise a NEW array — the caller's list (a search
+ *  result) is never mutated. */
+export function sortItems(
+  items: ItemEntry[], sort: string, npc?: NpcPrices | null,
+): ItemEntry[] {
+  if (sort === 'Name') return [...items].sort(itemNameOrder);
+  if (sort === 'Req Lv') {
+    return [...items].sort((a, b) =>
+      ((itemReqLevel(a) ?? Number.POSITIVE_INFINITY)
+        - (itemReqLevel(b) ?? Number.POSITIVE_INFINITY))
+      || itemNameOrder(a, b));
+  }
+  if (sort === 'Value') {
+    return [...items].sort((a, b) =>
+      ((itemNpcPrice(b, npc) ?? -1) - (itemNpcPrice(a, npc) ?? -1))
+      || itemNameOrder(a, b));
+  }
+  return items;
 }
 
 // ---------------------------------------------------------------------------

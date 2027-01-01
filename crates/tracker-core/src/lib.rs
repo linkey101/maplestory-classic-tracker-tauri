@@ -18,6 +18,7 @@ pub mod mesopanel;
 pub mod migration;
 pub mod ocr_parse;
 pub mod pickup;
+pub mod pipeline;
 #[cfg(feature = "ppocr")]
 pub mod ppocr;
 pub mod reader;

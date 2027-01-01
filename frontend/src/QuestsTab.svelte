@@ -1,9 +1,12 @@
 <script lang="ts">
-  // Quests tab (Python _guide_quests_tab): sections Recommended
-  // now / Upcoming / Missed / Done from quest_sections; the
+  // Quest Helper tab (Python _guide_quests_tab): two views over
+  // the full quest catalog. Status view: sections Recommended
+  // now / Upcoming / Missed / Done from quest_sections. All view:
+  // every quest in the dataset (questCatalog), nothing hidden for
+  // not being recommended. A search box filters both views. The
   // selected quest's town map (or its OWN location map for
   // off-town givers, v0.9.24) sits at the top of Recommended now
-  // (top of Quests when none are recommended), route text above
+  // (top of the tab when none are recommended), route text above
   // it when the giver has no pin on the shown map; cards are a
   // labelled two-column grid (Quest giver | Location, Objective
   // spanning, Reward | Needs/Next); check-off persists to the
@@ -13,8 +16,8 @@
   import { bump, cfg, questDoneSet, session, setQuestDone, ui } from './state.svelte';
   import type { Build, GuideData, Quest } from './data';
   import {
-    defaultQuestId, questMapPins, questNpcRoute, questProgress,
-    questSections, questTownMap,
+    defaultQuestId, matchQuest, questCatalog, questMapPins, questNpcRoute,
+    questProgress, questSections, questTownMap,
   } from './guide';
   import QuestMap from './QuestMap.svelte';
   import Icon from './Icon.svelte';
@@ -79,6 +82,21 @@
     { title: 'Missed', list: sections.missed },
     { title: 'Done', list: sections.done },
   ]);
+
+  let view = $state<'status' | 'all'>('status');
+  let query = $state('');
+  let shown = $state(60);
+
+  // A new search or view starts the All list back at one page.
+  $effect(() => {
+    void query;
+    void view;
+    shown = 60;
+  });
+
+  const shownGroups = $derived(
+    groups.map(g => ({ title: g.title, list: g.list.filter(q => matchQuest(q, query)) })));
+  const catalog = $derived(questCatalog(guide.quests, query));
 </script>
 
 {#snippet mapBlock()}
@@ -101,7 +119,7 @@
       {#if isDone}<Icon name="check" size={14} />{/if}
     </button>
     <div class="qbody">
-      <p class="qtitle">Lv {q.level} · {q.name}{#if q.repeatable} · {q.repeatable}{/if}</p>
+      <p class="qtitle">{#if q.level > 0}Lv {q.level} · {/if}{q.name}{#if q.repeatable} · {q.repeatable}{/if}</p>
       <div class="details">
         {#if q.npc}<div class="cell"><span class="cap">Quest giver:</span> <span class="val">{q.npc}</span></div>{/if}
         {#if q.location}<div class="cell"><span class="cap">Location:</span> <span class="val">{q.location}</span></div>{/if}
@@ -118,18 +136,42 @@
   </div>
 {/snippet}
 
-<p class="progress">Quests · {doneCount}/{totalCount} done · {build.family} · Lv {level}</p>
-{#if !sections.recommended.length}{@render mapBlock()}{/if}
-{#each groups as group (group.title)}
-  {#if group.list.length}
-    <h3 class="section">{group.title}</h3>
-    {#if group.title === 'Recommended now'}{@render mapBlock()}{/if}
-    {#each group.list as q (q.id)}{@render questCard(q)}{/each}
+<p class="progress">Quest Helper · {doneCount}/{totalCount} done · {build.family} · Lv {level}</p>
+<div class="modes" role="tablist" aria-label="Quest view">
+  <button class="chip mode" class:on={view === 'status'} onclick={() => (view = 'status')}>Status</button>
+  <button class="chip mode" class:on={view === 'all'} onclick={() => (view = 'all')}>All</button>
+</div>
+<div class="searchrow">
+  <input class="grow" placeholder="Search quests" bind:value={query} />
+</div>
+{#if view === 'all'}
+  {@render mapBlock()}
+  {#each catalog.slice(0, shown) as q (q.id)}{@render questCard(q)}{/each}
+  {#if catalog.length > shown}
+    <button class="more" onclick={() => (shown += 60)}>Show more · {catalog.length - shown} left</button>
   {/if}
-{/each}
+{:else}
+  {#if !sections.recommended.length}{@render mapBlock()}{/if}
+  {#each shownGroups as group (group.title)}
+    {#if group.list.length}
+      <h3 class="section">{group.title}</h3>
+      {#if group.title === 'Recommended now'}{@render mapBlock()}{/if}
+      {#each group.list as q (q.id)}{@render questCard(q)}{/each}
+    {/if}
+  {/each}
+{/if}
 
 <style>
   .progress { margin: 4px 0 0; font-weight: 700; color: var(--accent); font-size: calc(var(--body) + 2px); }
+  .modes { display: flex; gap: 6px; justify-content: center; margin: 8px 0; }
+  .searchrow { display: flex; margin-bottom: 4px; }
+  .searchrow .grow { flex: 1; min-width: 0; }
+  .more {
+    display: block; margin: 10px auto 2px; padding: 6px 14px;
+    background: transparent; color: var(--muted); cursor: pointer;
+    border: 1px solid var(--edge); border-radius: var(--radius-pill);
+    font-size: var(--btn-font);
+  }
   .section { color: var(--accent); font-size: calc(var(--body) + 1px); margin: 12px 0 4px; }
   .mapblock { margin: 4px 0 8px; }
   .maptitle { font-weight: 700; margin: 4px 0 3px; }
