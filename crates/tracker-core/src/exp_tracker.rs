@@ -69,6 +69,12 @@ pub struct ExpTracker {
     scan_level_up: bool,
     resync_anchor_exp: Option<i64>,
     wrong_level_pending: Option<(u32, u32, i64, i64)>, // (level, count, first, last)
+    /// Percent-only level-up wrap awaiting a second consistent
+    /// sighting before it may latch (Jan 1, 2027): (percent,
+    /// sightings). A single percent-only reading must never
+    /// flip the level or the latched percent.
+    pending_wrap: Option<(f64, u32)>,
+    pending_wrap_at: Option<f64>,
     session_started_at: Option<f64>,
     pub deaths: u64,
     pub death_loss: i64,
@@ -123,6 +129,8 @@ impl Default for ExpTracker {
             scan_level_up: false,
             resync_anchor_exp: None,
             wrong_level_pending: None,
+            pending_wrap: None,
+            pending_wrap_at: None,
             session_started_at: None,
             deaths: 0,
             death_loss: 0,
@@ -148,6 +156,39 @@ impl ExpTracker {
         self.level = keep_level;
     }
 
+    /// SELF-HEAL re-sync (Jan 1, 2027): force the tracker
+    /// onto a reading the engine verified as part of a streak
+    /// of mutually consistent reads contradicting current
+    /// state. The transition contributes ZERO gain: baselines
+    /// move to the reading so later gains are measured from
+    /// here, and `gained` is left untouched.
+    pub fn force_resync(&mut self, exp: i64, percent: f64, level: u32) {
+        self.level = Some(level);
+        self.baseline_exp = Some(exp);
+        self.baseline_level = Some(level);
+        self.baseline_percent = Some(percent);
+        self.last_exp = Some(exp);
+        self.last_percent = Some(percent);
+        self.level_corrected_flag = true;
+        self.pending_exp = None;
+        self.pending_count = 0;
+        self.pending_percent = None;
+        self.pending_percent_count = 0;
+        self.pending_wrap = None;
+        self.pending_wrap_at = None;
+        self.resync_anchor_exp = None;
+        self.wrong_level_pending = None;
+        self.wrong_level_at = None;
+        self.last_big_credit = None;
+        self.scan_level_up = false;
+        self.clear_estimate(Some(level));
+        self.resyncs += 1;
+        // Keep the session percent total; with the corrected
+        // flag set, percent_gained tracks the running total,
+        // not the (now meaningless) endpoint difference.
+        self.percent_gained = self.percent_delta_total;
+    }
+
     fn expire_candidates(&mut self, now: Option<f64>) {
         let Some(now) = now else { return };
         self.last_now = Some(now);
@@ -164,6 +205,10 @@ impl ExpTracker {
         if self.wrong_level_at.map_or(false, |at| now - at > 30.0) {
             self.wrong_level_pending = None;
             self.wrong_level_at = None;
+        }
+        if self.pending_wrap_at.map_or(false, |at| now - at > 15.0) {
+            self.pending_wrap = None;
+            self.pending_wrap_at = None;
         }
     }
 
@@ -552,6 +597,19 @@ impl ExpTracker {
                 return false;
             }
         }
+        // LEVEL JUMP GUARD (Jan 1, 2027): an untrusted reading
+        // may never raise the working level by more than one,
+        // even when its implied level agrees (the "correction"
+        // gate above). Far corrections belong to wrong-level
+        // recovery (confident reads only) and the engine
+        // self-heal, never to a single read.
+        if !trusted {
+            if let Some(cur) = self.level {
+                if reading_level > cur + 1 {
+                    return false;
+                }
+            }
+        }
         if let (Some(im), Some(cur_level)) = (implied, self.level) {
             if reading_level != cur_level {
                 let candidate_req = table(Some(reading_level));
@@ -624,6 +682,16 @@ impl ExpTracker {
         let (Some(level), Some(exp)) = (self.level, reading.exp) else {
             return None;
         };
+        // Jan 1, 2027: a multi-level correction may only be
+        // driven by a confident, percent-carrying reading (a
+        // glyph read of the real bar). An unconfident or
+        // percentless OCR candidate can no longer walk the
+        // level; garbage pairs moving the stored level to
+        // Lv 80 is exactly the failure this gate closes.
+        if !reading.confident || reading.percent.is_none() {
+            self.wrong_level_pending = None;
+            return None;
+        }
         let implied = implied_exp_requirement(Some(exp as f64), reading.percent)?;
         let nearest = nearest_table_level(Some(implied))?;
         if nearest.2 > 1.03 {
@@ -684,17 +752,16 @@ impl ExpTracker {
             result.rejected = "level contradicts EXP percent".into();
             return Some(result);
         }
-        let mut credited = 0i64;
-        if let Some(last) = self.last_exp {
-            if 0 <= exp - last && exp - last <= step_cap {
-                credited = exp - last;
-            }
-        }
-        if credited == 0 && 0 <= exp - pending.2 && exp - pending.2 <= step_cap {
-            credited = exp - pending.2;
-        }
-        credited = credited.min(step_cap);
-        credited = self.elapsed_gain_cap(credited, now);
+        // GAIN SANITY (Jan 1, 2027): the correcting read
+        // contributes ZERO gain. A state transition is not a
+        // kill; gains are measured only between consecutive
+        // accepted readings at the corrected level, so the
+        // re-baseline below sets last_exp to this read and
+        // `gained` is left untouched. (The Python original
+        // credited up to a 500 step here; on Jan 1 that class
+        // of credit is part of how a poisoned session showed
+        // 34,865 EXP gained in 12 minutes.)
+        let credited = 0i64;
         self.level = Some(implied_level);
         self.level_corrected_flag = true;
         self.wrong_level_pending = None;
@@ -703,12 +770,6 @@ impl ExpTracker {
             self.baseline_exp = Some(exp);
             self.baseline_level = Some(implied_level);
             self.baseline_percent = reading.percent;
-            credited = 0;
-        }
-        self.gained += credited;
-        if credited != 0 {
-            self.events += 1;
-            self.percent_delta_total += credited as f64 * 100.0 / implied_req as f64;
         }
         self.last_exp = Some(exp);
         self.last_percent = reading.percent;
@@ -846,6 +907,13 @@ impl ExpTracker {
             result.level_up = true;
         }
 
+        if reading.exp.is_some() {
+            // An EXP-bearing read supersedes any pending
+            // percent-only wrap sighting.
+            self.pending_wrap = None;
+            self.pending_wrap_at = None;
+        }
+
         // Percent-only mode (game hides EXP totals over 1,000,000).
         if reading.exp.is_none() {
             if let Some(p) = reading.percent {
@@ -863,6 +931,30 @@ impl ExpTracker {
                 && self.last_percent.unwrap() >= 85.0
                 && reading.percent.unwrap() <= 15.0;
             if wrap {
+                // PER-READ PERCENT AUTHORITY (Jan 1, 2027):
+                // a percent-only wrap used to latch on ONE
+                // reading — level +1, last_percent := the new
+                // low percent, remainder credited. A single
+                // stray low percent (the state flipped to 5.0
+                // while the bar read 91-97%) then poisoned
+                // every later true read, which "disagreed"
+                // with the latched state and was rejected.
+                // A wrap now needs two consistent sightings;
+                // until then nothing latches: level, percent
+                // and gains are all untouched.
+                let p = reading.percent.unwrap();
+                let sightings = match self.pending_wrap {
+                    Some((pp, count)) if (p - pp).abs() <= 2.0 => count + 1,
+                    _ => 1,
+                };
+                if sightings < 2 {
+                    self.pending_wrap = Some((p, sightings));
+                    self.pending_wrap_at = now;
+                    result.rejected = "unconfirmed percent wrap".into();
+                    return result;
+                }
+                self.pending_wrap = None;
+                self.pending_wrap_at = None;
                 let tail = 100.0 - self.last_percent.unwrap();
                 let head = reading.percent.unwrap();
                 let delta_percent = tail + head;
@@ -1322,6 +1414,26 @@ impl LevelDetector {
         }
     }
 
+    /// SELF-HEAL re-sync (Jan 1, 2027): force the working
+    /// level onto the level implied by a streak of consistent
+    /// readings, discarding any pending candidate. Also the
+    /// CONFIG REPAIR path: last_known moves with it, so the
+    /// shell persists the corrected level.
+    pub fn force_sync(&mut self, level: u32, source: &str) -> LevelChange {
+        let previous = self.current;
+        self.current = Some(level);
+        self.last_known = Some(level);
+        self.source = source.into();
+        self.reset_pending();
+        LevelChange {
+            changed: self.current != previous,
+            level: self.current,
+            previous,
+            accepted: true,
+            ..Default::default()
+        }
+    }
+
     fn needed(&self, candidate: u32) -> u32 {
         match self.current {
             None => 2,
@@ -1413,6 +1525,22 @@ impl LevelDetector {
                     result.implied_level = nearest_table_level(Some(im)).map(|n| n.0);
                     return result;
                 }
+            }
+        }
+        // LEVEL JUMP GUARD (Jan 1, 2027): the working level
+        // may only ever change by +1 from a scan candidate.
+        // A candidate further above the current level is
+        // rejected outright, however percent-consistent it
+        // looks; far corrections belong to the deliberate
+        // repair/self-heal paths, never to per-read movement.
+        // (The Jan 1, 2027 walk from Lv 18 to Lv 80 came
+        // through repeated per-read level movement.)
+        if let Some(cur) = self.current {
+            if candidate > cur + 1 {
+                self.reset_pending();
+                result.rejected = "level jump guard".into();
+                result.implied_level = nearest_table_level(implied).map(|n| n.0);
+                return result;
             }
         }
         if Some(candidate) != self.current {
@@ -1627,8 +1755,86 @@ mod tests {
         }
         assert_eq!(corrected, Some(16));
         assert_eq!(t.level, Some(16));
-        assert_eq!(t.gained, 1084 + 75 + 109);
+        // Jan 1, 2027 gain-sanity change: the correcting read
+        // itself credits ZERO (was +75 = 138-63 in the Python
+        // port). Gains after the correction are measured from
+        // the corrected baseline 138: the 2238 garble rescues
+        // to 223 (+85) and 247 follows (+24).
+        assert_eq!(t.gained, 1084 + 0 + 85 + 24);
         assert_eq!(t.last_exp, Some(247));
+    }
+
+    #[test]
+    fn wrong_level_recovery_needs_confident_percent_reads() {
+        // Jan 1, 2027: the same poisoned-88 setup, but the
+        // correcting readings are unconfident OCR candidates.
+        // They must never drive a multi-level correction.
+        let mut t = ExpTracker::default();
+        t.level = Some(88);
+        t.baseline_exp = Some(63);
+        t.last_exp = Some(63);
+        t.baseline_percent = Some(0.77);
+        t.last_percent = Some(0.77);
+        t.baseline_level = Some(88);
+        t.gained = 1084;
+        for (e, p) in [(100, 1.13), (119, 1.35), (138, 1.56)] {
+            let mut r = reading(e, p, Some(88));
+            r.confident = false;
+            r.source = "ocr".into();
+            let out = t.update(&r, None);
+            assert!(out.level_corrected.is_none());
+        }
+        assert_eq!(t.level, Some(88));
+        assert_eq!(t.gained, 1084);
+        // Percentless readings are likewise barred.
+        for e in [100, 119, 138] {
+            let mut r = reading(e, 0.0, Some(88));
+            r.percent = None;
+            let out = t.update(&r, None);
+            assert!(out.level_corrected.is_none());
+        }
+        assert_eq!(t.level, Some(88));
+    }
+
+    #[test]
+    fn percent_only_wrap_needs_two_sightings() {
+        // Jan 1, 2027: one stray percent-only low reading must
+        // not latch a level-up wrap (the live state flipped to
+        // 5.0% while the bar read 91-97%, and every true read
+        // was then rejected against the poisoned latch).
+        let mut t = ExpTracker::default();
+        t.level = Some(18);
+        t.update(&reading(12489, 91.05, Some(18)), None);
+        assert_eq!(t.last_percent, Some(91.05));
+        let mut stray = ExpReading::default();
+        stray.percent = Some(5.0);
+        stray.confident = true;
+        stray.source = "render".into();
+        let r1 = t.update(&stray, None);
+        assert!(!r1.accepted);
+        assert_eq!(t.level, Some(18));
+        assert_eq!(t.last_percent, Some(91.05));
+        assert_eq!(t.gained, 0);
+        // A second consistent sighting is a genuine wrap:
+        // level +1 and the boundary remainder credited.
+        let r2 = t.update(&stray, None);
+        assert!(r2.accepted && r2.level_up);
+        assert_eq!(t.level, Some(19));
+        assert_eq!(t.last_percent, Some(5.0));
+        assert!(t.gained > 0);
+    }
+
+    #[test]
+    fn detector_observe_jump_guard() {
+        // Jan 1, 2027: a scan candidate more than one level
+        // above the working level is rejected outright.
+        let mut d = LevelDetector::new(Some(18), Some(18));
+        // 6,173 at 29.72% implies a requirement of 20,770;
+        // the nearest table level is 20 (needs 20,216).
+        let out = d.observe(Some(20), "EXP bar", Some(6173), Some(29.72), None);
+        assert!(!out.changed);
+        assert_eq!(d.current, Some(18));
+        assert!(out.rejected.contains("jump"), "got: {}", out.rejected);
     }
 
     #[test]

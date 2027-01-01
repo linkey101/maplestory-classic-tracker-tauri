@@ -41,7 +41,11 @@ const BOOL_DEFAULTS: &[(&str, bool)] = &[
 ];
 
 fn clamp_finite(v: f64, lo: f64, hi: f64, fallback: f64) -> f64 {
-    if v.is_finite() { v.clamp(lo, hi) } else { fallback }
+    if v.is_finite() {
+        v.clamp(lo, hi)
+    } else {
+        fallback
+    }
 }
 
 fn clean_pair(v: &Value, lo: f64, hi: f64, fallback: [i64; 2]) -> Option<[i64; 2]> {
@@ -52,7 +56,10 @@ fn clean_pair(v: &Value, lo: f64, hi: f64, fallback: [i64; 2]) -> Option<[i64; 2
     let num = |x: &Value, fb: f64| -> i64 {
         clamp_finite(x.as_f64().unwrap_or(f64::NAN), lo, hi, fb) as i64
     };
-    Some([num(&arr[0], fallback[0] as f64), num(&arr[1], fallback[1] as f64)])
+    Some([
+        num(&arr[0], fallback[0] as f64),
+        num(&arr[1], fallback[1] as f64),
+    ])
 }
 
 fn clean_regions(raw: &Value) -> Map<String, Value> {
@@ -183,7 +190,10 @@ pub fn normalize_config(raw: &Value) -> Value {
             }
         }
     }
-    match settings.get("window_size").and_then(|v| clean_pair(v, 200.0, 20_000.0, [360, 860])) {
+    match settings
+        .get("window_size")
+        .and_then(|v| clean_pair(v, 200.0, 20_000.0, [360, 860]))
+    {
         Some(pair) => {
             settings.insert("window_size".into(), json!(pair));
         }
@@ -191,7 +201,10 @@ pub fn normalize_config(raw: &Value) -> Value {
             settings.remove("window_size");
         }
     }
-    match settings.get("window_pos").and_then(|v| clean_pair(v, -20_000.0, 20_000.0, [40, 40])) {
+    match settings
+        .get("window_pos")
+        .and_then(|v| clean_pair(v, -20_000.0, 20_000.0, [40, 40]))
+    {
         Some(pair) => {
             settings.insert("window_pos".into(), json!(pair));
         }
@@ -199,7 +212,11 @@ pub fn normalize_config(raw: &Value) -> Value {
             settings.remove("window_pos");
         }
     }
-    for key in ["update_dismissed_version", "update_notified_version", "update_etag"] {
+    for key in [
+        "update_dismissed_version",
+        "update_notified_version",
+        "update_etag",
+    ] {
         let s = settings.get(key).and_then(|v| v.as_str()).unwrap_or("");
         settings.insert(key.into(), Value::String(s.chars().take(200).collect()));
     }
@@ -220,7 +237,10 @@ pub fn normalize_config(raw: &Value) -> Value {
         }
     }
     settings.insert("quest_done".into(), Value::Object(quest_done));
-    let known = settings.get("last_known_level").and_then(|v| v.as_i64()).unwrap_or(0);
+    let known = settings
+        .get("last_known_level")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     settings.insert(
         "last_known_level".into(),
         json!(if (1..=200).contains(&known) { known } else { 0 }),
@@ -230,11 +250,26 @@ pub fn normalize_config(raw: &Value) -> Value {
     if !matches!(config.get("regions"), Some(Value::Object(_))) {
         config.insert("regions".into(), Value::Object(Map::new()));
     }
-    let spots = config.get("remembered_spots").cloned().unwrap_or(Value::Null);
-    config.insert("remembered_spots".into(), Value::Object(clean_spots(&spots)));
-    let rel = config.get("regions_relative").cloned().unwrap_or(Value::Null);
-    config.insert("regions_relative".into(), Value::Object(clean_regions(&rel)));
-    let disc = config.get("discovered_regions_relative").cloned().unwrap_or(Value::Null);
+    let spots = config
+        .get("remembered_spots")
+        .cloned()
+        .unwrap_or(Value::Null);
+    config.insert(
+        "remembered_spots".into(),
+        Value::Object(clean_spots(&spots)),
+    );
+    let rel = config
+        .get("regions_relative")
+        .cloned()
+        .unwrap_or(Value::Null);
+    config.insert(
+        "regions_relative".into(),
+        Value::Object(clean_regions(&rel)),
+    );
+    let disc = config
+        .get("discovered_regions_relative")
+        .cloned()
+        .unwrap_or(Value::Null);
     config.insert(
         "discovered_regions_relative".into(),
         Value::Object(repair_discovered(clean_regions(&disc))),
@@ -345,11 +380,20 @@ mod tests {
         let c = normalize_config(&raw);
         let disc = &c["discovered_regions_relative"];
         let exp = disc["exp"].as_array().unwrap();
-        assert!((exp[0].as_f64().unwrap() - 0.463).abs() < 0.01, "exp widened: {exp:?}");
+        assert!(
+            (exp[0].as_f64().unwrap() - 0.463).abs() < 0.01,
+            "exp widened: {exp:?}"
+        );
         assert!(disc.get("meso").is_none(), "strip meso dropped");
         assert_eq!(disc["pickup"], json!([0.1, 0.2, 0.3, 0.4]));
-        assert!(disc.get("inverted").is_none(), "non-positive extent dropped");
-        assert_eq!(c["remembered_spots"]["1922x1232"], json!([4214, 1179, 4424, 1215]));
+        assert!(
+            disc.get("inverted").is_none(),
+            "non-positive extent dropped"
+        );
+        assert_eq!(
+            c["remembered_spots"]["1922x1232"],
+            json!([4214, 1179, 4424, 1215])
+        );
         assert!(c["remembered_spots"].get("bad").is_none());
     }
 

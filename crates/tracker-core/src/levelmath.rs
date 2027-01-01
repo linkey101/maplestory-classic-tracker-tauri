@@ -125,6 +125,15 @@ pub fn percent_rescue(exp: i64, percent: f64, level: u32) -> Option<i64> {
 /// Single-source level from a clean EXP+percent pair (v0.9.18).
 /// Upward / near corrections sync at once; a far drop below the
 /// current or last proven level never syncs from one pair.
+///
+/// LEVEL JUMP GUARD (Jan 1, 2027): a sync candidate may never
+/// exceed the highest proven level (current or last known) by
+/// more than one. On Jan 1 a poisoned state walked the stored
+/// level from 18 to 80 (requirement 3,517,093) on garbage
+/// pairs whose implied level was far above the proven one;
+/// a genuine level-up is always exactly +1, and anything
+/// larger belongs to the deliberate repair/self-heal paths,
+/// never to per-read sync.
 pub fn exp_level_sync_candidate(
     exp: i64,
     percent: f64,
@@ -139,6 +148,17 @@ pub fn exp_level_sync_candidate(
     }
     if let Some(known) = last_known {
         if (candidate as i64) < (known as i64) - 2 {
+            return None;
+        }
+    }
+    let proven_ceiling = match (current, last_known) {
+        (Some(c), Some(k)) => Some(c.max(k)),
+        (Some(c), None) => Some(c),
+        (None, Some(k)) => Some(k),
+        (None, None) => None,
+    };
+    if let Some(ceiling) = proven_ceiling {
+        if candidate > ceiling + 1 {
             return None;
         }
     }
@@ -277,6 +297,13 @@ mod tests {
         // Sync candidate: far drop below last known never syncs.
         assert_eq!(exp_level_sync_candidate(5807, 52.60, Some(1), Some(17)), Some(17));
         assert_eq!(exp_level_sync_candidate(100, 1.13, Some(88), Some(88)), None);
+        // Jump guard (Jan 1, 2027): a pair implying Lv 80 over a
+        // proven Lv 18 never syncs; the genuine +1 does; +2 does
+        // not. 334 at 2.00% implies Lv 19 (needs 16,680); a pair
+        // implying Lv 20 (needs 20,216): 399 at 2.00%.
+        assert_eq!(exp_level_sync_candidate(334, 2.00, Some(18), Some(18)), Some(19));
+        assert_eq!(exp_level_sync_candidate(399, 2.00, Some(18), Some(18)), None);
+        assert_eq!(exp_level_sync_candidate(317709, 9.03, Some(18), Some(18)), None);
         assert_eq!(restored_level(Some(1), Some(17)), Some(17));
         assert_eq!(restored_level(Some(16), Some(17)), Some(16));
         assert!((exp_candidate_score(Some(2513), Some(59.83)) - 1.0).abs() < 0.01);

@@ -344,6 +344,17 @@ impl ConfirmationGate {
         *self = ConfirmationGate::default();
     }
 
+    /// SELF-HEAL re-sync (Jan 1, 2027): re-baseline the gate
+    /// onto a verified reading, dropping every pending
+    /// candidate, so post-heal reads are judged fresh.
+    pub fn resync(&mut self, exp: f64, percent: f64, level: u32) {
+        self.last_exp = Some(exp);
+        self.last_percent = Some(percent);
+        self.last_level = Some(level);
+        self.pending = None;
+        self.jump = None;
+    }
+
     /// Feed one candidate reading; returns the decision. Python:
     /// `ConfirmationGate.observe(exp, percent, level, confident, now)`.
     pub fn observe(

@@ -384,6 +384,18 @@ pub fn read_exp_image(
     let mut learned = 0usize;
     let mut best = ExpReading { confident: false, source: "ocr".into(), ..Default::default() };
     for text in ocr.texts(frame, 7, usize::MAX) {
+        // OCR FALLBACK VETO (Jan 1, 2027): an OCR text may
+        // only produce an EXP candidate when it contains a
+        // well-formed EXP line (label + digits + bracket
+        // percent). Free-text garble from elsewhere on screen
+        // ("Pie 42B4/ JOH) PAP 14.65 /7| 4S BBS)") otherwise
+        // becomes a percentless "largest number" candidate
+        // (4284) that the confirmation flow can accept into
+        // live state. Glyph readers (render/template/strip)
+        // are not OCR text and are not subject to this veto.
+        if !crate::ocr_parse::exp_line_well_formed(&text) {
+            continue;
+        }
         let mut reading = parse_exp_text(&text);
         // Python's ocr_texts accept filter: psm 7 yields only
         // texts that parse to EXP+percent.
@@ -436,6 +448,12 @@ pub fn read_exp_image(
     }
     if best.exp.is_none() {
         for text in ocr.texts(frame, 6, usize::MAX) {
+            // Same veto as the psm 7 loop above: no
+            // well-formed EXP line, no candidate — in
+            // particular no percentless largest-number read.
+            if !crate::ocr_parse::exp_line_well_formed(&text) {
+                continue;
+            }
             let mut reading = parse_exp_text(&text);
             if reading.exp.is_some() || reading.percent.is_some() {
                 reading.confident = false;

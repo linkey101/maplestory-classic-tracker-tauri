@@ -55,8 +55,11 @@ pub fn append_session_row(app: &tauri::AppHandle, row: &SessionRow) -> Result<()
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
-    std::fs::write(&path, format!("{}{}", session_header_line(), session_row_line(row)))
-        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        &path,
+        format!("{}{}", session_header_line(), session_row_line(row)),
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -93,10 +96,7 @@ pub fn run_first_run_migration(app: &tauri::AppHandle) -> Option<MigrationReport
     let target_dir = app.path().app_data_dir().ok()?;
     let cfg = crate::config::load(app);
     let fields = cfg.get("fields")?;
-    let fresh = fields
-        .as_object()
-        .map(|o| o.is_empty())
-        .unwrap_or(false)
+    let fresh = fields.as_object().map(|o| o.is_empty()).unwrap_or(false)
         && cfg["settings"]["quest_done"]
             .as_object()
             .map(|o| o.is_empty())

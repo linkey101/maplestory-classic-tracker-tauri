@@ -37,9 +37,7 @@ type Shared = Arc<Mutex<Option<WgcFrame>>>;
 pub struct WgcSource {
     shared: Shared,
     #[cfg(windows)]
-    control: Option<
-        windows_capture::capture::CaptureControl<win::LatestFrameHandler, String>,
-    >,
+    control: Option<windows_capture::capture::CaptureControl<win::LatestFrameHandler, String>>,
     pub hwnd: isize,
 }
 
@@ -78,9 +76,8 @@ mod win {
         frame::Frame as CaptureFrame,
         graphics_capture_api::InternalCaptureControl,
         settings::{
-            ColorFormat, CursorCaptureSettings, DirtyRegionSettings,
-            DrawBorderSettings, MinimumUpdateIntervalSettings,
-            SecondaryWindowSettings, Settings,
+            ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+            MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
         },
         window::Window,
     };

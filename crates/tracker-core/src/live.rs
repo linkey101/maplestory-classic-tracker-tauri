@@ -192,6 +192,18 @@ pub struct PollOutcome {
     /// poll (MesoLedger); the shell writes them to the
     /// diagnostics log so meso accuracy is auditable.
     pub meso_discrepancies: Vec<MesoDiscrepancy>,
+    /// The current reading's own bracket percent (never the
+    /// engine's latched state). The diagnostics heartbeat
+    /// logs this as `percent`; the state value rides along
+    /// separately as `state_percent` so the two can never be
+    /// confused again (Jan 1, 2027: the heartbeat showed the
+    /// latched 5.0 while the raw strip text read 91-97%).
+    pub exp_percent: Option<f64>,
+    /// Set when the self-heal re-synced engine state to a
+    /// streak of mutually consistent readings: (level, exp,
+    /// percent). The transition contributes zero gain; the
+    /// shell logs it and persists the corrected level.
+    pub state_resync: Option<(u32, i64, f64)>,
     pub map_changed: Option<(Option<String>, String, bool)>,
     /// Legacy promotion edges: never set since 1.0.2 (the
     /// promoter is diagnostics-only; see the module docs).
@@ -205,6 +217,16 @@ pub struct PollOutcome {
 }
 
 // ------------------------------------------------------------ the engine
+
+/// Self-heal streak state (Jan 1, 2027): consecutive
+/// trustworthy readings that agree with each other but not
+/// with engine state.
+#[derive(Debug, Clone, Copy)]
+struct HealStreak {
+    level: u32,
+    last_exp: i64,
+    count: u32,
+}
 
 pub struct LiveEngine {
     pub settings: LiveSettings,
@@ -243,6 +265,10 @@ pub struct LiveEngine {
     last_pickup_raw: String,
     last_meso_reading: (Option<i64>, String, bool),
     candidate_pending: Option<(i64, Option<f64>, f64)>,
+    /// Self-heal streak: trustworthy readings consistent
+    /// with each other but not with engine state; three in a
+    /// row re-sync the state to the readings (Jan 1, 2027).
+    heal_streak: Option<HealStreak>,
     map_votes: Vec<String>,
     picked_at_meso_read: Option<i64>,
     level_scan_failures: u32,
@@ -301,6 +327,7 @@ impl LiveEngine {
             last_pickup_raw: String::new(),
             last_meso_reading: (None, String::new(), false),
             candidate_pending: None,
+            heal_streak: None,
             map_votes: Vec::new(),
             picked_at_meso_read: None,
             level_scan_failures: 0,
@@ -1046,6 +1073,10 @@ impl LiveEngine {
             source: exp_in.source.clone(),
             score: exp_in.score,
         };
+        // PER-READ PERCENT AUTHORITY (Jan 1, 2027): the
+        // heartbeat reports THIS reading's own bracket
+        // percent, never the engine's latched state percent.
+        outcome.exp_percent = exp.percent;
 
         let mut gate_hold = false;
         if !exp_cached && exp.confident && exp.exp.is_some() {
@@ -1158,6 +1189,83 @@ impl LiveEngine {
                 let change = self.level_detector.note_level_up();
                 if change.changed {
                     self.apply_level_change(true, change.level, "level up", None, None);
+                }
+            }
+        }
+        // SELF-HEAL (Jan 1, 2027): when engine state goes bad
+        // first, true readings get rejected forever for
+        // disagreeing with it (the Lv 80 poison: state latched
+        // garbage, every true 91-97% read was refused). A
+        // streak of three trustworthy readings that agree
+        // with EACH OTHER (same strict implied level, EXP
+        // non-decreasing within a plausible step) but not
+        // with state distrusts the state instead: re-sync to
+        // the readings with zero gain credited. Cached
+        // re-presentations never count (no new information),
+        // and neither do OCR-sourced readings whose raw text
+        // is not a well-formed EXP line.
+        {
+            let trustworthy = !exp_cached
+                && exp.confident
+                && exp.exp.is_some()
+                && exp.percent.is_some()
+                && (exp.source != "ocr"
+                    || crate::ocr_parse::exp_line_well_formed(&exp.raw));
+            let implied = if trustworthy {
+                crate::levelmath::level_from_exp_percent(
+                    exp.exp.unwrap(),
+                    exp.percent.unwrap(),
+                )
+            } else {
+                None
+            };
+            match implied {
+                Some(implied_level) => {
+                    let state_disagrees = !result.accepted
+                        || self.level_detector.current != Some(implied_level)
+                        || self.exp_tracker.level != Some(implied_level);
+                    if state_disagrees {
+                        let cap = self.exp_tracker.plausible_delta_cap();
+                        let count = match self.heal_streak {
+                            Some(s)
+                                if s.level == implied_level
+                                    && exp.exp.unwrap() >= s.last_exp
+                                    && exp.exp.unwrap() - s.last_exp <= cap =>
+                            {
+                                s.count + 1
+                            }
+                            _ => 1,
+                        };
+                        self.heal_streak = Some(HealStreak {
+                            level: implied_level,
+                            last_exp: exp.exp.unwrap(),
+                            count,
+                        });
+                        if count >= 3 {
+                            let (e, p) =
+                                (exp.exp.unwrap(), exp.percent.unwrap());
+                            self.exp_tracker.force_resync(e, p, implied_level);
+                            self.confirm_gate.resync(e as f64, p, implied_level);
+                            self.candidate_pending = None;
+                            self.heal_streak = None;
+                            level_changed |= self.apply_level_change(
+                                true,
+                                Some(implied_level),
+                                "EXP percent",
+                                Some(e),
+                                Some(p),
+                            );
+                            outcome.level_corrected = Some(implied_level);
+                            outcome.state_resync = Some((implied_level, e, p));
+                        }
+                    } else {
+                        self.heal_streak = None;
+                    }
+                }
+                None => {
+                    if result.accepted {
+                        self.heal_streak = None;
+                    }
                 }
             }
         }
@@ -1835,6 +1943,189 @@ mod tests {
         );
         assert_eq!(engine.level_detector.current, Some(18));
         assert!(outcome2.part_errors.is_empty(), "{:?}", outcome2.part_errors);
+    }
+
+    /// Drive one confident status-strip reading through the
+    /// engine glue (the shape glyph reads take in production).
+    fn drive_strip(engine: &mut LiveEngine, exp: i64, percent: f64, now: f64) -> PollOutcome {
+        let reading = ExpReading {
+            exp: Some(exp),
+            percent: Some(percent),
+            level: None,
+            raw: format!("EXP {exp} [{percent:.2}%] (strip)"),
+            confident: true,
+            source: "status strip".into(),
+            score: 0.0,
+        };
+        let mut outcome = PollOutcome::default();
+        engine.handle_reading(
+            &reading,
+            false,
+            Vec::new(),
+            "",
+            false,
+            (None, String::new(), false),
+            (None, String::new(), String::new()),
+            None,
+            now,
+            true,
+            &mut outcome,
+        );
+        outcome
+    }
+
+    #[test]
+    fn ocr_garble_never_becomes_an_exp_candidate() {
+        // Jan 1, 2027 regression (OCR FALLBACK VETO): the two
+        // real garble strings the fallback token scan turned
+        // into EXP 4284 and EXP 105. Neither contains a
+        // well-formed EXP line, so the unified reader must
+        // produce nothing from them, and repeated live polls
+        // on an unreadable frame must land nothing.
+        for garble in [
+            "Pie 42B4/ JOH) PAP 14.65 /7| 4S BBS)",
+            "hier soa 7) PAP 10S bss)",
+        ] {
+            let blank = Frame::new(310, 43, vec![0u8; 310 * 43 * 4]).unwrap();
+            let ocr = FixedOcr(garble);
+            let mut templates = TemplateMap::new();
+            let (reading, _) =
+                crate::autoscan::read_exp_unified(&blank, &mut templates, Some(18), &ocr);
+            assert_eq!(reading.exp, None, "garble: {garble}");
+            assert_eq!(reading.percent, None, "garble: {garble}");
+
+            let mut engine = LiveEngine::default();
+            let mut templates = TemplateMap::new();
+            let known = KnownItems::new(&[]);
+            let (regions, window) = exp_regions(&blank);
+            let manual = HashMap::new();
+            let mut now = 500.0;
+            for _ in 0..4 {
+                engine.poll(&blank, window, &regions, &manual, &mut templates,
+                            &ocr, &known, &[], now, true);
+                now += 0.7;
+            }
+            assert_eq!(engine.exp_tracker.last_exp, None, "garble: {garble}");
+            assert_eq!(engine.exp_tracker.gained, 0);
+            assert_eq!(engine.exp_tracker.level, None);
+        }
+    }
+
+    #[test]
+    fn poisoned_state_self_heals_to_true_readings() {
+        // Jan 1, 2027 poison (SELF-HEAL + CONFIG REPAIR):
+        // engine state sits at Lv 80 with garbage anchors
+        // while the character is Lv 19. The true readings are
+        // rejected for contradicting the state, but they agree
+        // with each other — three in a row re-sync the state
+        // (detector, tracker, last known) with zero gain.
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(80);
+        engine.level_detector.last_known = Some(80);
+        engine.exp_tracker.level = Some(80);
+        engine.exp_tracker.baseline_exp = Some(1745);
+        engine.exp_tracker.last_exp = Some(1745);
+        engine.exp_tracker.baseline_percent = Some(5.0);
+        engine.exp_tracker.last_percent = Some(5.0);
+        engine.exp_tracker.baseline_level = Some(80);
+        // Lv 19 needs 16,680: 334 @ 2.00%, 400 @ 2.40%, 470 @ 2.82%.
+        let o1 = drive_strip(&mut engine, 334, 2.00, 100.0);
+        assert!(o1.state_resync.is_none());
+        let o2 = drive_strip(&mut engine, 400, 2.40, 100.7);
+        assert!(o2.state_resync.is_none());
+        let o3 = drive_strip(&mut engine, 470, 2.82, 101.4);
+        assert_eq!(o3.state_resync, Some((19, 470, 2.82)));
+        assert_eq!(o3.level_corrected, Some(19));
+        assert_eq!(engine.level_detector.current, Some(19));
+        assert_eq!(engine.level_detector.last_known, Some(19));
+        assert_eq!(engine.exp_tracker.level, Some(19));
+        assert_eq!(engine.exp_tracker.last_exp, Some(470));
+        assert_eq!(engine.exp_tracker.last_percent, Some(2.82));
+        assert_eq!(engine.exp_tracker.gained, 0, "re-sync credits zero gain");
+        // The next true read is accepted normally again, and
+        // the outcome carries the reading's own percent.
+        let o4 = drive_strip(&mut engine, 500, 3.00, 102.1);
+        assert!(o4.exp_accepted);
+        assert_eq!(o4.exp_percent, Some(3.00));
+        assert_eq!(engine.exp_tracker.gained, 30);
+    }
+
+    #[test]
+    fn jan1_replay_true_numbers_win() {
+        // Item-6 fixture: replay the shape of Jan 1, 2027 —
+        // healthy climb, a percent-only poison attempt, the
+        // garble candidates the old fallback produced, then
+        // the real level-up. Final level, current EXP and
+        // gained EXP must be the TRUE ones (the live session
+        // showed Lv 80 and +34,865).
+        let mut engine = LiveEngine::default();
+        engine.level_detector.current = Some(18);
+        engine.level_detector.last_known = Some(18);
+        engine.exp_tracker.level = Some(18);
+        // Healthy climb at Lv 18 (needs 13,716).
+        drive_strip(&mut engine, 12489, 91.05, 1000.0);
+        drive_strip(&mut engine, 12600, 91.86, 1000.7);
+        assert_eq!(engine.exp_tracker.gained, 111);
+        // Poison attempt 1: one percent-only 5.0% read (the
+        // latch that flipped state on Jan 1). Nothing latches.
+        let mut stray = ExpReading::default();
+        stray.percent = Some(5.0);
+        stray.confident = true;
+        stray.source = "render".into();
+        let mut out = PollOutcome::default();
+        engine.handle_reading(
+            &stray, false, Vec::new(), "", false,
+            (None, String::new(), false),
+            (None, String::new(), String::new()),
+            None, 1001.4, true, &mut out,
+        );
+        assert_eq!(engine.exp_tracker.level, Some(18));
+        assert_eq!(engine.exp_tracker.last_percent, Some(91.86));
+        assert_eq!(engine.exp_tracker.gained, 111);
+        // Poison attempt 2: the percentless garble candidates
+        // (4284 / 105, unconfident OCR) the pre-veto fallback
+        // produced, driven twice each — the old flow accepted
+        // agreeing candidates. Level and gains must not move.
+        let mut now = 1002.1;
+        for g in [4284, 4284, 105, 105] {
+            let garble = ExpReading {
+                exp: Some(g),
+                percent: None,
+                level: None,
+                raw: "garble".into(),
+                confident: false,
+                source: "ocr".into(),
+                score: 0.0,
+            };
+            let mut o = PollOutcome::default();
+            engine.handle_reading(
+                &garble, false, Vec::new(), "", false,
+                (None, String::new(), false),
+                (None, String::new(), String::new()),
+                None, now, true, &mut o,
+            );
+            now += 0.7;
+        }
+        assert_eq!(engine.exp_tracker.level, Some(18));
+        assert_eq!(engine.exp_tracker.last_exp, Some(12600));
+        assert_eq!(engine.exp_tracker.gained, 111);
+        // The climb resumes and the real level-up lands.
+        drive_strip(&mut engine, 13500, 98.43, 1005.6);
+        assert_eq!(engine.exp_tracker.gained, 1011);
+        drive_strip(&mut engine, 150, 0.90, 1006.3);
+        drive_strip(&mut engine, 150, 0.90, 1007.0);
+        drive_strip(&mut engine, 334, 2.00, 1007.7);
+        assert_eq!(engine.level_detector.current, Some(19));
+        assert_eq!(engine.exp_tracker.level, Some(19));
+        assert_eq!(engine.exp_tracker.last_exp, Some(334));
+        // 111 + 900 climb, +365 level-up credit, +184 after
+        // the level-up. No poison transition contributed
+        // anything. (The level-up credit is 365, not the
+        // table-exact 366: the tracker derives the boundary
+        // remainder from the displayed percent — 13,500 at
+        // 98.43% implies a 13,715 requirement — the Python
+        // port's long-standing rounding, not poison.)
+        assert_eq!(engine.exp_tracker.gained, 1560);
     }
 
     #[test]

@@ -61,8 +61,13 @@ pub fn shadow_look(
     };
     match capture_window(&win) {
         Ok((frame, method)) => {
-            let (exp, exp_gate, lines, pickups, amounts) =
-                shadow_read_frame(&frame, win.rect, known_level, last_pickup_hash, &ocr_pickup_lines);
+            let (exp, exp_gate, lines, pickups, amounts) = shadow_read_frame(
+                &frame,
+                win.rect,
+                known_level,
+                last_pickup_hash,
+                &ocr_pickup_lines,
+            );
             ShadowReading {
                 at_ms,
                 method: method.to_string(),
@@ -101,7 +106,9 @@ pub(crate) fn find_tesseract() -> Option<(String, Option<std::path::PathBuf>, bo
         if let Some(dir) = exe.parent() {
             let bundled = dir.join("tesseract").join("tesseract.exe");
             if bundled.is_file() {
-                let tessdata = bundled.parent().map(|p| p.join("tessdata"))
+                let tessdata = bundled
+                    .parent()
+                    .map(|p| p.join("tessdata"))
                     .filter(|d| d.join("eng.traineddata").is_file());
                 return Some((bundled.to_string_lossy().into_owned(), tessdata, true));
             }
@@ -115,7 +122,13 @@ pub(crate) fn find_tesseract() -> Option<(String, Option<std::path::PathBuf>, bo
     for c in candidates {
         let mut probe = Command::new(&c);
         crate::no_window(&mut probe);
-        if probe.arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok() {
+        if probe
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok()
+        {
             return Some((c, None, false));
         }
     }
@@ -139,7 +152,11 @@ fn pickup_pgm(frame: &Frame) -> Vec<u8> {
     for y in 0..h {
         for x in 0..w {
             let i = (((y / scale) * frame.width + (x / scale)) * 4) as usize;
-            let (r, g, b) = (frame.rgba[i] as i32, frame.rgba[i + 1] as i32, frame.rgba[i + 2] as i32);
+            let (r, g, b) = (
+                frame.rgba[i] as i32,
+                frame.rgba[i + 1] as i32,
+                frame.rgba[i + 2] as i32,
+            );
             // Feed text: bright yellow, cyan, or near-white.
             let feed = (r > 180 && g > 150 && b < 130)
                 || (g > 180 && b > 180 && r < 160)

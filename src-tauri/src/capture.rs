@@ -34,11 +34,15 @@ pub fn capture_backend() -> CaptureBackend {
     }
 }
 
-pub fn capture_backend_name() -> &'static str {
-    match capture_backend() {
+pub fn backend_name(backend: CaptureBackend) -> &'static str {
+    match backend {
         CaptureBackend::Legacy => "legacy",
         CaptureBackend::Wgc => "wgc",
     }
+}
+
+pub fn capture_backend_name() -> &'static str {
+    backend_name(capture_backend())
 }
 
 pub fn set_capture_backend(backend: CaptureBackend) {
@@ -61,14 +65,28 @@ pub fn backend_from_name(name: &str) -> CaptureBackend {
     }
 }
 
+/// Capture the game window with an explicitly chosen backend,
+/// regardless of the live global selection. The frame recorder
+/// pins the backend that was selected when the recording
+/// started, so a mid-recording backend switch (which retargets
+/// the live path) can never silently change what a recording
+/// is made of — the recording's folder, index and diagnostics
+/// entries all name this pinned backend.
+pub fn capture_window_as(
+    win: &GameWindow,
+    backend: CaptureBackend,
+) -> Result<(Frame, &'static str), String> {
+    match backend {
+        CaptureBackend::Legacy => capture_window_legacy(win),
+        CaptureBackend::Wgc => crate::wgc::capture_latest(win),
+    }
+}
+
 /// Capture the game window with the active backend. The returned
 /// label names the path that produced the frame ("WGC",
 /// "PrintWindow", "screen grab") for the diagnostics log.
 pub fn capture_window(win: &GameWindow) -> Result<(Frame, &'static str), String> {
-    match capture_backend() {
-        CaptureBackend::Legacy => capture_window_legacy(win),
-        CaptureBackend::Wgc => crate::wgc::capture_latest(win),
-    }
+    capture_window_as(win, capture_backend())
 }
 
 #[derive(Debug, Clone)]
@@ -142,9 +160,26 @@ mod win {
         fn SelectObject(dc: Hdc, obj: Hbitmap) -> Hbitmap;
         fn DeleteObject(obj: Hbitmap) -> i32;
         fn DeleteDC(dc: Hdc) -> i32;
-        fn BitBlt(dst: Hdc, x: i32, y: i32, w: i32, h: i32, src: Hdc, sx: i32, sy: i32, rop: u32) -> i32;
-        fn GetDIBits(dc: Hdc, bmp: Hbitmap, start: u32, lines: u32, bits: *mut u8,
-                     info: *mut BitmapInfoHeader, usage: u32) -> i32;
+        fn BitBlt(
+            dst: Hdc,
+            x: i32,
+            y: i32,
+            w: i32,
+            h: i32,
+            src: Hdc,
+            sx: i32,
+            sy: i32,
+            rop: u32,
+        ) -> i32;
+        fn GetDIBits(
+            dc: Hdc,
+            bmp: Hbitmap,
+            start: u32,
+            lines: u32,
+            bits: *mut u8,
+            info: *mut BitmapInfoHeader,
+            usage: u32,
+        ) -> i32;
     }
 
     const PW_RENDERFULLCONTENT: u32 = 2;
@@ -189,9 +224,9 @@ mod win {
         unsafe {
             EnumWindows(enum_cb, &mut found as *mut Vec<GameWindow> as isize);
         }
-        found.into_iter().max_by_key(|w| {
-            (w.rect[2] - w.rect[0]) as i64 * (w.rect[3] - w.rect[1]) as i64
-        })
+        found
+            .into_iter()
+            .max_by_key(|w| (w.rect[2] - w.rect[0]) as i64 * (w.rect[3] - w.rect[1]) as i64)
     }
 
     /// Render into a fresh compatible bitmap via `draw`, read back BGRA.
@@ -222,7 +257,13 @@ mod win {
                 };
                 let mut bgra = vec![0u8; (w * h * 4) as usize];
                 let lines = GetDIBits(
-                    mem_dc, bitmap, 0, h as u32, bgra.as_mut_ptr(), &mut header, 0,
+                    mem_dc,
+                    bitmap,
+                    0,
+                    h as u32,
+                    bgra.as_mut_ptr(),
+                    &mut header,
+                    0,
                 );
                 if lines == h {
                     for px in bgra.chunks_exact_mut(4) {

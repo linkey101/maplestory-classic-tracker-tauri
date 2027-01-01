@@ -248,6 +248,32 @@ fn glued_bracket_candidates(raw: &str) -> Vec<(f64, i64, f64)> {
     candidates
 }
 
+/// Is this a well-formed EXP status line: an EXP label, digits,
+/// and a bracket percent, in that order — the game's status-bar
+/// format "EXP 6,173 [45.01%]" (OCR bracket garble included:
+/// "(45.29%", "6.173145.01%1" still carry the label and a
+/// percent token). Free-text OCR garble from elsewhere on
+/// screen has neither and must never become an EXP candidate:
+/// on Jan 1, 2027 the fallback token scan turned "Pie 42B4/
+/// JOH) PAP 14.65 /7| 4S BBS)" into EXP 4284 and "hier soa 7)
+/// PAP 10S bss)" into EXP 105, and both were accepted into
+/// live state. A candidate is acceptable ONLY from text that
+/// passes this check.
+pub fn exp_line_well_formed(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    let label = (0..bytes.len().saturating_sub(2)).find(|&i| {
+        bytes[i].eq_ignore_ascii_case(&b'E')
+            && bytes[i + 1].eq_ignore_ascii_case(&b'X')
+            && bytes[i + 2].eq_ignore_ascii_case(&b'P')
+    });
+    let Some(label) = label else { return false };
+    let Some((_, pct_start, _)) = percent_search(raw) else { return false };
+    // The percent token must follow the label, with at least
+    // one digit (the EXP total) between them.
+    pct_start > label
+        && raw[label..pct_start].chars().any(|c| c.is_ascii_digit())
+}
+
 /// Parse "EXP 2,513 [59.83%]" style OCR text (Python
 /// `parse_exp_text`).
 pub fn parse_exp_text(text: &str) -> ExpReading {
@@ -391,6 +417,25 @@ mod tests {
                 "level for {text:?}"
             );
         }
+    }
+
+    #[test]
+    fn well_formed_exp_line_shapes() {
+        // The game's real line and its OCR-garbled forms.
+        assert!(exp_line_well_formed("EXP 6,173 [45.01%]"));
+        assert!(exp_line_well_formed("EXP 5.138 [37.46%]"));
+        assert!(exp_line_well_formed("12/7021 EXP 6.204 (45.29%"));
+        assert!(exp_line_well_formed("EXP 6.173145.01%1"));
+        assert!(exp_line_well_formed("EXP 3.337 163.07%1"));
+        // The Jan 1, 2027 live garbles: no EXP label, no
+        // percent sign. Both were accepted as EXP 4284 / 105
+        // by the fallback token scan before the veto.
+        assert!(!exp_line_well_formed("Pie 42B4/ JOH) PAP 14.65 /7| 4S BBS)"));
+        assert!(!exp_line_well_formed("hier soa 7) PAP 10S bss)"));
+        // Label without a percent, percent without a label.
+        assert!(!exp_line_well_formed("EXP 6,173"));
+        assert!(!exp_line_well_formed("damage 45.01%"));
+        assert!(!exp_line_well_formed(""));
     }
 
     #[test]

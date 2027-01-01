@@ -21,16 +21,14 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tracker_core::autoscan::{
-    auto_scan_checklist_text, run_auto_scan, OcrProvider, ScanInputs,
-};
 use tracker_core::autoscan::MapRow;
+use tracker_core::autoscan::{auto_scan_checklist_text, run_auto_scan, OcrProvider, ScanInputs};
 use tracker_core::live::{clamp_poll_ms, LiveEngine, LiveSettings};
 use tracker_core::pickup::KnownItems;
+use tracker_core::reader::resolve_regions;
 use tracker_core::session::{
     build_session_row, format_saved_at, meso_source, new_session_id, SessionSaveInput,
 };
-use tracker_core::reader::resolve_regions;
 use tracker_core::templates::{templates_from_json, templates_to_json, TemplateMap};
 use tracker_core::Frame;
 
@@ -68,9 +66,7 @@ fn run_tesseract(pgm: &[u8], psm: u8) -> Option<String> {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25))
-            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
             _ => {
                 let _ = child.kill();
                 return None;
@@ -106,7 +102,11 @@ fn ocr_variant_pgm(frame: &Frame, scale: u32, mode: u8) -> Vec<u8> {
                     let feed = (r > 150 && g > 150 && b < 140)
                         || (g > 150 && b > 150 && r < 140)
                         || (r > 170 && g > 170 && b > 170);
-                    if feed { 0 } else { 255 }
+                    if feed {
+                        0
+                    } else {
+                        255
+                    }
                 }
             };
             pgm.push(v);
@@ -280,8 +280,16 @@ impl LiveSnapshot {
             level_up: false,
             last_exp_raw: String::new(),
             inventory_mesos: None,
-            rates5: RatesView { exp: 0.0, meso: 0.0, kills: 0.0 },
-            rates15: RatesView { exp: 0.0, meso: 0.0, kills: 0.0 },
+            rates5: RatesView {
+                exp: 0.0,
+                meso: 0.0,
+                kills: 0.0,
+            },
+            rates15: RatesView {
+                exp: 0.0,
+                meso: 0.0,
+                kills: 0.0,
+            },
             history_samples: Vec::new(),
             drops: DropsView {
                 total_items: 0,
@@ -321,7 +329,12 @@ fn regions_map_i32(value: &serde_json::Value) -> HashMap<String, [i32; 4]> {
                     if nums.len() == 4 {
                         out.insert(
                             key.clone(),
-                            [nums[0] as i32, nums[1] as i32, nums[2] as i32, nums[3] as i32],
+                            [
+                                nums[0] as i32,
+                                nums[1] as i32,
+                                nums[2] as i32,
+                                nums[3] as i32,
+                            ],
                         );
                     }
                 }
@@ -365,8 +378,7 @@ fn load_data_files(app: &tauri::AppHandle) -> Result<LoadedData, String> {
     let monsters_text = read("monsters.json")?;
     let guide_text = read("guide-data.json")?;
     let known_items = KnownItems::from_monsters_json(&monsters_text);
-    let guide: serde_json::Value =
-        serde_json::from_str(&guide_text).map_err(|e| e.to_string())?;
+    let guide: serde_json::Value = serde_json::from_str(&guide_text).map_err(|e| e.to_string())?;
     let monsters: serde_json::Value =
         serde_json::from_str(&monsters_text).map_err(|e| e.to_string())?;
     let mut maps: Vec<String> = Vec::new();
@@ -400,7 +412,12 @@ fn load_data_files(app: &tauri::AppHandle) -> Result<LoadedData, String> {
     }
     let detector_monsters =
         tracker_core::detector::DetectorMonster::list_from_monsters_json(&monsters_text);
-    Ok(LoadedData { known_items, known_maps: maps, towns, detector_monsters })
+    Ok(LoadedData {
+        known_items,
+        known_maps: maps,
+        towns,
+        detector_monsters,
+    })
 }
 
 fn templates_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -438,8 +455,14 @@ fn save_templates(app: &tauri::AppHandle, templates: &TemplateMap) {
 }
 
 fn settings_from_config(cfg: &serde_json::Value) -> LiveSettings {
-    let s = cfg.get("settings").cloned().unwrap_or(serde_json::Value::Null);
-    let f = cfg.get("fields").cloned().unwrap_or(serde_json::Value::Null);
+    let s = cfg
+        .get("settings")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let f = cfg
+        .get("fields")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
     let get_bool = |key: &str, def: bool| s.get(key).and_then(|v| v.as_bool()).unwrap_or(def);
     // Python keeps poll/idle in the string `fields` map (the
     // Phase 5 version read them from settings and never found
@@ -524,8 +547,16 @@ fn snapshot_from_engine(engine: &mut LiveEngine, now: f64, level_up: bool) -> Li
         level_up,
         last_exp_raw: engine.last_raw.get("exp").cloned().unwrap_or_default(),
         inventory_mesos: engine.meso_tracker.last,
-        rates5: RatesView { exp: e5, meso: m5, kills: k5 },
-        rates15: RatesView { exp: exp_hr, meso: meso_hr, kills: engine.rate_window.rates_per_hour(now, 900.0).2 },
+        rates5: RatesView {
+            exp: e5,
+            meso: m5,
+            kills: k5,
+        },
+        rates15: RatesView {
+            exp: exp_hr,
+            meso: meso_hr,
+            kills: engine.rate_window.rates_per_hour(now, 900.0).2,
+        },
         history_samples: engine.history.samples.clone(),
         drops: DropsView {
             total_items: engine.totals.total_items(),
@@ -588,7 +619,10 @@ pub fn start(
     }
     let poll_ms = {
         let live = state.lock().unwrap();
-        live.engine.as_ref().map(|e| e.settings.poll_ms).unwrap_or(700)
+        live.engine
+            .as_ref()
+            .map(|e| e.settings.poll_ms)
+            .unwrap_or(700)
     };
     std::thread::spawn(move || {
         let ocr = TesseractOcr;
@@ -628,9 +662,10 @@ pub fn start(
                     let mut diag: Option<serde_json::Value> = None;
                     let mut discrepancy_logs: Vec<serde_json::Value> = Vec::new();
                     let (mut snap, learned_templates, promotion_changed) = {
-                        let LiveState { engine, templates, .. } = &mut *live;
-                        let (Some(engine), Some(templates)) =
-                            (engine.as_mut(), templates.as_mut())
+                        let LiveState {
+                            engine, templates, ..
+                        } = &mut *live;
+                        let (Some(engine), Some(templates)) = (engine.as_mut(), templates.as_mut())
                         else {
                             break;
                         };
@@ -680,7 +715,19 @@ pub fn start(
                                     "part_status": status,
                                     "exp_raw": engine.last_raw.get("exp").cloned().unwrap_or_default(),
                                     "exp": engine.exp_tracker.last_exp,
-                                    "percent": engine.exp_tracker.last_percent,
+                                    // PER-READ PERCENT AUTHORITY
+                                    // (Jan 1, 2027): `percent` is
+                                    // the current reading's own
+                                    // bracket percent; the
+                                    // engine's latched state
+                                    // percent rides separately as
+                                    // `state_percent`. (The old
+                                    // heartbeat logged the state
+                                    // value, which is how a
+                                    // latched 5.0 hid behind raw
+                                    // text reading 91-97%.)
+                                    "percent": outcome.exp_percent,
+                                    "state_percent": engine.exp_tracker.last_percent,
                                     "accepted": outcome.exp_accepted,
                                     "part_errors": outcome.part_errors,
                                     // Meso accounting audit trail
@@ -710,9 +757,29 @@ pub fn start(
                                     "inventory": engine.meso_tracker.last,
                                 }));
                             }
+                            // SELF-HEAL audit (Jan 1, 2027):
+                            // a state re-sync is logged
+                            // unthrottled and the corrected
+                            // level is persisted, repairing a
+                            // poisoned stored level from the
+                            // next good reads.
+                            if let Some((level, exp, percent)) = outcome.state_resync {
+                                discrepancy_logs.push(serde_json::json!({
+                                    "t": now,
+                                    "kind": "state_resync",
+                                    "level": level,
+                                    "exp": exp,
+                                    "percent": percent,
+                                }));
+                                persist_corrected_level(&app, level);
+                            } else if let Some(level) = outcome.level_corrected {
+                                // A tracker-driven correction
+                                // (wrong-level recovery) repairs
+                                // the stored level the same way.
+                                persist_corrected_level(&app, level);
+                            }
                         }
-                        let mut snap =
-                            snapshot_from_engine(engine, now, outcome.level_up);
+                        let mut snap = snapshot_from_engine(engine, now, outcome.level_up);
                         snap.bad_exp_warning = outcome.bad_exp_warning;
                         // Recent-gain ticks (Python
                         // _note_recent_gain in handle_reading).
@@ -764,8 +831,8 @@ pub fn start(
                     live.prev_kills = prev_kills;
                     snap.recent_gains = live.recent_gains.clone();
                     snap.session_id = live.session_id.clone();
-                    let autosave_due = snap.active_seconds >= 60.0
-                        && now - live.last_autosave_at >= 300.0;
+                    let autosave_due =
+                        snap.active_seconds >= 60.0 && now - live.last_autosave_at >= 300.0;
                     if autosave_due {
                         live.last_autosave_at = now;
                     }
@@ -774,8 +841,7 @@ pub fn start(
                     if autosave_due {
                         if let Err(error) = save_session(&app, &state, true) {
                             if let Ok(mut live) = state.lock() {
-                                live.last_error =
-                                    Some(format!("session autosave failed: {error}"));
+                                live.last_error = Some(format!("session autosave failed: {error}"));
                             }
                         }
                     }
@@ -806,7 +872,11 @@ pub fn start(
 /// Python `_note_recent_gain`: one entry per key, replaced.
 fn note_gain(gains: &mut Vec<RecentGain>, key: &str, text: String, now: f64) {
     gains.retain(|g| g.key != key);
-    gains.push(RecentGain { key: key.to_string(), text, at: now });
+    gains.push(RecentGain {
+        key: key.to_string(),
+        text,
+        at: now,
+    });
 }
 
 fn comma_i64(value: i64) -> String {
@@ -942,11 +1012,24 @@ fn persist_promotion(app: &tauri::AppHandle, promoted: bool) {
     let _ = config::save(app, &cfg);
 }
 
-pub fn stop(
-    app: &tauri::AppHandle,
-    state: &Mutex<LiveState>,
-    running: &AtomicBool,
-) -> String {
+/// CONFIG REPAIR (Jan 1, 2027): persist a level the engine
+/// corrected from live readings (self-heal / wrong-level
+/// recovery), so a poisoned stored level (Lv 80) is fixed on
+/// disk from the next good reads without user action.
+fn persist_corrected_level(app: &tauri::AppHandle, level: u32) {
+    let mut cfg = config::load(app);
+    if let Some(settings) = cfg.get_mut("settings") {
+        if let Some(obj) = settings.as_object_mut() {
+            obj.insert("last_known_level".into(), serde_json::json!(level));
+            if obj.contains_key("level") {
+                obj.insert("level".into(), serde_json::json!(level));
+            }
+        }
+    }
+    let _ = config::save(app, &cfg);
+}
+
+pub fn stop(app: &tauri::AppHandle, state: &Mutex<LiveState>, running: &AtomicBool) -> String {
     running.store(false, Ordering::SeqCst);
     // Python close(): save_session(autosave=True) on the way out.
     // The command keeps its String signature, so a save failure
@@ -1045,8 +1128,16 @@ impl PreviewSnapshot {
             inventory_mesos_gained: 0,
             exp_per_hour: 0.0,
             meso_per_hour: 0.0,
-            rates5: RatesView { exp: 0.0, meso: 0.0, kills: 0.0 },
-            rates15: RatesView { exp: 0.0, meso: 0.0, kills: 0.0 },
+            rates5: RatesView {
+                exp: 0.0,
+                meso: 0.0,
+                kills: 0.0,
+            },
+            rates15: RatesView {
+                exp: 0.0,
+                meso: 0.0,
+                kills: 0.0,
+            },
             drops: DropsView {
                 total_items: 0,
                 top: Vec::new(),
@@ -1100,10 +1191,7 @@ fn preview_poll_ms(settings_poll_ms: u64) -> u64 {
     settings_poll_ms.max(1500)
 }
 
-pub fn preview_start(
-    app: tauri::AppHandle,
-    shared: PreviewShared,
-) -> Result<String, String> {
+pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<String, String> {
     use tauri::Emitter;
     if shared.running.swap(true, Ordering::SeqCst) {
         return Ok("preview already running".into());
@@ -1167,8 +1255,7 @@ pub fn preview_start(
         while running.load(Ordering::SeqCst) {
             let frame_result = find_game_window()
                 .ok_or_else(|| {
-                    "game window not found (is MapleStory Classic running and visible?)"
-                        .to_string()
+                    "game window not found (is MapleStory Classic running and visible?)".to_string()
                 })
                 .and_then(|win| capture_window(&win).map(|(frame, _)| (frame, win.rect)));
             let now = now_seconds();
@@ -1177,8 +1264,7 @@ pub fn preview_start(
                     let cfg = config::load(&app);
                     let manual = regions_map_i32(&cfg["regions"]);
                     let relative = regions_map_f64(&cfg["regions_relative"]);
-                    let discovered =
-                        regions_map_f64(&cfg["discovered_regions_relative"]);
+                    let discovered = regions_map_f64(&cfg["discovered_regions_relative"]);
                     let override_keys: Vec<String> = manual.keys().cloned().collect();
                     let regions = resolve_regions(
                         &manual,
@@ -1205,6 +1291,18 @@ pub fn preview_start(
                         now,
                         false,
                     );
+                    // CONFIG REPAIR (Jan 1, 2027): even
+                    // before Start, a self-heal or a
+                    // tracker correction in the preview
+                    // engine repairs the stored level on
+                    // disk. (Not session activity: no CSV,
+                    // no clock — the preview boundaries
+                    // above are untouched.)
+                    if let Some((level, _, _)) = outcome.state_resync {
+                        persist_corrected_level(&app, level);
+                    } else if let Some(level) = outcome.level_corrected {
+                        persist_corrected_level(&app, level);
+                    }
                     let full = snapshot_from_engine(&mut engine, now, outcome.level_up);
                     if outcome.exp_event && outcome.exp_delta != 0 {
                         note_gain(&mut gains, "exp", format!("+{}", outcome.exp_delta), now);
@@ -1341,7 +1439,11 @@ pub fn reader_log(app: &tauri::AppHandle, event: serde_json::Value) {
             let _ = std::fs::rename(&path, dir.join("reader-diagnostics.1.jsonl"));
         }
     }
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
         use std::io::Write;
         let _ = writeln!(file, "{event}");
     }
@@ -1433,12 +1535,17 @@ pub fn run_scan(
         &override_keys,
         &discovered,
     );
-    let fields = cfg.get("fields").cloned().unwrap_or(serde_json::Value::Null);
+    let fields = cfg
+        .get("fields")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
     let inputs = ScanInputs {
         window: win.rect,
         capture_method: method.to_string(),
         current_level: None,
-        last_known_level: cfg["settings"]["last_known_level"].as_i64().map(|v| v as u32),
+        last_known_level: cfg["settings"]["last_known_level"]
+            .as_i64()
+            .map(|v| v as u32),
         effective_regions: effective,
         manual_regions: manual.clone(),
         discovered_relative: discovered.clone(),
@@ -1456,7 +1563,11 @@ pub fn run_scan(
     if live.templates.is_none() {
         live.templates = Some(load_templates(app));
     }
-    let LiveState { engine: engine_slot, templates: templates_slot, .. } = &mut *live;
+    let LiveState {
+        engine: engine_slot,
+        templates: templates_slot,
+        ..
+    } = &mut *live;
     let templates = templates_slot.as_mut().unwrap();
     // The scan feeds the engine's own meso tracker when live;
     // otherwise a throwaway tracker (acceptance is not persisted).
@@ -1483,15 +1594,18 @@ pub fn run_scan(
             )
         }
     };
-    reader_log(app, serde_json::json!({
-        "t": now_seconds(),
-        "kind": "scan",
-        "items": outcome.items.iter().map(|i| serde_json::json!({
-            "key": i.key, "found": i.found, "verified": i.verified,
-            "value": i.value, "note": i.note,
-        })).collect::<Vec<_>>(),
-        "exp_seed": outcome.exp_seed.as_ref().map(|r| (r.exp, r.percent)),
-    }));
+    reader_log(
+        app,
+        serde_json::json!({
+            "t": now_seconds(),
+            "kind": "scan",
+            "items": outcome.items.iter().map(|i| serde_json::json!({
+                "key": i.key, "found": i.found, "verified": i.verified,
+                "value": i.value, "note": i.note,
+            })).collect::<Vec<_>>(),
+            "exp_seed": outcome.exp_seed.as_ref().map(|r| (r.exp, r.percent)),
+        }),
+    );
     if outcome.templates_learned > 0 {
         let templates_copy = templates.clone();
         save_templates(app, &templates_copy);
@@ -1575,10 +1689,7 @@ pub fn run_scan(
 /// The trimmed replacement for Python's View capture panel
 /// (PARITY 1.15/8.2): write the engine's last crops + raw texts +
 /// status to the app data `logs/` dir for diagnosis.
-pub fn debug_snapshot(
-    app: &tauri::AppHandle,
-    state: &Mutex<LiveState>,
-) -> Result<String, String> {
+pub fn debug_snapshot(app: &tauri::AppHandle, state: &Mutex<LiveState>) -> Result<String, String> {
     let live = state.lock().unwrap();
     let engine = live
         .engine

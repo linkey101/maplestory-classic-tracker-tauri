@@ -56,7 +56,10 @@ fn load_data(app: tauri::AppHandle) -> Result<DataPayload, String> {
         std::fs::read_to_string(base.join("frontend/data").join(name))
             .map_err(|e| format!("{name}: {e}"))
     };
-    Ok(DataPayload { guide: read("guide-data.json")?, monsters: read("monsters.json")? })
+    Ok(DataPayload {
+        guide: read("guide-data.json")?,
+        monsters: read("monsters.json")?,
+    })
 }
 
 /// First-run self-check: WebView2 + Tesseract presence, plain-language
@@ -108,10 +111,13 @@ struct AppState {
     /// Report of the automatic first-run migration, when one
     /// ran at startup (Setup shows it; see sessions.rs).
     migration: Mutex<Option<tracker_core::migration::MigrationReport>>,
-    /// Frame recorder (programme stage 1): the active recording
-    /// session, if any, plus its run flag for the worker thread.
-    recorder: Arc<Mutex<Option<recorder::Recorder>>>,
-    recorder_running: Arc<AtomicBool>,
+    /// Frame recorder (programme stage 1): the latest recording
+    /// session's shared state. The worker thread owns the
+    /// Recorder itself; this slot is how the commands observe
+    /// and stop it. Kept after a session ends so the status
+    /// command can report the final frame count and the reason
+    /// the recording stopped.
+    recorder: Arc<Mutex<Option<Arc<recorder::RecorderShared>>>>,
 }
 
 #[tauri::command]
@@ -120,14 +126,20 @@ fn session_read_exp(state: tauri::State<'_, AppState>, exp: u64, percent: f64) -
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Start the shadow worker: capture + read every 700 ms (the Python
 /// poll rate), emit `shadow-reading` events, store the latest read
 /// for manual comparison. Never mutates the session.
 #[tauri::command]
-fn shadow_start(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
+fn shadow_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
     if state.shadow_running.swap(true, Ordering::SeqCst) {
         return Ok("already running".into());
     }
@@ -185,7 +197,10 @@ fn shadow_status(state: tauri::State<'_, AppState>) -> ShadowStatus {
 fn shadow_compare_exp(state: tauri::State<'_, AppState>, exp: u64, percent: f64) -> String {
     let mut shadow = state.shadow.lock().unwrap();
     let last_exp = shadow.last.as_ref().and_then(|r| r.exp.clone());
-    shadow.stats.compare_exp(exp, percent, last_exp.as_ref()).to_string()
+    shadow
+        .stats
+        .compare_exp(exp, percent, last_exp.as_ref())
+        .to_string()
 }
 
 /// Score a manual pickup line against the latest shadow pickups.
@@ -323,105 +338,135 @@ fn capture_backend_get() -> String {
     capture::capture_backend_name().to_string()
 }
 
+/// The parameter is named `backend` because the frontend sends
+/// `{ backend }` and Tauri matches invoke arguments by name —
+/// in v1.0.10 this parameter was called `name`, the wrapper
+/// rejected every call before the body ran, and the switch
+/// silently never applied (the Settings select showed the new
+/// backend while the shell stayed on legacy, which is also why
+/// a recording made with "WGC" selected landed in a `-legacy`
+/// folder).
 #[tauri::command]
-fn capture_backend_set(app: tauri::AppHandle, name: String) -> Result<String, String> {
-    let backend = capture::backend_from_name(&name);
+fn capture_backend_set(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    backend: String,
+) -> Result<String, String> {
+    let backend = capture::backend_from_name(&backend);
     capture::set_capture_backend(backend);
+    let applied = capture::capture_backend_name();
+    // A recording pins the backend it started with; note a
+    // mid-recording switch in the diagnostics log so the
+    // recording's backend and the live backend are never
+    // confused for each other after the fact.
+    if let Some(shared) = recorder_slot(&state) {
+        if shared.is_active() && shared.backend != applied {
+            live::reader_log(
+                &app,
+                serde_json::json!({
+                    "kind": "capture_backend_changed",
+                    "recording_backend": shared.backend,
+                    "live_backend": applied,
+                    "note": "recording keeps the backend it started with",
+                    "t": now_ms() as f64 / 1000.0,
+                }),
+            );
+        }
+    }
     let mut cfg = config::load(&app);
-    cfg["settings"]["capture_backend"] = serde_json::json!(capture::capture_backend_name());
+    cfg["settings"]["capture_backend"] = serde_json::json!(applied);
     config::save(&app, &cfg)?;
-    Ok(capture::capture_backend_name().to_string())
+    Ok(applied.to_string())
 }
 
-#[derive(Serialize)]
-struct RecorderStatus {
-    recording: bool,
-    frames: u32,
-    session_id: String,
-    dir: String,
+/// Poison-tolerant access to the recorder slot: a panicked
+/// worker must never wedge the status/stop commands.
+fn recorder_slot(state: &tauri::State<'_, AppState>) -> Option<Arc<recorder::RecorderShared>> {
+    state
+        .recorder
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 /// Start the frame recorder: a worker that captures the game
-/// window with the active backend at ~5 fps and writes full
-/// frames + a JSONL index into `recordings/` in the app data dir,
-/// for corpus collection (programme stages 1-2). Recording is
-/// capture-only, exactly like the tracker itself.
+/// window at ~5 fps with the backend selected at this moment —
+/// pinned for the whole session — and writes full frames + a
+/// JSONL index into `recordings/` in the app data dir, for
+/// corpus collection (programme stages 1-2). Recording is
+/// capture-only, exactly like the tracker itself. The session
+/// loop lives in recorder::run_session: every way it can end
+/// (user stop, frame limit, disk guard, persistent capture or
+/// write failure, panic) finalizes the shared status with the
+/// real stop reason and writes recorder_start / recorder_stop
+/// entries to the reader diagnostics log. All three recorder
+/// commands return the one RecorderStatus shape the frontend
+/// renders.
 #[tauri::command]
 fn recorder_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-) -> Result<String, String> {
+) -> Result<recorder::RecorderStatus, String> {
     use tauri::Manager;
-    if state.recorder_running.load(Ordering::Relaxed) {
-        return Err("recorder already running".into());
-    }
-    let win = capture::find_game_window()
-        .ok_or_else(|| "game window not found".to_string())?;
-    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let backend = capture::capture_backend_name();
-    let rec = recorder::Recorder::start(&base, backend, &win.title)?;
-    let session_id = rec.session_id().to_string();
-    *state.recorder.lock().unwrap() = Some(rec);
-    state.recorder_running.store(true, Ordering::Relaxed);
-    let running = state.recorder_running.clone();
-    let slot = state.recorder.clone();
-    std::thread::spawn(move || {
-        while running.load(Ordering::Relaxed) {
-            let started = std::time::Instant::now();
-            if let Some(win) = capture::find_game_window() {
-                if let Ok((frame, source)) = capture::capture_window(&win) {
-                    if let Ok(mut guard) = slot.lock() {
-                        if let Some(rec) = guard.as_mut() {
-                            match rec.record(&frame, source) {
-                                Ok(true) => {}
-                                Ok(false) => {
-                                    // Session cap reached.
-                                    running.store(false, Ordering::Relaxed);
-                                }
-                                Err(_) => {}
-                            }
-                        }
-                    }
-                }
-            }
-            let elapsed = started.elapsed();
-            if elapsed < Duration::from_millis(200) {
-                std::thread::sleep(Duration::from_millis(200) - elapsed);
-            }
+    if let Some(shared) = recorder_slot(&state) {
+        if shared.is_active() {
+            return Err("recorder already running".into());
         }
-    });
-    Ok(session_id)
-}
-
-#[tauri::command]
-fn recorder_stop(state: tauri::State<'_, AppState>) -> String {
-    state.recorder_running.store(false, Ordering::Relaxed);
-    match state.recorder.lock().unwrap().take() {
-        Some(rec) => format!(
-            "recorded {} frames to {}",
-            rec.count,
-            rec.dir().display()
-        ),
-        None => "recorder was not running".into(),
     }
+    let win = capture::find_game_window().ok_or_else(|| "game window not found".to_string())?;
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let backend = capture::capture_backend();
+    let rec = recorder::Recorder::start(&base, capture::backend_name(backend), &win.title)?;
+    let shared = Arc::new(recorder::RecorderShared::new(
+        rec.session_id(),
+        rec.dir(),
+        capture::backend_name(backend),
+    ));
+    *state.recorder.lock().unwrap_or_else(|e| e.into_inner()) = Some(shared.clone());
+    let worker_shared = shared.clone();
+    std::thread::spawn(move || {
+        let log_app = app.clone();
+        recorder::run_session(
+            rec,
+            worker_shared,
+            recorder::RunLimits::default(),
+            move || match capture::find_game_window() {
+                None => recorder::CaptureStep::NoWindow,
+                Some(win) => match capture::capture_window_as(&win, backend) {
+                    Ok((frame, source)) => recorder::CaptureStep::Frame(frame, source.to_string()),
+                    Err(e) => recorder::CaptureStep::Failed(e),
+                },
+            },
+            move |event| live::reader_log(&log_app, event.clone()),
+        );
+    });
+    Ok(shared.snapshot())
 }
 
 #[tauri::command]
-fn recorder_status(state: tauri::State<'_, AppState>) -> RecorderStatus {
-    let recording = state.recorder_running.load(Ordering::Relaxed);
-    match state.recorder.lock().unwrap().as_ref() {
-        Some(rec) => RecorderStatus {
-            recording,
-            frames: rec.count,
-            session_id: rec.session_id().to_string(),
-            dir: rec.dir().display().to_string(),
-        },
-        None => RecorderStatus {
-            recording: false,
-            frames: 0,
-            session_id: String::new(),
-            dir: String::new(),
-        },
+fn recorder_stop(state: tauri::State<'_, AppState>) -> recorder::RecorderStatus {
+    let Some(shared) = recorder_slot(&state) else {
+        let mut status = recorder::RecorderStatus::idle();
+        status.stop_reason = Some("recorder was not running".into());
+        return status;
+    };
+    shared.request_stop();
+    // The worker finalizes within a frame or two (flush the
+    // index, store the final count and stop reason, write the
+    // diagnostics entry); wait briefly so the status returned
+    // here is the final one the Settings note renders.
+    let deadline = std::time::Instant::now() + Duration::from_millis(3000);
+    while shared.is_active() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    shared.snapshot()
+}
+
+#[tauri::command]
+fn recorder_status(state: tauri::State<'_, AppState>) -> recorder::RecorderStatus {
+    match recorder_slot(&state) {
+        Some(shared) => shared.snapshot(),
+        None => recorder::RecorderStatus::idle(),
     }
 }
 

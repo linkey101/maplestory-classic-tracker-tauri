@@ -6,6 +6,12 @@
   // config keys still round-trip untouched).
   import { cfg, persistConfig, ui } from './state.svelte';
   import { inTauri, invoke, setAlwaysOnTop } from './tauri';
+  import {
+    recorderStartNote,
+    recorderStatusNote,
+    recorderStopNote,
+    type RecorderStatus,
+  } from './recorder';
   import { checkForUpdates } from './updater';
   import { APP_VERSION } from './version';
   import Icon from './Icon.svelte';
@@ -38,6 +44,16 @@
   // collects the evaluation corpus on this PC. New-pipeline only;
   // the default stays on the legacy backend until WGC proves
   // itself against the real game window.
+  //
+  // v1.0.10 post-mortem: the switch sent `{ backend }` to a
+  // command whose parameter was named `name`, so Tauri rejected
+  // every call and the selection never applied (the select
+  // showed the choice; the shell stayed on legacy), and the
+  // recorder notes read fields off string results, rendering
+  // "Saved undefined frames to undefined". The switch now
+  // applies first and only then updates the select, and the
+  // recorder renders the one RecorderStatus shape
+  // (./recorder.ts) all three recorder commands return.
   let captureBackend = $state('legacy');
   let recorderNote = $state('');
   let recording = $state(false);
@@ -45,11 +61,10 @@
   async function loadCaptureState() {
     if (!inTauri()) return;
     try {
-      const state = await invoke<{ backend: string }>('capture_backend_get');
-      captureBackend = state.backend;
-      const status = await invoke<{ running: boolean; frames: number }>('recorder_status');
-      recording = status.running;
-      if (status.running) recorderNote = 'Recording: ' + status.frames + ' frames';
+      captureBackend = await invoke<string>('capture_backend_get');
+      const status = await invoke<RecorderStatus>('recorder_status');
+      recording = status.recording;
+      if (status.recording || status.frames > 0) recorderNote = recorderStatusNote(status);
     } catch {
       // Older shell without these commands: stay silent.
     }
@@ -57,12 +72,19 @@
   void loadCaptureState();
 
   async function setCaptureBackend(backend: string) {
-    captureBackend = backend;
-    if (!inTauri()) return;
+    if (!inTauri()) {
+      captureBackend = backend;
+      return;
+    }
     try {
-      await invoke('capture_backend_set', { backend });
+      captureBackend = await invoke<string>('capture_backend_set', { backend });
     } catch (e) {
       recorderNote = 'Backend switch failed: ' + e;
+      try {
+        captureBackend = await invoke<string>('capture_backend_get');
+      } catch {
+        // Keep the previous selection if even the read fails.
+      }
     }
   }
 
@@ -70,13 +92,13 @@
     if (!inTauri()) return;
     try {
       if (recording) {
-        const done = await invoke<{ frames: number; dir: string }>('recorder_stop');
-        recording = false;
-        recorderNote = 'Saved ' + done.frames + ' frames to ' + done.dir;
+        const done = await invoke<RecorderStatus>('recorder_stop');
+        recording = done.recording;
+        recorderNote = recorderStopNote(done);
       } else {
-        const started = await invoke<{ dir: string }>('recorder_start', { backend: captureBackend });
-        recording = true;
-        recorderNote = 'Recording to ' + started.dir;
+        const started = await invoke<RecorderStatus>('recorder_start');
+        recording = started.recording;
+        recorderNote = recorderStartNote(started);
       }
     } catch (e) {
       recorderNote = 'Recorder: ' + e;
