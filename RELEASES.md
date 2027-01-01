@@ -592,3 +592,43 @@ itself (check on launch, or Settings → Check for updates),
 verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.9 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.9; Actions run 53180867080
+succeeded end to end, all steps green, including Build
+and sign. The workflow read these notes from
+`release-notes/v1.0.9.json`; they are mirrored here as the
+drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.9: the screen reader was
+rebuilt to read the whole status bar at once and match
+the numbers against the game text itself, so digits can
+no longer be clipped or misread the way they were, the
+EXP bar fill is measured as a second check on the
+percent, Setup is now a simple read-back of what the
+tracker sees, your level can only come from your EXP and
+never from a badge guess, and the reader was tested
+against real captures from your screen and read every
+value exactly.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.9**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP/kills/mesos per hour, drops with NPC values, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, 48 quests with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the game's memory or files, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.9:**
+
+- The screen reader was rebuilt around the whole status bar. Instead of hunting for small cropped strips, the tracker now reads the entire status bar in one picture and finds each value inside it, so a digit at the edge of a crop can no longer be cut off.
+- Numbers are matched against the game text itself. Each digit is compared with the way the game actually draws it, at the size the game draws it, so look-alike digits are no longer confused and a misread digit gets corrected by the percent rather than slipping through.
+- The EXP bar fill is a second check. The tracker measures how full the EXP bar is and compares it with the percent it read; the two have to agree before a reading counts.
+- Setup is now a simple read-back. It shows what the tracker currently sees for each value, in plain language, instead of running a pass-or-fail scan.
+- Your level only ever comes from your EXP. A badge reading on its own can no longer set or override your level.
+- Proven against real captures before release. The rebuilt reader was tested against labelled captures taken from an actual game screen and read every value exactly, 9 out of 9 cases.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

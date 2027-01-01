@@ -1061,3 +1061,67 @@ scan notes) completed and verified:
   the same reconciliation covers the gap window, the delta
   across the gap is authoritative, the feed sum is the
   cross-check, and each gain is credited exactly once.
+
+## Release v1.0.9 (Jan 1, 2027)
+
+Release step executed after the font-matched reader
+workstream (whole-status-bar reading with font-matched
+glyph templates extracted from Bruno's real captures, the
+EXP bar fill measured as a second check on the percent,
+Setup reduced to a plain read-back of what the tracker
+sees, the level derivable only from EXP and never from a
+badge read alone, and a labelled proof set) completed and
+verified:
+
+- Version bumped 1.0.8 → 1.0.9 in all four manifests
+  (repo-root package.json, src-tauri/tauri.conf.json,
+  src-tauri/Cargo.toml, frontend/src/version.ts).
+- Release notes written to release-notes/v1.0.9.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test 193/193,
+  tsc clean, stress 265 checks / 0 failures, tracker-core
+  cargo 102/102 (81 lib + 6 phase5 + 6 phase6 + the 9
+  proof-set tests).
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 17 files (the tracker-core font-matched
+  reader in fontglyphs.rs, reader.rs, live.rs,
+  autoscan.rs, lib.rs; the proof-set test and its two new
+  fixtures; setupSummary.ts; scripts/extract-font-glyphs.py;
+  bench/proof-set-2027-01-01.md; the four-manifest bump;
+  release-notes/v1.0.9.json) landed as commit
+  8d0985360873e62800de40b85f8c23c4788f76ec, every pushed
+  path sha-verified against the local tree.
+- Tag tauri-v1.0.9 created on that commit. Actions run
+  53180867080 succeeded end to end, every step green,
+  including Build and sign; no fix or retag was needed.
+  This round changed tracker-core only (plus manifests,
+  notes, and setupSummary.ts); the shell crate source was
+  untouched:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53180867080
+- Release verified: v1.0.9, title "MapleStory Classic
+  Tracker v1.0.9" (no "(Tauri)"), body = the full
+  person-facing notes, assets latest.json (1,268 B) +
+  MapleStory.Classic.Tracker_1.0.9_x64-setup.exe
+  (7,622,481 B) + its .sig (460 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.9
+  manifest with a non-empty signature (460 chars), and
+  its installer URL (dotted GitHub-stored name) returns
+  HTTP 200 with the matching content length.
+- Proof set (bench/proof-set-2027-01-01.md, run by
+  crates/tracker-core/tests/proof_set.rs): 9/9 labelled
+  cases from Bruno's real captures read exactly. The
+  Dec 31 debug crops read EXP 5,138 @ 37.46% (including
+  the frame whose raw OCR had read 5,133); the Jan 1
+  full-screenshot strip reads EXP 6,173 @ 45.01%, Lv 18
+  with the badge agreeing at 18; the same screenshot's
+  inventory reads 2,940 MESOS and the Dec 31 inventory
+  search reads 2,026; the Dec 26 fixture reads EXP
+  2,513 @ 59.83%, Lv 13; a deliberately clipped frame
+  (leading digit cut off) is never accepted; the Jan 1
+  unit case pins EXP 6,204 @ 45.23% at Lv 18 while a
+  clipped 204 can never stand as itself; and a meso-only
+  image fed as a status strip returns no reading, so no
+  level is ever fabricated from a badge alone. Bar-fill
+  cross-check errors measured in Rust: max 0.24
+  percentage points against a ±2.5 point tolerance.
