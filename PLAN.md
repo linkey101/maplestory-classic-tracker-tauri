@@ -1437,3 +1437,62 @@ model unbundled; that decision is revisited separately):
   carried forward: PP-OCR feed-reader bundling decision,
   CNN panel-font training, corpus growth toward the
   500+ frame certification target.
+
+## Release v1.0.13 (Jan 1, 2027) — removals, new session graph, badge status fix, Quest Helper toggle rename
+
+Four verified batches since v1.0.12, shipped together:
+
+- (a) Removals (Bruno's decision): the session Drops
+  card and item crediting are gone (the pickup feed is
+  parsed for meso lines only), the auto monster
+  detector is deleted entirely, the monster selector
+  and the saved-monster seed/latch machinery are gone,
+  and the Kills card is removed with them (no honest
+  EXP divisor remains). Finder drop tables are
+  untouched. The session column is now: controls,
+  chart, Current EXP | EXP gained / Mesos picked up
+  (with the Inventory line) | To level | Session time.
+  The session CSV keeps its 24-field layout with the
+  removed fields written empty.
+- (b) Session graph rebuilt as a canvas chart: samples
+  every 3 s even in quiet stretches, 450 ms glide-in on
+  new points, smooth splines with area fill,
+  DPR-crisp rendering, 15-minute rolling window.
+- (c) Badge status fix: a badge misread no longer
+  latches into the user-facing status text while EXP
+  is healthy; the diagnostics log still records it.
+- (d) Quest Helper: the view toggle is renamed to
+  "Recommended | All" (was "Status | All").
+
+- Version bumped 1.0.12 → 1.0.13 in all four manifests.
+- Release notes written to release-notes/v1.0.13.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test
+  239/239, tsc clean, stress 275 checks / 0 failures,
+  tracker-core cargo 124 passing.
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 31 files landed as commit
+  a2d2f9778668a04dd3b3b87a9853a39303a5d559, every
+  pushed path sha-verified. models/ and the generated
+  CNN datasets (scripts/cnn/data, scripts/cnn/sprites)
+  were held out of the push and restored afterwards,
+  as in prior cycles.
+- Actions run 53218818334 succeeded end to end on the
+  first attempt, every step green, including Build and
+  sign (the shell live.rs changes compiled clean in
+  CI):
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53218818334
+- Release verified: v1.0.13, title "MapleStory Classic
+  Tracker v1.0.13" (no "(Tauri)"), assets latest.json
+  (1,137 B) + MapleStory.Classic.Tracker_1.0.13_x64-setup.exe
+  (7,841,323 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the
+  1.0.13 manifest with a non-empty signature (464
+  chars), and its installer URL (dotted GitHub-stored
+  name) returns HTTP 200 with the matching content
+  length (7,841,323).
+- Open items carried forward, unchanged: PP-OCR
+  feed-reader bundling decision, CNN panel-font
+  training, corpus growth toward the 500+ frame
+  certification target.

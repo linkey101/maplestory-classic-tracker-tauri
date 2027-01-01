@@ -747,3 +747,37 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 Just play as normal and report what the numbers do — the diagnostics log records which reader saw what, so anything odd can be traced.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.13 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.13; the Actions run
+(53218818334) succeeded end to end on the first attempt,
+all steps green, including Build and sign. This release
+removes session drops, monster detection, and the kills
+card (Finder drop tables unchanged), rebuilds the session
+graph, stops the stray badge warning from latching into
+the status line, and renames the Quest Helper view toggle
+to Recommended and All. The workflow read these notes
+from `release-notes/v1.0.13.json`; they are mirrored here
+as the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.13 makes the tracker simpler and smoother: session drops, monster detection, and the kills card are removed (the Finder is unchanged), the session graph now updates every few seconds with smooth motion, the status line no longer shows the stray level badge warning, and the Quest Helper view toggle is renamed to Recommended and All.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.13**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP and mesos per hour, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, every quest with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.13:**
+
+- **A simpler tracker.** Session drops, automatic monster detection, and the kills card are removed. Those numbers depended on reading item names and monster changes off the screen, and they were the least reliable part of the tracker, so they are gone. The session view is now just the solid core: current EXP, EXP gained, mesos picked up with your inventory balance, to level, and session time. The Finder keeps its full drop tables, unchanged.
+- **A smoother session graph.** The chart is rebuilt: it samples every few seconds even in quiet stretches, glides new points in instead of jumping, and draws smooth curves with a clean fill over a rolling 15-minute window.
+- **A quieter status line.** The status no longer shows the stray level badge warning while your EXP is reading fine. The badge check still runs and is still recorded in the diagnostics log; it just stays out of your way.
+- **Quest Helper toggle renamed.** The view toggle in Quest Helper is now labelled Recommended and All.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.
