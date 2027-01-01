@@ -982,3 +982,82 @@ completed and verified:
   runs every 300 ms, so a real pickup line is seen many times
   and this is unaffected in practice; the stricter rule is
   what keeps scenery fragments from ever crediting a meso.
+
+## Release v1.0.8 (Dec 31, 2026)
+
+Release step executed after the v1.0.8 workstream (preview
+counting so the cards tally before Start is pressed, the
+fixed bottom-right pickup region, inventory-delta meso
+accounting with feed cross-check, the meso display latency
+fix, scan level parity, and one plain vocabulary for meso
+scan notes) completed and verified:
+
+- Pre-release cleanup: the SetupPanel manual region dropdown
+  no longer offers 'pickup'. The pickup region is fixed now,
+  so a manual Set for it silently never applied. Pinned by a
+  new test in tests/release-108.test.ts; suites re-run green
+  after the cleanup.
+- Version bumped 1.0.7 → 1.0.8 in all four manifests
+  (package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+  frontend/src/version.ts). Suites re-run green on the bumped
+  tree before pushing: npm test 193/193, tsc clean, stress
+  265 checks / 0 failures, tracker-core cargo 91/91
+  (79 + 6 + 6).
+- Release notes written to release-notes/v1.0.8.json (short +
+  person-facing body covering counting that starts right
+  after Setup, the pickup feed read from its fixed bottom-
+  right spot and no longer scanned for, mesos counted from
+  inventory balance changes cross-checked against the feed,
+  the pickup display delay fix, and Setup verifying the
+  level properly). The `short` text contains no apostrophe,
+  per the v1.0.6 lesson.
+- Pushed via scripts/push-tauri-followup.py (dry run first):
+  16 files (the tracker-core changes in autoscan.rs, live.rs,
+  pickup.rs, reader.rs; the frontend changes in
+  SetupPanel.svelte, TrackerColumn.svelte, state.svelte.ts,
+  version.ts; the shell changes in src-tauri/src/live.rs; the
+  four-manifest bump; release-notes/v1.0.8.json; the release
+  test updates) landed as commit
+  bfbfc8b7c3b533cc90339c55c7c683b3af556526, every pushed path
+  sha-verified against the local tree.
+- Tag tauri-v1.0.8 created on that commit. Actions run
+  53069701121 succeeded end to end, every step green,
+  including Build and sign — so the shell Rust changes
+  (preview counting, MesoLedger totals in the snapshot and
+  the saved CSV, discrepancy logging), which cannot compile
+  on the Linux VM, compiled cleanly on Windows CI on the
+  first attempt; no fix or retag was needed:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53069701121
+- Release verified: v1.0.8, title "MapleStory Classic Tracker
+  v1.0.8" (no "(Tauri)"), body = the full person-facing notes,
+  assets latest.json (1,236 B) +
+  MapleStory.Classic.Tracker_1.0.8_x64-setup.exe (7,607,416 B)
+  + its .sig (460 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.8
+  manifest with a non-empty signature (460 chars), and its
+  installer URL (dotted GitHub-stored name) returns HTTP 200.
+- MesoLedger reconciliation rules (Bruno's design, shipped in
+  this release; implemented in crates/tracker-core/src/
+  pickup.rs): both sources run continuously. The red-box
+  feed's full meso lines credit provisionally the moment they
+  are confirmed. Every accepted inventory reading anchors a
+  window: the inventory delta across the window is compared
+  with the feed sum across the same window, and the committed
+  total advances by the delta when it is non-negative (the
+  delta is the authority: it catches lines the feed missed
+  and refutes lines the feed garbled). When the delta is
+  negative, spending contaminates it, so the committed total
+  advances by the feed sum instead and the spend itself is
+  never counted. Either way the window's provisional feed sum
+  is superseded, so no gain is ever counted twice, and any
+  disagreement is written to the diagnostics log as a
+  meso_discrepancy entry so accuracy is auditable. The first
+  accepted reading is a baseline and credits nothing itself;
+  feed credits made before it stand. An excluded (shop or
+  trade window) reading moves the anchor without crediting
+  anything, and that window's provisional feed sum is
+  discarded. Gap rule: there is no baseline reset when the
+  inventory becomes readable again after an unreadable gap;
+  the same reconciliation covers the gap window, the delta
+  across the gap is authoritative, the feed sum is the
+  cross-check, and each gain is credited exactly once.
