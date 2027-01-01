@@ -673,3 +673,36 @@ This build exists to try a new way of capturing the game screen. The current cap
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.11 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.11; the first Actions run
+(53204187457) failed at Build and sign on two wrong png
+0.17 API names in the recorder, fixed and retagged, and
+the second run (53204834249) succeeded end to end, all
+steps green, including Build and sign. This release
+carries the capture-switch fix (the 1.0.10 switch
+silently never applied), the recorder behaviour fixes,
+and the poison guard against bad readings. The workflow
+read these notes from `release-notes/v1.0.11.json`;
+they are mirrored here as the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.11 fixes three things: the Settings capture switch now really applies, so the new capture method can finally be tried for real; the frame recorder now always explains why it stopped, guards your disk space, and saves smaller frames; and a guard against bad readings stops one wrong percent from inflating your EXP or walking your level up on its own.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.11**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP/kills/mesos per hour, drops with NPC values, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, 48 quests with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is fixed in 1.0.11:**
+
+- **The capture switch in Settings now really applies.** In 1.0.10, choosing Windows Graphics Capture looked accepted but silently did nothing, so the app kept using the old capture method. That is fixed: the new capture method can now actually be tried, which is what the 1.0.10 test build was for.
+- **The frame recorder is better behaved.** When a recording stops it now says why, both in Settings and in the diagnostics log. It watches your free disk space and stops before filling the drive, the saved frame count matches the files on disk, frames take about 12 percent less space, and the limit is a stated 18,000 frames.
+- **Bad readings can no longer poison your numbers.** One wrong percent read could latch in, push the true readings away, and slowly walk the level up (all the way to a nonsense Lv 80) while inflating EXP gained. The tracker now only moves the level one step at a time on a true level crossing, ignores text that does not match the real EXP format, re-syncs itself to consistent readings, and repairs a wrong stored level by itself.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

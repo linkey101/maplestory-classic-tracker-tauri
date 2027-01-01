@@ -1259,3 +1259,80 @@ installer size confirms it: 7,699,705 B vs 1.0.9's
   WGC-vs-legacy A/B on identical mesos scenes, and every
   percentage gate, which needs the 500+ frame corpus the
   recorder now collects on BrunoPC.
+
+## Release v1.0.11 (Jan 1, 2027) — capture switch, recorder, and poison-guard fixes
+
+The three fixes Bruno's live 1.0.10 session exposed:
+
+- (a) The Settings capture switch silently failed in
+  1.0.10 (the command parameter name mismatch meant the
+  selection never reached the shell), so the app stayed on
+  the old capture even with Windows Graphics Capture
+  selected. The switch now applies, so the new capture can
+  really be tried.
+- (b) The frame recorder: every stop now gives a reason in
+  Settings and in reader-diagnostics.jsonl (recorder start
+  and stop are both logged, with the backend actually in
+  use; the folder suffix reflects the backend pinned at
+  record start), a free-disk-space guard stops a recording
+  before it can fill the drive, the reported frame count
+  matches the files on disk, frames are written at the
+  strongest lossless settings with the opaque-alpha drop
+  (about 12% smaller on Bruno's real corpus frame), and
+  the frame limit is a stated 18,000.
+- (c) The numbers poisoning: a single bad percent read
+  could latch, reject the true readings, accept garbled
+  text, and walk the level up to Lv 80 while inflating EXP
+  gained (Bruno's screenshot: Lv 80, CURRENT EXP 3,147 at
+  0.09% of 3,517,093, EXP gained 34,865). The guards now:
+  level moves only one step on a true crossing, garbled
+  text without the proper EXP format never counts, the
+  tracker re-syncs to consistent readings, and a wrong
+  stored level is repaired by the app itself
+  (persist_corrected_level in the shell live loop).
+
+- Version bumped 1.0.10 → 1.0.11 in all four manifests.
+- Release notes written to release-notes/v1.0.11.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test 203/203,
+  tsc clean, stress 265 checks / 0 failures, tracker-core
+  cargo 119 passing.
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 23 files (the two fix batches, the
+  four-manifest bump, release-notes/v1.0.11.json) landed
+  as commit e56ea77cdb3e6e7e89cc7edf557c671c01979692,
+  every pushed path sha-verified. models/ and the
+  generated CNN datasets were held out of the push and
+  restored afterwards, as in the 1.0.10 cycle.
+- FIRST Actions run 53204187457 FAILED at Build and sign:
+  rustc E0433/E0599 in src-tauri/src/recorder.rs — the
+  new write_png used png 0.18-style names
+  (png::Compression::High, png::Filter::Adaptive) that do
+  not exist in the locked png 0.17.16. Corrected to
+  png::Compression::Best and
+  set_adaptive_filter(png::AdaptiveFilterType::Adaptive),
+  verified against the vendored 0.17.16 source and with a
+  standalone probe crate exercising the exact calls. The
+  recorder source test had pinned the wrong names and was
+  corrected to pin the real API. Fix landed as commit
+  042ec468f41108543f32ea2274f0e780e9889dd3 (2 files,
+  sha-verified); suites re-run green (npm 203/203, stress
+  265/0). Tag tauri-v1.0.11 was deleted and recreated on
+  the fix commit.
+- Second Actions run 53204834249 succeeded end to end,
+  every step green, including Build and sign, Generate
+  latest.json, Publish, and Upload assets:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53204834249
+- Release verified: v1.0.11, title "MapleStory Classic
+  Tracker v1.0.11" (no "(Tauri)"), assets latest.json
+  (1,154 B) + MapleStory.Classic.Tracker_1.0.11_x64-setup.exe
+  (7,720,877 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.11
+  manifest with a non-empty signature (464 chars), and
+  its installer URL (dotted GitHub-stored name) returns
+  HTTP 200 with the matching content length (7,720,877).
+- Next proof is Bruno's, unchanged from the 1.0.10 entry:
+  with the switch fixed, WGC can now actually run against
+  the elevated game; the corpus gates still wait on
+  recorded frames.
