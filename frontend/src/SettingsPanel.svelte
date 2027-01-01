@@ -5,7 +5,7 @@
   // settings are trimmed from the Tauri app on purpose (their
   // config keys still round-trip untouched).
   import { cfg, persistConfig, ui } from './state.svelte';
-  import { inTauri, setAlwaysOnTop } from './tauri';
+  import { inTauri, invoke, setAlwaysOnTop } from './tauri';
   import { checkForUpdates } from './updater';
   import { APP_VERSION } from './version';
   import Icon from './Icon.svelte';
@@ -31,6 +31,56 @@
     cfg.value.fields[key] = value;
     persistConfig();
     savedNote = 'Saved';
+  }
+
+  // Capture (2027-01-01 programme): backend switch
+  // for the WGC-vs-legacy A/B and the frame recorder that
+  // collects the evaluation corpus on this PC. New-pipeline only;
+  // the default stays on the legacy backend until WGC proves
+  // itself against the real game window.
+  let captureBackend = $state('legacy');
+  let recorderNote = $state('');
+  let recording = $state(false);
+
+  async function loadCaptureState() {
+    if (!inTauri()) return;
+    try {
+      const state = await invoke<{ backend: string }>('capture_backend_get');
+      captureBackend = state.backend;
+      const status = await invoke<{ running: boolean; frames: number }>('recorder_status');
+      recording = status.running;
+      if (status.running) recorderNote = 'Recording: ' + status.frames + ' frames';
+    } catch {
+      // Older shell without these commands: stay silent.
+    }
+  }
+  void loadCaptureState();
+
+  async function setCaptureBackend(backend: string) {
+    captureBackend = backend;
+    if (!inTauri()) return;
+    try {
+      await invoke('capture_backend_set', { backend });
+    } catch (e) {
+      recorderNote = 'Backend switch failed: ' + e;
+    }
+  }
+
+  async function toggleRecorder() {
+    if (!inTauri()) return;
+    try {
+      if (recording) {
+        const done = await invoke<{ frames: number; dir: string }>('recorder_stop');
+        recording = false;
+        recorderNote = 'Saved ' + done.frames + ' frames to ' + done.dir;
+      } else {
+        const started = await invoke<{ dir: string }>('recorder_start', { backend: captureBackend });
+        recording = true;
+        recorderNote = 'Recording to ' + started.dir;
+      }
+    } catch (e) {
+      recorderNote = 'Recorder: ' + e;
+    }
   }
 </script>
 
@@ -66,6 +116,22 @@
       {:else if ui.update.status === 'error'}<span class="muted">{ui.update.message}</span>{/if}
     </div>
     <div class="muted version">Version {APP_VERSION}</div>
+  </div>
+
+  <div class="group">
+    <div class="card-label">Capture</div>
+    <div class="row">
+      <label>Backend
+        <select value={captureBackend} onchange={e => void setCaptureBackend(e.currentTarget.value)}>
+          <option value="legacy">Legacy (PrintWindow)</option>
+          <option value="wgc">Windows Graphics Capture</option>
+        </select></label>
+    </div>
+    <div class="row">
+      <button class="btn" onclick={() => void toggleRecorder()}>
+        {recording ? 'Stop recording' : 'Record frames'}</button>
+      {#if recorderNote}<span class="muted">{recorderNote}</span>{/if}
+    </div>
   </div>
 
   <div class="group">

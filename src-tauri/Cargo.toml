@@ -1,6 +1,6 @@
 [package]
 name = "maplestory-classic-tracker-tauri"
-version = "1.0.9"
+version = "1.0.10"
 edition = "2021"
 description = "Tauri/Rust version of the MapleStory Classic Tracker. Personal use, not for sale."
 license = "LicenseRef-Personal"
@@ -17,3 +17,8 @@ tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracker-core = { path = "../crates/tracker-core" }
+# Frame recorder PNG output (programme stage 1).
+png = "0.17"
+# Windows Graphics Capture backend (programme stage 1).
+[target.'cfg(windows)'.dependencies]
+windows-capture = "2"

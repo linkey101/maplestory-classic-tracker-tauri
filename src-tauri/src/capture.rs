@@ -1,11 +1,75 @@
-//! Windows window capture for shadow mode: PrintWindow
-//! (PW_RENDERFULLCONTENT, occlusion-proof, as Python v0.9.19) with a
-//! validated BitBlt screen-grab fallback. Raw user32/gdi32 FFI, no
-//! extra crates. Read-only pixels: no process memory, no input, and
-//! regions are chosen by the caller (never HP/MP).
+//! Windows window capture. Two backends behind one entry point
+//! (`capture_window`), switchable at runtime for the programme's
+//! A/B comparison (research report 2027-01-01, §7 step 1):
+//!
+//! - `legacy`: PrintWindow (PW_RENDERFULLCONTENT) with a validated
+//!   BitBlt screen-grab fallback — the v1.0.x path, raw user32/gdi32
+//!   FFI, no extra crates.
+//! - `wgc`: Windows Graphics Capture (see wgc.rs), the researched
+//!   replacement. The default stays `legacy` until the WGC path
+//!   has proven itself on BrunoPC (stage-1 gate); the frame
+//!   recorder is how that proof gets collected.
+//!
+//! Read-only pixels: no process memory, no input, and regions are
+//! chosen by the caller (never HP/MP).
 
+use std::sync::atomic::{AtomicU8, Ordering};
 use tracker_core::reader::{frame_is_usable, is_game_window_title};
 use tracker_core::Frame;
+
+/// Capture backend selector. Persisted as the `capture_backend`
+/// config string ("legacy" | "wgc"); the default is Legacy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureBackend {
+    Legacy,
+    Wgc,
+}
+
+static BACKEND: AtomicU8 = AtomicU8::new(0); // 0 = Legacy, 1 = Wgc
+
+pub fn capture_backend() -> CaptureBackend {
+    match BACKEND.load(Ordering::Relaxed) {
+        1 => CaptureBackend::Wgc,
+        _ => CaptureBackend::Legacy,
+    }
+}
+
+pub fn capture_backend_name() -> &'static str {
+    match capture_backend() {
+        CaptureBackend::Legacy => "legacy",
+        CaptureBackend::Wgc => "wgc",
+    }
+}
+
+pub fn set_capture_backend(backend: CaptureBackend) {
+    BACKEND.store(
+        match backend {
+            CaptureBackend::Legacy => 0,
+            CaptureBackend::Wgc => 1,
+        },
+        Ordering::Relaxed,
+    );
+    if backend == CaptureBackend::Legacy {
+        crate::wgc::stop_session();
+    }
+}
+
+pub fn backend_from_name(name: &str) -> CaptureBackend {
+    match name {
+        "wgc" => CaptureBackend::Wgc,
+        _ => CaptureBackend::Legacy,
+    }
+}
+
+/// Capture the game window with the active backend. The returned
+/// label names the path that produced the frame ("WGC",
+/// "PrintWindow", "screen grab") for the diagnostics log.
+pub fn capture_window(win: &GameWindow) -> Result<(Frame, &'static str), String> {
+    match capture_backend() {
+        CaptureBackend::Legacy => capture_window_legacy(win),
+        CaptureBackend::Wgc => crate::wgc::capture_latest(win),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct GameWindow {
@@ -20,7 +84,7 @@ pub fn find_game_window() -> Option<GameWindow> {
 }
 
 #[cfg(not(windows))]
-pub fn capture_window(_win: &GameWindow) -> Result<(Frame, &'static str), String> {
+pub fn capture_window_legacy(_win: &GameWindow) -> Result<(Frame, &'static str), String> {
     Err("screen capture is Windows-only; shadow mode runs on BrunoPC".into())
 }
 
@@ -209,7 +273,7 @@ mod win {
         }
     }
 
-    pub fn capture_window(win: &GameWindow) -> Result<(Frame, &'static str), String> {
+    pub fn capture_window_legacy(win: &GameWindow) -> Result<(Frame, &'static str), String> {
         if let Some(frame) = printwindow_capture(win) {
             if frame_is_usable(&frame) {
                 return Ok((frame, "PrintWindow"));
@@ -225,4 +289,4 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{capture_window, find_game_window};
+pub use win::{capture_window_legacy, find_game_window};

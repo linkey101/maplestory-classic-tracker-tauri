@@ -8,9 +8,11 @@
 mod capture;
 mod config;
 mod live;
+mod recorder;
 mod selfcheck;
 mod sessions;
 mod shadow;
+mod wgc;
 
 use serde::Serialize;
 use shadow::ShadowReading;
@@ -106,6 +108,10 @@ struct AppState {
     /// Report of the automatic first-run migration, when one
     /// ran at startup (Setup shows it; see sessions.rs).
     migration: Mutex<Option<tracker_core::migration::MigrationReport>>,
+    /// Frame recorder (programme stage 1): the active recording
+    /// session, if any, plus its run flag for the worker thread.
+    recorder: Arc<Mutex<Option<recorder::Recorder>>>,
+    recorder_running: Arc<AtomicBool>,
 }
 
 #[tauri::command]
@@ -308,6 +314,117 @@ fn live_debug_snapshot(
     live::debug_snapshot(&app, &state.live)
 }
 
+/// Programme stage 1: the active capture backend ("legacy" |
+/// "wgc"). Switching persists to the config file so the A/B choice
+/// survives restarts; the default is legacy until WGC has proven
+/// itself on BrunoPC.
+#[tauri::command]
+fn capture_backend_get() -> String {
+    capture::capture_backend_name().to_string()
+}
+
+#[tauri::command]
+fn capture_backend_set(app: tauri::AppHandle, name: String) -> Result<String, String> {
+    let backend = capture::backend_from_name(&name);
+    capture::set_capture_backend(backend);
+    let mut cfg = config::load(&app);
+    cfg["settings"]["capture_backend"] = serde_json::json!(capture::capture_backend_name());
+    config::save(&app, &cfg)?;
+    Ok(capture::capture_backend_name().to_string())
+}
+
+#[derive(Serialize)]
+struct RecorderStatus {
+    recording: bool,
+    frames: u32,
+    session_id: String,
+    dir: String,
+}
+
+/// Start the frame recorder: a worker that captures the game
+/// window with the active backend at ~5 fps and writes full
+/// frames + a JSONL index into `recordings/` in the app data dir,
+/// for corpus collection (programme stages 1-2). Recording is
+/// capture-only, exactly like the tracker itself.
+#[tauri::command]
+fn recorder_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    use tauri::Manager;
+    if state.recorder_running.load(Ordering::Relaxed) {
+        return Err("recorder already running".into());
+    }
+    let win = capture::find_game_window()
+        .ok_or_else(|| "game window not found".to_string())?;
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let backend = capture::capture_backend_name();
+    let rec = recorder::Recorder::start(&base, backend, &win.title)?;
+    let session_id = rec.session_id().to_string();
+    *state.recorder.lock().unwrap() = Some(rec);
+    state.recorder_running.store(true, Ordering::Relaxed);
+    let running = state.recorder_running.clone();
+    let slot = state.recorder.clone();
+    std::thread::spawn(move || {
+        while running.load(Ordering::Relaxed) {
+            let started = std::time::Instant::now();
+            if let Some(win) = capture::find_game_window() {
+                if let Ok((frame, source)) = capture::capture_window(&win) {
+                    if let Ok(mut guard) = slot.lock() {
+                        if let Some(rec) = guard.as_mut() {
+                            match rec.record(&frame, source) {
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    // Session cap reached.
+                                    running.store(false, Ordering::Relaxed);
+                                }
+                                Err(_) => {}
+                            }
+                        }
+                    }
+                }
+            }
+            let elapsed = started.elapsed();
+            if elapsed < Duration::from_millis(200) {
+                std::thread::sleep(Duration::from_millis(200) - elapsed);
+            }
+        }
+    });
+    Ok(session_id)
+}
+
+#[tauri::command]
+fn recorder_stop(state: tauri::State<'_, AppState>) -> String {
+    state.recorder_running.store(false, Ordering::Relaxed);
+    match state.recorder.lock().unwrap().take() {
+        Some(rec) => format!(
+            "recorded {} frames to {}",
+            rec.count,
+            rec.dir().display()
+        ),
+        None => "recorder was not running".into(),
+    }
+}
+
+#[tauri::command]
+fn recorder_status(state: tauri::State<'_, AppState>) -> RecorderStatus {
+    let recording = state.recorder_running.load(Ordering::Relaxed);
+    match state.recorder.lock().unwrap().as_ref() {
+        Some(rec) => RecorderStatus {
+            recording,
+            frames: rec.count,
+            session_id: rec.session_id().to_string(),
+            dir: rec.dir().display().to_string(),
+        },
+        None => RecorderStatus {
+            recording: false,
+            frames: 0,
+            session_id: String::new(),
+            dir: String::new(),
+        },
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Process plugin backs the updater's restart-to-finish
@@ -332,6 +449,13 @@ pub fn run() {
                 if let Ok(mut slot) = app.state::<AppState>().migration.lock() {
                     *slot = Some(report);
                 }
+            }
+            // Programme stage 1: apply the persisted capture
+            // backend (defaults to legacy; WGC is opt-in until it
+            // has proven itself on BrunoPC).
+            let cfg = config::load(app.handle());
+            if let Some(name) = cfg["settings"]["capture_backend"].as_str() {
+                capture::set_capture_backend(capture::backend_from_name(name));
             }
             Ok(())
         })
@@ -358,6 +482,11 @@ pub fn run() {
             migration_report,
             auto_scan,
             live_debug_snapshot,
+            capture_backend_get,
+            capture_backend_set,
+            recorder_start,
+            recorder_stop,
+            recorder_status,
             runtime_check,
             config_load,
             config_save

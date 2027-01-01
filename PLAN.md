@@ -1125,3 +1125,73 @@ verified:
   level is ever fabricated from a badge alone. Bar-fill
   cross-check errors measured in Rust: max 0.24
   percentage points against a ±2.5 point tolerance.
+
+## 2027-01-01 (later) — the reader line scrapped; the researched pipeline programme
+
+Bruno's decision (Jan 1, 2027, after v1.0.9 still failed live
+on mesos): **the entire v1.0.2–v1.0.9 reader line is retired**
+— live region discovery, the Setup flow, saved regions, and
+the font-matched/template reader as the primary recogniser.
+v1.0.9 stays the last shipped release (its guide/finder UI is
+unaffected). The Setup panel in the v1.0.9 UI is deprecated
+and slated for removal when the new pipeline ships.
+
+The replacement is the pipeline from the commissioned
+research (~/workspace/research_notes/
+maplestory-screen-reading-methods-20270101-1847/report.md),
+implemented as a staged, gated programme (no release, no
+version bump):
+
+- Stage 1 (shell): Windows Graphics Capture behind a
+  `capture_backend` setting (legacy PrintWindow kept for A/B),
+  via src-tauri/src/wgc.rs; a frame recorder
+  (src-tauri/src/recorder.rs, commands recorder_start/stop/
+  status) that saves full frames + timestamps under app data
+  `recordings/` so a real corpus can be collected on BrunoPC.
+  Windows-target compile verified via a standalone probe
+  crate (the src-tauri crate itself cannot fully compile on
+  this Linux VM — pre-existing ring/MSVC limitation). UNPROVEN
+  until Bruno runs it: WGC against the elevated game, WGC
+  yellow-border behaviour, occlusion behaviour.
+- Stage 2 (corpus): corpus/v1 — 14 labelled frames (EXP,
+  percent, level, mesos, feed lines) assembled from every
+  usable capture on disk, with sources and truth provenance.
+  Honest count 14 of the 500+ target; the recorder is how the
+  rest is collected. labels.jsonl carries an anchor_present
+  flag per frame.
+- Stage 3 (anchor): crates/tracker-core/src/anchor.rs —
+  CASH SHOP / MENU / SHORT CUT button-cluster template,
+  coarse-to-fine NCC over 5 scales, all ROIs derived (EXP
+  line, LV badge, bar strip, fixed feed box). Corpus: found
+  2/2 where present, 0 false positives on 12 absent frames.
+  The >=99% gate is NOT certifiable on 14 frames.
+- Stage 4 (digits): crates/tracker-core/src/cnn.rs (pure-Rust
+  MSCN1 inference for the tiny CNN; format and cell rule in
+  scripts/cnn/README.md) + digits.rs (segmentation, CNN
+  primary, max-over-shift NCC fallback on the extracted
+  sprites, '?' poisoning so gates reject). Training runs
+  offline on synthetic composites (scripts/cnn/). Corpus
+  head-to-head via examples/corpus_eval.rs: retired reader
+  EXP 5 exact / 2 rejected / 0 accepted-wrong on 7 labelled
+  frames; the new reader's numbers depend on the trained
+  weights and are reported in bench/ with the weights used.
+- Stage 5 (feed): feedocr.rs — ItemNameRecognizer trait (the
+  PP-OCRv5 recogniser-only seam, behind the future `ppocr`
+  feature) + DictionaryResolver (exact, game-truncation
+  prefix, and KnownItems::canonical at >=0.85; unresolved
+  names are dropped, never guessed). Deterministic meso/EXP
+  feed parsing unchanged. Corpus: 2/2 labelled lines
+  parsed/resolved, 0 wrong-accepted.
+- Stage 6 (mesos): mesopanel.rs — per-open panel anchoring
+  via find_meso_box, shop-window exclusion, bright-panel and
+  occlusion (oversized merged component) rejection, and a
+  two-recogniser agreement gate (new digit pipeline vs the
+  legacy scan's value; disagreement rejects). Corpus: 3
+  exact / 2 rejected / 0 accepted-wrong on 5 labelled frames
+  (placeholder-CNN run; see bench/).
+
+Gate discipline: accepted-wrong stays 0 everywhere it was
+measured; where the corpus is too small to certify a
+threshold, this plan says so instead of claiming it. No
+release is cut from this programme until the BrunoPC stages
+(WGC proof + a recorded 500+ frame corpus) exist.

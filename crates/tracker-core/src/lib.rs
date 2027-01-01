@@ -3,16 +3,23 @@
 //! input, and never reads HP/MP. Capture/OCR plug in behind
 //! [`CaptureSource`] later (see ARCHITECTURE.md).
 
+pub mod anchor;
 pub mod autoscan;
+pub mod cnn;
 pub mod detector;
+pub mod digits;
 pub mod exp_tracker;
+pub mod feedocr;
 pub mod fontglyphs;
 pub mod gate;
 pub mod levelmath;
 pub mod live;
+pub mod mesopanel;
 pub mod migration;
 pub mod ocr_parse;
 pub mod pickup;
+#[cfg(feature = "ppocr")]
+pub mod ppocr;
 pub mod reader;
 pub mod session;
 pub mod templates;

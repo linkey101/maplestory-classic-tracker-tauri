@@ -16,6 +16,11 @@ const STRING_DEFAULTS: &[(&str, &str)] = &[
     ("kill_mode", "Estimated from monster EXP"),
     ("guide_build", "il-standard"),
     ("goal_type", "Off"),
+    // Programme stage 1: capture backend A/B switch
+    // ("legacy" = PrintWindow/BitBlt, "wgc" = Windows Graphics
+    // Capture). Default stays legacy until WGC proves itself on
+    // BrunoPC; see capture.rs.
+    ("capture_backend", "legacy"),
     ("ui_size_mode", "Default"),
     ("compact_shape", "Square"),
 ];
