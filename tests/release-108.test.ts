@@ -31,12 +31,12 @@ test('1.0.8 preview: the Rust preview snapshot carries the counting fields', () 
   // disagree in method.
   assert.ok(live.includes('snapshot_from_engine(&mut engine, now, outcome.level_up)'),
     'preview does not reuse snapshot_from_engine');
-  // Engine setup parity: detector monsters are applied in
-  // BOTH workers (session start and preview start).
-  const parity = live.split('engine.set_detector_monsters(data.detector_monsters.clone());').length - 1;
-  assert.equal(parity, 2, 'detector monsters not applied in both workers');
-  assert.ok(live.includes('engine.set_manual_monster(&field_text(&cfg, "monster"), saved_exp);'),
-    'manual monster override missing from a worker');
+  // Jan 1, 2027 removal: the detector setup parity asserts
+  // that used to sit here are gone with the detector itself;
+  // neither worker applies detector monsters or a saved
+  // manual monster any more.
+  assert.ok(!live.includes('set_detector_monsters'), 'detector setup is back in the shell');
+  assert.ok(!live.includes('set_manual_monster'), 'manual monster restore is back in the shell');
 });
 
 test('1.0.8 preview: the frontend renders counting + the state line', () => {

@@ -34,12 +34,14 @@ test('session rates and ETA', () => {
   s.readExp(5807, 52.60); s.readExp(6807, 61.66);
   s.addPickup({ kind: 'meso', qty: 500 });
   s.activeMs = 1_800_000;
-  const st = s.stats(Date.now(), 26);
+  const st = s.stats(Date.now());
   assert.equal(st.gained, 1000);
   assert.equal(st.expPerHour, 2000);
   assert.equal(st.mesosPerHour, 1000);
-  assert.equal(st.kills, 38);
   assert.equal(st.remaining, expNeeded(17) - 6807);
+  // Kill accounting is gone (Jan 1, 2027 removal): the stats
+  // carry no kills fields at all.
+  assert.ok(!('kills' in st) && !('killsToLevel' in st), 'stats still carry kills');
 });
 
 test('map zoom anchors at cursor and clamps 1x-4x', () => {

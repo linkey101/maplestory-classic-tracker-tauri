@@ -12,7 +12,7 @@
 
 use crate::levelmath::{sequence_quick_ratio, sequence_ratio};
 use regex::Regex;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::LazyLock;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -585,30 +585,93 @@ pub fn parse_pickup_text(known: &KnownItems, text: &str) -> Vec<PickupEvent> {
     events
 }
 
+/// Meso-only feed parse (Jan 1, 2027 removal): the session
+/// no longer tracks item drops, so the live paths parse the
+/// feed for MESO lines only — the MesoLedger cross-check is
+/// their one remaining consumer. This is exactly the meso
+/// branch of `parse_pickup_line` (same signals, same amount
+/// rules, same full-line gate capping fuzzy fragments at 0.5
+/// confidence) with the item patterns never attempted: no
+/// item-name matching runs per poll at all. Item and EXP
+/// lines parse to nothing here.
+pub fn parse_meso_line(line: &str) -> Option<PickupEvent> {
+    let raw = line.trim();
+    if raw.is_empty() || raw.contains(':') || raw.contains('：') {
+        return None;
+    }
+    let (has_meso, has_exp, gained_like, received_like) = segment_signals(raw);
+    if has_meso && has_exp {
+        return None;
+    }
+    if !has_meso {
+        return None;
+    }
+    let (amount, amount_closed) = amount_details(raw);
+    if !(gained_like || received_like || amount.is_some()) {
+        return None;
+    }
+    let amount = amount?;
+    if amount >= 10_000_000 {
+        return None;
+    }
+    let mut ev = PickupEvent::new("meso", amount);
+    ev.raw = raw.to_string();
+    ev.confidence = if gained_like { 0.9 } else { 0.7 };
+    ev.closed = amount_closed;
+    // The full-line gate, identical to parse_pickup_line:
+    // fragments are capped below the strong-line threshold
+    // and must be seen again before they can credit.
+    if !is_full_meso_line(raw) {
+        ev.confidence = ev.confidence.min(0.5);
+    }
+    Some(ev)
+}
+
+/// `parse_pickup_text` for the meso-only paths: lines, then
+/// " | " segments, with the same frame-verification rule —
+/// a full gained-mesos line anywhere in the text proves the
+/// text is a pickup feed and restores fuzzy fragments to
+/// their uncapped confidence.
+pub fn parse_meso_feed_text(text: &str) -> Vec<PickupEvent> {
+    let mut events = Vec::new();
+    for line in text.lines() {
+        for segment in line.split(" | ") {
+            if let Some(event) = parse_meso_line(segment) {
+                events.push(event);
+            }
+        }
+    }
+    let feed_proven = events.iter().any(|e| is_full_meso_line(&e.raw));
+    if feed_proven {
+        for event in &mut events {
+            if !is_full_meso_line(&event.raw) {
+                // Restore the uncapped Python confidence.
+                let (_, _, gained_like, _) = segment_signals(&event.raw);
+                event.confidence = if gained_like { 0.9 } else { 0.7 };
+            }
+        }
+    }
+    events
+}
+
 // ------------------------------------------------------------ PickupTotals
 
 /// Session totals from confirmed pickup events (Python
 /// `PickupTotals`). EXP here counts pickup EXP LINES only; the
-/// headline EXP gained never comes from this struct.
+/// headline EXP gained never comes from this struct. Since
+/// the Jan 1, 2027 removal the live feed paths credit meso
+/// events only (items are no longer tracked), so the totals
+/// carry no item counter.
 #[derive(Debug, Default, Clone)]
 pub struct PickupTotals {
     pub meso_total: i64,
     pub exp_total: i64,
     pub exp_events: u64,
-    pub items: BTreeMap<String, i64>,
-    pub last_drop_name: String,
-    pub last_drop_qty: i64,
-    seq: u64,
-    last_seen: HashMap<String, u64>,
 }
 
 impl PickupTotals {
     pub fn reset(&mut self) {
         *self = PickupTotals::default();
-    }
-
-    pub fn total_items(&self) -> i64 {
-        self.items.values().sum()
     }
 
     pub fn apply(&mut self, event: &PickupEvent) -> bool {
@@ -620,35 +683,9 @@ impl PickupTotals {
                     self.exp_events += 1;
                 }
             }
-            "item" if !event.name.is_empty() => {
-                let entry = self.items.entry(event.name.clone()).or_insert(0);
-                *entry += event.amount;
-                if *entry <= 0 {
-                    self.items.remove(&event.name);
-                }
-                if !event.is_adjustment {
-                    self.seq += 1;
-                    self.last_seen.insert(event.name.clone(), self.seq);
-                    self.last_drop_name = event.name.clone();
-                    self.last_drop_qty = event.amount;
-                }
-            }
             _ => return false,
         }
         true
-    }
-
-    /// Top drops by count, most recently picked up first on ties.
-    pub fn sorted_drops(&self, limit: usize) -> Vec<(String, i64)> {
-        let mut ranked: Vec<(String, i64)> =
-            self.items.iter().map(|(k, v)| (k.clone(), *v)).collect();
-        ranked.sort_by(|a, b| {
-            (a.1, self.last_seen.get(&a.0).copied().unwrap_or(0))
-                .cmp(&(b.1, self.last_seen.get(&b.0).copied().unwrap_or(0)))
-                .reverse()
-        });
-        ranked.truncate(limit);
-        ranked
     }
 }
 
@@ -1470,33 +1507,71 @@ mod tests {
         }
         assert_eq!(totals.meso_total, 20 + 22 + 21 + 900);
         // Item + EXP occurrences dedupe, then re-count after expiry.
+        // (PickupTotals no longer counts items — the session
+        // dropped drop tracking Jan 1, 2027 — so the item side
+        // is asserted on the credited events themselves.)
         let mut tracker = FrameLineTracker::default();
         let mut totals = PickupTotals::default();
+        let mut item_credits = 0u64;
         for now in [0.0, 0.7, 1.4] {
             for ev in tracker.update(
                 &parse_pickup_text(&k, "Leaf x1 earned. (Etc)\nYou received EXP (+26)"),
                 Some(now),
                 false,
             ) {
+                if ev.kind == "item" {
+                    item_credits += 1;
+                }
                 totals.apply(&ev);
             }
         }
-        assert_eq!(totals.total_items(), 1);
+        assert_eq!(item_credits, 1);
         assert_eq!(totals.exp_events, 1);
         for ev in tracker.update(
             &parse_pickup_text(&k, "Leaf x1 earned. (Etc)\nYou received EXP (+26)"),
             Some(5.0),
             false,
         ) {
+            if ev.kind == "item" {
+                item_credits += 1;
+            }
             totals.apply(&ev);
         }
-        assert_eq!(totals.total_items(), 2);
+        assert_eq!(item_credits, 2);
         assert_eq!(totals.exp_events, 2);
         // Amount digit repair + unclosed flag (Python asserts).
         let ev = parse_pickup_line(&k, "You have gained mesos (+3s)").unwrap();
         assert_eq!((ev.amount, ev.closed), (35, true));
         let ev = parse_pickup_line(&k, "YOU have gained mesos (+334").unwrap();
         assert_eq!((ev.amount, ev.closed), (334, false));
+    }
+
+    #[test]
+    fn meso_only_parse_ignores_items_and_exp() {
+        // The live feed paths parse meso lines only (Jan 1,
+        // 2027 removal): item and EXP lines produce nothing,
+        // and the meso events match parse_pickup_line's meso
+        // branch exactly, full-line gate included.
+        let k = KnownItems::new(&["Leaf".to_string()]);
+        let line = "You have gained mesos (+24)";
+        let full = parse_pickup_line(&k, line).unwrap();
+        let meso = parse_meso_line(line).unwrap();
+        assert_eq!((meso.kind, meso.amount, meso.confidence, meso.closed),
+                   (full.kind, full.amount, full.confidence, full.closed));
+        assert_eq!(parse_meso_line("Leaf x1 earned. (Etc)"), None);
+        assert_eq!(parse_meso_line("You received EXP (+26)"), None);
+        assert_eq!(parse_meso_line("You gained mesos and EXP (+24)"), None);
+        // A fuzzy fragment stays capped below the strong-line
+        // threshold until the same text proves it is a feed.
+        let frag = parse_meso_line("mesos +19").unwrap();
+        assert!(frag.confidence <= 0.5, "fragment uncapped: {}", frag.confidence);
+        let events = parse_meso_feed_text(
+            "Leaf x1 earned. (Etc)\nYou have gained mesos (+19)\nmesos +19",
+        );
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| e.kind == "meso"));
+        assert!(events.iter().all(|e| e.confidence > 0.5),
+                "feed proof must restore the fragment: {events:?}");
     }
 
     #[test]
@@ -1563,6 +1638,11 @@ mod tests {
         let known = KnownItems::new(&[]);
         let mut tracker = FrameLineTracker::default();
         let mut totals = PickupTotals::default();
+        // Item credits are counted off the credited events:
+        // PickupTotals carries no item counter since the
+        // session dropped drop tracking (Jan 1, 2027).
+        let mut item_credits: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::new();
         let frames = [
             "Orange Mushroom Cap x1 earned. (Etc)\nYou have gained mesos (+19)",
             "Orange Mushroorn Cap x1 earned. (Etc)\nYou have gained mesos (+19)",
@@ -1573,14 +1653,17 @@ mod tests {
             let events = parse_pickup_text(&known, text);
             let credited = tracker.update(&events, Some(i as f64 * 0.7), false);
             for ev in &credited {
+                if ev.kind == "item" {
+                    *item_credits.entry(ev.name.clone()).or_insert(0) += ev.amount;
+                }
                 totals.apply(ev);
             }
         }
-        assert_eq!(totals.items.get("Orange Mushroom Cap"), Some(&1));
-        assert_eq!(totals.items.get("Red Potion"), Some(&1));
+        assert_eq!(item_credits.get("Orange Mushroom Cap"), Some(&1));
+        assert_eq!(item_credits.get("Red Potion"), Some(&1));
         assert_eq!(totals.meso_total, 19, "one physical meso line, one credit");
-        assert!(!totals.items.contains_key("Leaf"));
-        assert!(!totals.items.contains_key("Lemon"));
+        assert!(!item_credits.contains_key("Leaf"));
+        assert!(!item_credits.contains_key("Lemon"));
     }
 
     #[test]

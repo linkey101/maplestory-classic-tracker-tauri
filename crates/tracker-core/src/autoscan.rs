@@ -22,7 +22,7 @@ use crate::levelmath::{
     py_round, sequence_ratio,
 };
 use crate::ocr_parse::{parse_exp_text, parse_level_text};
-use crate::pickup::{parse_pickup_text, KnownItems, MesoInventoryTracker, PickupEvent};
+use crate::pickup::{parse_meso_feed_text, parse_pickup_text, KnownItems, MesoInventoryTracker, PickupEvent};
 use crate::reader::{
     discovery_regions, find_exp_bar, frame_from, meso_scan, read_exp_render, region_to_relative,
 };
@@ -1049,6 +1049,56 @@ pub fn read_pickup_image(
      -> bool {
         for text in texts {
             let events = parse_pickup_text(known, &text);
+            if events.len() > best_events.len() {
+                *best_events = events;
+                *best_raw = text.clone();
+            } else if best_events.is_empty() && text.len() > best_raw.len() {
+                *best_raw = text.clone();
+            }
+            let clean: Vec<&PickupEvent> = best_events
+                .iter()
+                .filter(|e| e.confidence >= 0.9 && e.closed)
+                .collect();
+            if clean.len() >= 2 {
+                return true;
+            }
+            if clean.len() == 1 && best_events.len() == 1
+                && text.lines().filter(|ln| !ln.trim().is_empty()).count() <= 2
+            {
+                return true;
+            }
+        }
+        false
+    };
+    if consider(ocr.texts(frame, 6, usize::MAX), &mut best_events, &mut best_raw) {
+        return (best_events, best_raw);
+    }
+    if best_events.is_empty() {
+        consider(ocr.texts(frame, 11, usize::MAX), &mut best_events, &mut best_raw);
+    }
+    (best_events, best_raw)
+}
+
+/// Meso-only feed read for the live fallback path (Jan 1,
+/// 2027 removal): the same OCR sweep and early-exit shape as
+/// read_pickup_image, but only meso lines are parsed out of
+/// the text (pickup::parse_meso_feed_text). Item and EXP
+/// lines are never extracted, so no per-poll work goes into
+/// item-name matching the session no longer tracks; the
+/// Setup scan keeps the full read_pickup_image above, where
+/// proving the feed exists benefits from every line kind.
+pub fn read_meso_feed_image(
+    ocr: &dyn OcrProvider,
+    frame: &Frame,
+) -> (Vec<PickupEvent>, String) {
+    let mut best_events: Vec<PickupEvent> = Vec::new();
+    let mut best_raw = String::new();
+    let consider = |texts: Vec<String>,
+                    best_events: &mut Vec<PickupEvent>,
+                    best_raw: &mut String|
+     -> bool {
+        for text in texts {
+            let events = parse_meso_feed_text(&text);
             if events.len() > best_events.len() {
                 *best_events = events;
                 *best_raw = text.clone();

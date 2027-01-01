@@ -6,14 +6,14 @@
 //! reads the EXP line under the EXP-table percent gate, the
 //! anchored panel reader (mesopanel.rs) reads inventory mesos
 //! when the panel is cleanly open, and the pickup feed is read
-//! from the FIXED bottom-right box with item names decided by
-//! the dictionary resolver (feedocr.rs): the recogniser behind
-//! the `ItemNameRecognizer` trait proposes raw strings (the
-//! shell's OCR provider in this build; PP-OCR stays behind its
-//! feature, unbundled), the deterministic parser handles the
-//! fixed-format meso/EXP lines, and an item is credited only
-//! when the resolver confirms the name. Unresolved names are
-//! dropped, never guessed.
+//! from the FIXED bottom-right box for MESO lines only: since
+//! the Jan 1, 2027 removal the session tracks no item drops,
+//! so the feed's one remaining job is cross-checking the
+//! inventory-delta meso accounting (MesoLedger). Item and EXP
+//! lines in the box are not parsed at all. (The dictionary
+//! resolver in feedocr.rs remains as the stage-5 experiment
+//! for the deferred PP-OCR decision; it is no longer in the
+//! live path.)
 //!
 //! This module turns pixels into readings. Whether a reading
 //! may move a session is the engine's job (live.rs: the
@@ -25,10 +25,10 @@ use crate::anchor::{Anchor, Rois};
 use crate::autoscan::OcrProvider;
 use crate::cnn::DigitCnn;
 use crate::digits::{parse_exp_line, read_number_line};
-use crate::feedocr::{DictionaryResolver, ItemNameRecognizer};
+use crate::feedocr::ItemNameRecognizer;
 use crate::levelmath::{fmt_int, level_from_exp_percent};
 use crate::mesopanel::{read_mesos, MesoRead};
-use crate::pickup::{parse_pickup_line, KnownItems, PickupEvent};
+use crate::pickup::{parse_meso_line, PickupEvent};
 use crate::reader::Gray;
 use crate::Frame;
 
@@ -382,83 +382,19 @@ pub fn segment_feed_lines_color(crop: &Frame) -> Vec<Gray> {
     segment_bands_gap_min(&mask, 127, 3, 0, 8)
 }
 
-/// Quantity in an "xN" token of a feed line, if present.
-fn earned_qty(text: &str) -> i64 {
-    let bytes = text.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b'x' || bytes[i] == b'X' {
-            let rest: String = text[i + 1..]
-                .chars()
-                .take_while(|c| c.is_ascii_digit())
-                .collect();
-            if let Ok(qty) = rest.parse::<i64>() {
-                if (1..=99).contains(&qty) {
-                    return qty;
-                }
-            }
-        }
-    }
-    1
-}
-
-/// One feed line's worth of OCR candidates -> at most one
-/// event. Fixed-format lines go through the deterministic
-/// parser; an item the parser names is credited only when
-/// the dictionary resolver confirms it; a line the parser
-/// cannot shape can still credit an item when the resolver
-/// recognises the name in it (the stage-5 garble path).
-fn line_event(
-    candidates: &[String],
-    known: &KnownItems,
-    resolver: &DictionaryResolver,
-) -> Option<PickupEvent> {
-    for cand in candidates {
-        for segment in cand.lines() {
-            let segment = segment.trim();
-            if segment.is_empty() {
-                continue;
-            }
-            if let Some(event) = parse_pickup_line(known, segment) {
-                if event.kind == "item" && resolver.resolve(&event.name).is_none() {
-                    // The parser's fuzzy path credited a name
-                    // the stricter resolver refuses: drop it.
-                    continue;
-                }
-                return Some(event);
-            }
-            if segment.to_lowercase().contains("earned") {
-                if let Some(name) = resolver.resolve(segment) {
-                    let mut ev = PickupEvent::new("item", earned_qty(segment));
-                    ev.name = name;
-                    ev.raw = segment.to_string();
-                    ev.confidence = 0.85;
-                    return Some(ev);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Read the pickup feed from its fixed box: recognise the
-/// WHOLE box (the shell provider's psm 6 multi-line pass over
-/// the colour-mask variant — the route that demonstrably
-/// produced the Dec 31 - Jan 1 live credits), then decide per
-/// recognised text line. Per-line OCR of mask-segmented
-/// fragments was tried first and measured strictly worse:
-/// Tesseract at psm 7 on 11 px native text returns garbage
-/// even from clean mask lines (the mask route is kept for
-/// segmentation experiments and the debug tool). Events are
-/// decided by the same rules either way: the deterministic
-/// parser for fixed-format lines, the dictionary resolver as
-/// the gate for item names, and the resolver's garble path
-/// for lines the parser cannot shape.
-pub fn read_feed(
-    crop: &Frame,
-    ocr: &dyn OcrProvider,
-    known: &KnownItems,
-) -> (Vec<PickupEvent>, String) {
-    let resolver = DictionaryResolver::new(known);
+/// Read the pickup feed from its fixed box, MESO lines only
+/// (Jan 1, 2027 removal): recognise the WHOLE box (the shell
+/// provider's psm 6 multi-line pass over the colour-mask
+/// variant — the route that demonstrably produced the
+/// Dec 31 - Jan 1 live credits), then decide per recognised
+/// text line with the deterministic meso parser
+/// (pickup::parse_meso_line: full gained-mesos sentence, or a
+/// fragment capped until a repeat sighting). Item and EXP
+/// lines are not extracted — the session tracks no drops,
+/// and session EXP comes from the EXP bar alone — so no
+/// item-name matching runs per poll. The events feed the
+/// MesoLedger cross-check in the engine and nothing else.
+pub fn read_feed(crop: &Frame, ocr: &dyn OcrProvider) -> (Vec<PickupEvent>, String) {
     let mut events = Vec::new();
     let mut raw_lines: Vec<String> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -469,21 +405,19 @@ pub fn read_feed(
                 continue;
             }
             seen.push(line.to_string());
-            if let Some(event) = line_event(&[line.to_string()], known, &resolver) {
+            if let Some(event) = parse_meso_line(line) {
                 raw_lines.push(event.raw.clone());
                 events.push(event);
             }
         }
-        // Near-miss diagnostics: a line carrying a feed
-        // keyword whose amount or name did not survive is
-        // worth one stderr note in debug builds — the
-        // live failure mode of this reader is silence.
+        // Near-miss diagnostics: a line carrying a meso
+        // keyword whose amount did not survive is worth one
+        // stderr note in debug builds — the live failure
+        // mode of this reader is silence.
         #[cfg(debug_assertions)]
         for line in text.lines() {
             let l = line.to_lowercase();
-            if (l.contains("meso") || l.contains("earned") || l.contains("received"))
-                && line_event(&[line.trim().to_string()], known, &resolver).is_none()
-            {
+            if l.contains("meso") && parse_meso_line(line.trim()).is_none() {
                 eprintln!("feed near-miss (no credit): {line:?}");
             }
         }
@@ -572,44 +506,26 @@ mod tests {
         assert!(check.level.is_none());
     }
 
+    struct FixedOcr(&'static str);
+    impl OcrProvider for FixedOcr {
+        fn texts(&self, _frame: &Frame, _psm: u8, _max: usize) -> Vec<String> {
+            vec![self.0.to_string()]
+        }
+    }
+
     #[test]
-    fn feed_line_event_credits_only_resolved_items() {
-        let known = KnownItems::new(&[
-            "Green Mushroom Cap".to_string(),
-            "Tree Branch".to_string(),
-        ]);
-        let resolver = DictionaryResolver::new(&known);
-        // Clean fixed-format lines credit directly.
-        let ev = line_event(
-            &["You have gained mesos (+29)".to_string()],
-            &known,
-            &resolver,
-        )
-        .expect("meso line");
-        assert_eq!((ev.kind, ev.amount), ("meso", 29));
-        let ev = line_event(
-            &["You received EXP (+11)".to_string()],
-            &known,
-            &resolver,
-        )
-        .expect("exp line");
-        assert_eq!((ev.kind, ev.amount), ("exp", 11));
-        // The game's own truncation resolves through the
-        // dictionary.
-        let ev = line_event(
-            &["Green Mushroo... x1 earned. (Etc)".to_string()],
-            &known,
-            &resolver,
-        )
-        .expect("truncated item line");
-        assert_eq!(ev.name, "Green Mushroom Cap");
-        assert_eq!(ev.amount, 1);
-        // Garble that resolves to nothing credits nothing.
-        assert!(line_event(
-            &["xqr zzz blorp earned. (Etc)".to_string()],
-            &known,
-            &resolver,
-        )
-        .is_none());
+    fn feed_read_credits_meso_lines_only() {
+        // Jan 1, 2027 removal: the live feed read extracts
+        // meso lines only. The EXP line and the item line in
+        // the same box produce nothing — session EXP comes
+        // from the bar, and drops are no longer tracked.
+        let frame = Frame::new(10, 10, vec![0u8; 400]).unwrap();
+        let ocr = FixedOcr(
+            "You have gained mesos (+29)\nYou received EXP (+11)\nOrange Mushroom Cap x1 earned. (Etc)",
+        );
+        let (events, raw) = read_feed(&frame, &ocr);
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert_eq!((events[0].kind, events[0].amount), ("meso", 29));
+        assert!(raw.contains("mesos (+29)"), "raw: {raw}");
     }
 }

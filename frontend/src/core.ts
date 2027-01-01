@@ -54,8 +54,7 @@ export interface ReadResult { accepted: boolean; level?: number; reason?: string
 export interface SessionStats {
   elapsedMs: number; gained: number; expPerHour: number;
   mesos: number; mesosPerHour: number;
-  kills: number | null; killsPerHour: number | null;
-  remaining: number | null; etaHours: number | null; killsToLevel: number | null;
+  remaining: number | null; etaHours: number | null;
   // Rolling RateWindow rates (Phase 6): last 5 / 15 minutes.
   expPerHour5: number; expPerHour15: number;
   mesosPerHour5: number; mesosPerHour15: number;
@@ -70,14 +69,13 @@ export class Session {
   level: number | null = null;
   mesos = 0;
   pickupExp = 0;
-  drops = new Map<string, number>();
   rateWindow = new RateWindow();
 
   constructor() { this.reset(); }
   reset(): void {
     this.running = false; this.activeMs = 0; this.startedAt = null;
     this.startExp = null; this.currentExp = null; this.level = null;
-    this.mesos = 0; this.pickupExp = 0; this.drops = new Map();
+    this.mesos = 0; this.pickupExp = 0;
     this.rateWindow.reset();
   }
   start(now = Date.now()): void { if (!this.running) { this.running = true; this.startedAt = now; } }
@@ -112,9 +110,10 @@ export class Session {
     if (!ev) return;
     if (ev.kind === 'meso') { this.mesos += ev.qty; this.rateWindow.add(Date.now() / 1000, 0, ev.qty, 0); }
     else if (ev.kind === 'exp') this.pickupExp += ev.qty;
-    else if (ev.name) this.drops.set(ev.name, (this.drops.get(ev.name) || 0) + ev.qty);
+    // Item pickups are not tracked (session drop tracking
+    // was removed Jan 1, 2027, with the detector/selector).
   }
-  stats(now = Date.now(), monsterExp = 0): SessionStats {
+  stats(now = Date.now()): SessionStats {
     const hours = this.elapsedMs(now) / 3_600_000;
     const gained = this.startExp === null || this.currentExp === null
       ? 0 : Math.max(0, this.currentExp - this.startExp);
@@ -129,11 +128,8 @@ export class Session {
       mesos: this.mesos, mesosPerHour: perHour(this.mesos),
       expPerHour5: exp5, expPerHour15: exp15,
       mesosPerHour5: meso5, mesosPerHour15: meso15,
-      kills: monsterExp > 0 ? Math.round(gained / monsterExp) : null,
-      killsPerHour: monsterExp > 0 ? perHour(gained / monsterExp) : null,
       remaining,
       etaHours: remaining !== null && expPerHour > 0 ? remaining / expPerHour : null,
-      killsToLevel: remaining !== null && monsterExp > 0 ? Math.ceil(remaining / monsterExp) : null,
     };
   }
 }

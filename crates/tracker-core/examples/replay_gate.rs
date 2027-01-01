@@ -33,7 +33,6 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use tracker_core::autoscan::{NoOcr, OcrProvider};
 use tracker_core::live::{LiveEngine, LiveSettings};
-use tracker_core::pickup::KnownItems;
 use tracker_core::templates::TemplateMap;
 use tracker_core::{parse_pickup_line, Frame, Pickup};
 
@@ -217,7 +216,7 @@ fn expected_feed_events(label: &serde_json::Value) -> Vec<(String, String, i64)>
     out
 }
 
-fn run_set(spec: &SetSpec, ocr: &dyn OcrProvider, known: &KnownItems) -> (FieldStats, FieldStats, FieldStats, FieldStats) {
+fn run_set(spec: &SetSpec, ocr: &dyn OcrProvider) -> (FieldStats, FieldStats, FieldStats, FieldStats) {
     let labels_text = std::fs::read_to_string(&spec.labels_path).expect("labels readable");
     let mut engine = LiveEngine::new(LiveSettings::default(), &[]);
     let mut templates = TemplateMap::new();
@@ -252,7 +251,7 @@ fn run_set(spec: &SetSpec, ocr: &dyn OcrProvider, known: &KnownItems) -> (FieldS
         let mut credited: Vec<(String, String, i64)> = Vec::new();
         for _ in 0..3 {
             let out = engine.poll_with_pipeline(
-                &frame, window, &regions, &manual, &mut templates, ocr, known, &[], now, true,
+                &frame, window, &regions, &manual, &mut templates, ocr, &[], now, true,
             );
             now += 1.5;
             accepted_any = accepted_any || out.exp_accepted;
@@ -334,7 +333,10 @@ fn run_set(spec: &SetSpec, ocr: &dyn OcrProvider, known: &KnownItems) -> (FieldS
         // Feed lines: an expected line counts exact when it
         // was credited at ANY poll of the group (the engine's
         // line tracker dedupes repeats, so a standing line
-        // credits once, on its first poll).
+        // credits once, on its first poll). Since the Jan 1,
+        // 2027 removal the live feed parses MESO lines only,
+        // so labelled item lines land in "rejected" by
+        // design — never in accepted-wrong.
         let expected = expected_feed_events(&label);
         let mut unmatched = credited.clone();
         for (kind, name, amount) in &expected {
@@ -378,17 +380,6 @@ fn main() {
         .filter(|s| wanted.is_empty() || wanted.iter().any(|w| w == s.name))
         .collect();
 
-    let monsters_path = root.join("../frontend/public/data/monsters.json");
-    let known = std::fs::read_to_string(&monsters_path)
-        .map(|text| KnownItems::from_monsters_json(&text))
-        .unwrap_or_else(|_| {
-            KnownItems::new(&[
-                "Green Mushroom Cap".to_string(),
-                "Tree Branch".to_string(),
-                "Orange Mushroom Cap".to_string(),
-            ])
-        });
-
     let tess = TesseractCli::available();
     let ocr: Box<dyn OcrProvider> = if tess {
         Box::new(TesseractCli)
@@ -406,7 +397,7 @@ fn main() {
 
     let mut wrong_total = 0usize;
     for spec in sets {
-        let (e, l, m, f) = run_set(spec, ocr.as_ref(), &known);
+        let (e, l, m, f) = run_set(spec, ocr.as_ref());
         println!("== replay gate: {} ==", spec.name);
         println!("{}", e.line("EXP"));
         println!("{}", l.line("LEVEL"));

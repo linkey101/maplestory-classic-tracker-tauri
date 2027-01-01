@@ -6,7 +6,6 @@
 //! BrunoPC on Dec 29, 2026).
 
 use std::path::PathBuf;
-use tracker_core::detector::{Detection, DetectorMonster, MonsterDetector};
 use tracker_core::migration::{
     find_python_data_dir_in, migrate_python_data, APP_CONFIG_NAME,
 };
@@ -24,114 +23,10 @@ fn expected() -> serde_json::Value {
     serde_json::from_str(&text).expect("fixture json")
 }
 
-fn monsters() -> Vec<DetectorMonster> {
-    let text = std::fs::read_to_string(
-        proto_dir().join("frontend/public/data/monsters.json"),
-    )
-    .expect("synced monsters.json");
-    DetectorMonster::list_from_monsters_json(&text)
-}
-
-fn det_view(d: &Detection) -> serde_json::Value {
-    serde_json::json!({
-        "state": d.state,
-        "monster": d.monster.as_ref().map(|m| m.name.clone()),
-        "monsters": d.monsters.iter().map(|(m, v)| serde_json::json!([m.name, v])).collect::<Vec<_>>(),
-        "multiplier": d.multiplier,
-        "effective_exp": d.effective_exp,
-        "confidence": d.confidence,
-        "votes": d.votes,
-        "message": d.message,
-    })
-}
-
-#[test]
-fn detector_matches_python_on_all_sequences() {
-    let exp = expected();
-    let sequences = exp["detector_sequences"].as_object().unwrap();
-    assert_eq!(sequences.len(), 12);
-    for (name, steps) in sequences {
-        // The fixture stores only outputs; the op lists are
-        // re-declared here in the same order the generator used.
-        let ops: Vec<serde_json::Value> = fixture_ops(name);
-        let mut det = MonsterDetector::with_options(
-            monsters(),
-            3,
-            12,
-            if name == "buff_2x_with_level" { Some(17) } else { None },
-        );
-        let mut got = Vec::new();
-        for op in &ops {
-            let d = match op[0].as_str().unwrap() {
-                "exp" => det.observe_exp_gain(op[1].as_i64().unwrap()),
-                "item" => det.observe_item(op[1].as_str().unwrap()),
-                "bar" => det.observe_bar_delta(op[1].as_i64().unwrap()),
-                "manual" => det.set_manual(op[1].as_str().unwrap(), op[2].as_f64().unwrap()),
-                "clear_manual" => det.clear_manual(),
-                "reset" => {
-                    det.reset();
-                    det.detection.clone()
-                }
-                other => panic!("unknown op {other}"),
-            };
-            got.push(det_view(&d));
-        }
-        let want: Vec<serde_json::Value> = steps.as_array().unwrap().clone();
-        assert_eq!(got.len(), want.len(), "{name}: step count");
-        for (i, (g, w)) in got.iter().zip(want.iter()).enumerate() {
-            assert_eq!(g["state"], w["state"], "{name} step {i} state");
-            assert_eq!(g["monster"], w["monster"], "{name} step {i} monster");
-            assert_eq!(g["monsters"], w["monsters"], "{name} step {i} monsters");
-            assert_eq!(g["message"], w["message"], "{name} step {i} message");
-            let ge = g["effective_exp"].as_f64().unwrap();
-            let we = w["effective_exp"].as_f64().unwrap();
-            assert!((ge - we).abs() < 1e-9, "{name} step {i} eff {ge} vs {we}");
-            let gc = g["confidence"].as_f64().unwrap();
-            let wc = w["confidence"].as_f64().unwrap();
-            assert!((gc - wc).abs() < 1e-9, "{name} step {i} conf {gc} vs {wc}");
-            assert_eq!(g["votes"], w["votes"], "{name} step {i} votes");
-            let gm = g["multiplier"].as_f64().unwrap();
-            let wm = w["multiplier"].as_f64().unwrap();
-            assert!((gm - wm).abs() < 1e-9, "{name} step {i} mult {gm} vs {wm}");
-        }
-    }
-}
-
-fn fixture_ops(name: &str) -> Vec<serde_json::Value> {
-    use serde_json::json as j;
-    match name {
-        "slime_x3" => vec![j!(["exp", 12]), j!(["exp", 12]), j!(["exp", 12])],
-        "green_mushroom_watch" => vec![j!(["exp", 26]), j!(["exp", 26])],
-        "tie_broken_by_drop" => vec![
-            j!(["exp", 26]), j!(["item", "Green Mushroom Cap"]),
-            j!(["exp", 26]), j!(["exp", 26]),
-        ],
-        "buff_2x_with_level" => vec![j!(["exp", 52]), j!(["exp", 52]), j!(["exp", 52])],
-        "unmatched" => vec![j!(["exp", 7]), j!(["exp", 7]), j!(["exp", 7]), j!(["exp", 7])],
-        "mixed" => vec![
-            j!(["exp", 12]), j!(["exp", 15]), j!(["exp", 12]),
-            j!(["exp", 15]), j!(["exp", 12]), j!(["exp", 15]),
-        ],
-        "bar_only" => vec![j!(["bar", 12]), j!(["bar", 12]), j!(["bar", 12]), j!(["bar", 24])],
-        "bar_confirms_feed" => vec![
-            j!(["exp", 26]), j!(["exp", 26]), j!(["bar", 52]), j!(["exp", 26]),
-        ],
-        "manual_override" => vec![
-            j!(["exp", 12]), j!(["manual", "Ribbon Pig", 19]), j!(["exp", 26]),
-            j!(["clear_manual"]), j!(["exp", 12]), j!(["exp", 12]),
-        ],
-        "switch" => {
-            let mut v = vec![j!(["exp", 12]); 3];
-            v.extend(vec![j!(["exp", 26]); 6]);
-            v
-        }
-        "drop_first" => vec![j!(["item", "Squishy Liquid"])],
-        "shared_drop" => vec![
-            j!(["item", "Tree Branch"]), j!(["exp", 10]), j!(["exp", 10]), j!(["exp", 10]),
-        ],
-        other => panic!("unknown sequence {other}"),
-    }
-}
+// The Phase 6 monster-detector parity test left with the
+// detector itself (removed Jan 1, 2027 with session drop
+// tracking and kill accounting). The detector_sequences
+// section of the fixture file is now unused history.
 
 #[test]
 fn spot_rankings_match_python_on_bruno_rows() {

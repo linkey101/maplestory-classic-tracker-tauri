@@ -138,7 +138,7 @@
 
 <p class="progress">Quest Helper · {doneCount}/{totalCount} done · {build.family} · Lv {level}</p>
 <div class="modes" role="tablist" aria-label="Quest view">
-  <button class="chip mode" class:on={view === 'status'} onclick={() => (view = 'status')}>Status</button>
+  <button class="chip mode" class:on={view === 'status'} onclick={() => (view = 'status')}>Recommended</button>
   <button class="chip mode" class:on={view === 'all'} onclick={() => (view = 'all')}>All</button>
 </div>
 <div class="searchrow">

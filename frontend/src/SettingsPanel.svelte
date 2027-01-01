@@ -19,7 +19,7 @@
   let advancedOpen = $state(false);
   let savedNote = $state('');
 
-  function setBool(key: 'auto_detect' | 'auto_meso' | 'auto_regions' | 'level_sound' | 'update_notifications' | 'always_on_top', value: boolean) {
+  function setBool(key: 'auto_meso' | 'auto_regions' | 'level_sound' | 'update_notifications' | 'always_on_top', value: boolean) {
     cfg.value.settings[key] = value;
     persistConfig();
     if (key === 'always_on_top' && inTauri()) {
@@ -115,8 +115,6 @@
 
   <div class="group">
     <div class="card-label">Tracking</div>
-    <label class="row"><input type="checkbox" checked={cfg.value.settings.auto_detect}
-      onchange={e => setBool('auto_detect', e.currentTarget.checked)} /> Auto-detect monster</label>
     <label class="row"><input type="checkbox" checked={cfg.value.settings.auto_meso}
       onchange={e => setBool('auto_meso', e.currentTarget.checked)} /> Track mesos from inventory</label>
     <label class="row"><input type="checkbox" checked={cfg.value.settings.auto_regions}

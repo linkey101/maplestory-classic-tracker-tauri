@@ -718,6 +718,12 @@ impl PartStatus {
     pub fn set_error(&mut self, part: &str, error: &str) {
         self.parts.insert(part.into(), (false, error.into()));
     }
+    /// Drop a part's entry entirely, back to never-reported
+    /// (distinct from set_ok, which would add a "part ok"
+    /// entry the status text never carried for that part).
+    pub fn clear(&mut self, part: &str) {
+        self.parts.remove(part);
+    }
     pub fn status_text(&self) -> String {
         self.parts
             .iter()

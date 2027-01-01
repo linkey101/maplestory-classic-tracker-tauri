@@ -236,7 +236,7 @@
 <main>
   <section class="tracker framed">
     <div class="scroll">
-      <TrackerColumn {monsters} />
+      <TrackerColumn />
       {#if loadError}<p class="muted">{loadError}</p>{/if}
     </div>
   </section>

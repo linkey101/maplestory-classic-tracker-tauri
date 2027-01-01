@@ -13,6 +13,15 @@
 //!
 //! Screen-reading only: no HP/MP, no game input, no process
 //! memory.
+//!
+//! Jan 1, 2027 (Bruno's call, after v1.0.12): session drops,
+//! the monster detector, the monster selector and kill
+//! accounting were removed from the session side (the Finder
+//! keeps its drop tables). The snapshots no longer carry
+//! kills, drops or detection; the session CSV keeps its
+//! 24-field layout with the monster, kill_mode, kills and
+//! items fields written empty. The pickup feed is still read
+//! for meso lines only (the MesoLedger cross-check).
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -158,7 +167,6 @@ pub struct LiveState {
     pub last_autosave_at: f64,
     pub saved_map_snapshot: Vec<MapRow>,
     pub recent_gains: Vec<RecentGain>,
-    pub prev_kills: f64,
 }
 
 /// One green recent-gain tick (Python `_recent_gain`): bright
@@ -174,34 +182,6 @@ pub struct RecentGain {
 pub struct RatesView {
     pub exp: f64,
     pub meso: f64,
-    pub kills: f64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct DropsView {
-    pub total_items: i64,
-    /// Top drops by count (Python sorted_drops(4)). Serialized
-    /// under the frontend's names (`items`, `last_drop`): the
-    /// 1.0.1 build sent `top`/`last_name` while the UI read
-    /// `items`/`last_drop`, so the Drops card dereferenced
-    /// undefined and the live view broke (1.0.2 fix).
-    #[serde(rename = "items")]
-    pub top: Vec<(String, i64)>,
-    #[serde(rename = "last_drop")]
-    pub last_name: String,
-    pub last_qty: i64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct DetectionView {
-    pub state: String,
-    pub message: String,
-    /// Serialized as `name` (the frontend's field); 1.0.1 sent
-    /// `monster_name`, so the detected monster never showed.
-    #[serde(rename = "name")]
-    pub monster_name: Option<String>,
-    pub manual: bool,
-    pub effective_exp: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -224,7 +204,6 @@ pub struct LiveSnapshot {
     pub exp: Option<i64>,
     pub percent: Option<f64>,
     pub gained_exp: i64,
-    pub kills: f64,
     pub pickup_mesos: i64,
     pub inventory_mesos_gained: i64,
     pub exp_per_hour: f64,
@@ -240,8 +219,6 @@ pub struct LiveSnapshot {
     pub rates5: RatesView,
     pub rates15: RatesView,
     pub history_samples: Vec<(f64, f64, f64)>,
-    pub drops: DropsView,
-    pub detection: DetectionView,
     pub recent_gains: Vec<RecentGain>,
     pub session_id: String,
 }
@@ -268,7 +245,6 @@ impl LiveSnapshot {
             exp: None,
             percent: None,
             gained_exp: 0,
-            kills: 0.0,
             pickup_mesos: 0,
             inventory_mesos_gained: 0,
             exp_per_hour: 0.0,
@@ -283,27 +259,12 @@ impl LiveSnapshot {
             rates5: RatesView {
                 exp: 0.0,
                 meso: 0.0,
-                kills: 0.0,
             },
             rates15: RatesView {
                 exp: 0.0,
                 meso: 0.0,
-                kills: 0.0,
             },
             history_samples: Vec::new(),
-            drops: DropsView {
-                total_items: 0,
-                top: Vec::new(),
-                last_name: String::new(),
-                last_qty: 0,
-            },
-            detection: DetectionView {
-                state: "unknown".into(),
-                message: String::new(),
-                monster_name: None,
-                manual: false,
-                effective_exp: 0.0,
-            },
             recent_gains: Vec::new(),
             session_id: String::new(),
         }
@@ -365,7 +326,6 @@ struct LoadedData {
     known_items: KnownItems,
     known_maps: Vec<String>,
     towns: Vec<String>,
-    detector_monsters: Vec<tracker_core::detector::DetectorMonster>,
 }
 
 fn load_data_files(app: &tauri::AppHandle) -> Result<LoadedData, String> {
@@ -410,13 +370,10 @@ fn load_data_files(app: &tauri::AppHandle) -> Result<LoadedData, String> {
             }
         }
     }
-    let detector_monsters =
-        tracker_core::detector::DetectorMonster::list_from_monsters_json(&monsters_text);
     Ok(LoadedData {
         known_items,
         known_maps: maps,
         towns,
-        detector_monsters,
     })
 }
 
@@ -481,13 +438,6 @@ fn settings_from_config(cfg: &serde_json::Value) -> LiveSettings {
         auto_regions: get_bool("auto_regions", true),
         reader_shadow: get_bool("reader_shadow", true),
         shadow_promoted: get_bool("shadow_promoted", false),
-        monster_exp: 0.0,
-        kill_mode: s
-            .get("kill_mode")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
-        auto_detect: get_bool("auto_detect", true),
     }
 }
 
@@ -513,9 +463,8 @@ fn field_text(cfg: &serde_json::Value, key: &str) -> String {
 
 fn snapshot_from_engine(engine: &mut LiveEngine, now: f64, level_up: bool) -> LiveSnapshot {
     let stats = engine.promoter.stats();
-    let (exp_hr, meso_hr, _) = engine.rate_window.rates_per_hour(now, 900.0);
-    let (e5, m5, k5) = engine.rate_window.rates_per_hour(now, 300.0);
-    let detection = engine.detector.detection.clone();
+    let (exp_hr, meso_hr) = engine.rate_window.rates_per_hour(now, 900.0);
+    let (e5, m5) = engine.rate_window.rates_per_hour(now, 300.0);
     LiveSnapshot {
         running: true,
         error: None,
@@ -532,7 +481,6 @@ fn snapshot_from_engine(engine: &mut LiveEngine, now: f64, level_up: bool) -> Li
         exp: engine.exp_tracker.last_exp,
         percent: engine.exp_tracker.last_percent,
         gained_exp: engine.exp_tracker.gained,
-        kills: engine.kill_count(),
         // The ledger total (inventory deltas reconciled with
         // the feed), not the raw feed series: see
         // tracker_core::pickup::MesoLedger.
@@ -550,27 +498,12 @@ fn snapshot_from_engine(engine: &mut LiveEngine, now: f64, level_up: bool) -> Li
         rates5: RatesView {
             exp: e5,
             meso: m5,
-            kills: k5,
         },
         rates15: RatesView {
             exp: exp_hr,
             meso: meso_hr,
-            kills: engine.rate_window.rates_per_hour(now, 900.0).2,
         },
         history_samples: engine.history.samples.clone(),
-        drops: DropsView {
-            total_items: engine.totals.total_items(),
-            top: engine.totals.sorted_drops(4),
-            last_name: engine.totals.last_drop_name.clone(),
-            last_qty: engine.totals.last_drop_qty,
-        },
-        detection: DetectionView {
-            state: detection.state.clone(),
-            message: detection.message.clone(),
-            monster_name: engine.detected_name.clone(),
-            manual: detection.state == "manual",
-            effective_exp: detection.effective_exp,
-        },
         recent_gains: Vec::new(),
         session_id: String::new(),
     }
@@ -587,13 +520,6 @@ pub fn start(
     let cfg = config::load(&app);
     let data = load_data_files(&app)?;
     let mut engine = LiveEngine::new(settings_from_config(&cfg), &data.towns);
-    engine.set_detector_monsters(data.detector_monsters.clone());
-    // Python startup: a saved monster with nonzero EXP is a
-    // manual override until detection is toggled off and on.
-    let saved_exp = field_number(&cfg, "monster_exp");
-    if saved_exp > 0.0 {
-        engine.set_manual_monster(&field_text(&cfg, "monster"), saved_exp);
-    }
     if let Some(known) = cfg
         .get("settings")
         .and_then(|s| s.get("last_known_level"))
@@ -615,7 +541,6 @@ pub fn start(
         live.last_autosave_at = 0.0;
         live.saved_map_snapshot = Vec::new();
         live.recent_gains = Vec::new();
-        live.prev_kills = 0.0;
     }
     let poll_ms = {
         let live = state.lock().unwrap();
@@ -659,7 +584,6 @@ pub fn start(
                     // state (the guard's field borrows do not
                     // split while the engine is borrowed).
                     let mut gains = live.recent_gains.clone();
-                    let mut prev_kills = live.prev_kills;
                     let mut diag: Option<serde_json::Value> = None;
                     let mut path_log: Option<serde_json::Value> = None;
                     let mut discrepancy_logs: Vec<serde_json::Value> = Vec::new();
@@ -678,7 +602,6 @@ pub fn start(
                             &manual,
                             templates,
                             &ocr,
-                            &data.known_items,
                             &data.known_maps,
                             now,
                             true,
@@ -811,35 +734,12 @@ pub fn start(
                         if outcome.exp_event && outcome.exp_delta != 0 {
                             note_gain(&mut gains, "exp", format!("+{}", outcome.exp_delta), now);
                         }
-                        let kills_now = engine.kill_count();
-                        let kill_delta = kills_now - prev_kills;
-                        if kill_delta > 0.0 {
-                            let text = if kill_delta >= 0.5 {
-                                format!("+{kill_delta:.0}")
-                            } else {
-                                format!("+{kill_delta:.1}")
-                            };
-                            note_gain(&mut gains, "kills", text, now);
-                        }
-                        prev_kills = kills_now;
                         for event in &outcome.credited_events {
                             if event.kind == "meso" && event.amount != 0 {
                                 note_gain(
                                     &mut gains,
                                     "meso",
                                     format!("+{}", comma_i64(event.amount)),
-                                    now,
-                                );
-                            } else if event.kind == "item" {
-                                let short = if event.name.chars().count() <= 18 {
-                                    event.name.clone()
-                                } else {
-                                    format!("{}…", event.name.chars().take(17).collect::<String>())
-                                };
-                                note_gain(
-                                    &mut gains,
-                                    "drops",
-                                    format!("+{} {}", event.amount, short),
                                     now,
                                 );
                             }
@@ -856,7 +756,6 @@ pub fn start(
                         reader_log(&app, entry);
                     }
                     live.recent_gains = gains;
-                    live.prev_kills = prev_kills;
                     snap.recent_gains = live.recent_gains.clone();
                     snap.session_id = live.session_id.clone();
                     let autosave_due =
@@ -949,15 +848,6 @@ pub fn save_session(
             .iter()
             .map(|r| (r.map.clone(), r.seconds, r.exp))
             .collect::<Vec<_>>();
-        // Items in most-common order (count desc, then the
-        // totals map's name order as the tiebreak).
-        let mut items: Vec<(String, i64)> = engine
-            .totals
-            .items
-            .iter()
-            .map(|(n, c)| (n.clone(), *c))
-            .collect();
-        items.sort_by(|a, b| b.1.cmp(&a.1));
         let input = SessionSaveInput {
             saved_at: format_saved_at(now_seconds()),
             character: field_text(&cfg, "character"),
@@ -967,13 +857,16 @@ pub fn save_session(
                 .current_map
                 .clone()
                 .unwrap_or_else(|| field_text(&cfg, "map_name")),
-            monster: engine
-                .detected_name
-                .clone()
-                .unwrap_or_else(|| field_text(&cfg, "monster")),
-            kill_mode: engine.settings.kill_mode.clone(),
+            // Jan 1, 2027 removal: no monster is tracked any
+            // more (no detector, no selector), and kills and
+            // items are no longer counted. The CSV keeps its
+            // 24-field layout for compatibility with the
+            // Python app and older rows; these fields are
+            // written empty/zero.
+            monster: String::new(),
+            kill_mode: String::new(),
             active_seconds: engine.active_seconds,
-            kills: engine.kill_count(),
+            kills: 0.0,
             exp_gained: engine.exp_tracker.gained,
             percent_gained: engine.exp_tracker.percent_gained,
             mesos_picked_up: engine.meso_picked_up(),
@@ -982,7 +875,7 @@ pub fn save_session(
             potion_cost: field_number(&cfg, "potion_cost"),
             inventory_mesos_gained: engine.meso_tracker.gained(),
             level_ups: engine.exp_tracker.level_ups,
-            items,
+            items: Vec::new(),
             session_id: live.session_id.clone(),
             autosave,
             deaths: engine.exp_tracker.deaths,
@@ -1014,8 +907,7 @@ pub fn save_session(
 }
 
 /// Reset session (hamburger menu): engine state clears and a
-/// fresh session id begins; the detector's manual override
-/// survives, like Python.
+/// fresh session id begins.
 pub fn reset_session(state: &Mutex<LiveState>) -> String {
     let mut live = state.lock().unwrap();
     if let Some(engine) = &mut live.engine {
@@ -1026,7 +918,6 @@ pub fn reset_session(state: &Mutex<LiveState>) -> String {
     live.last_autosave_at = 0.0;
     live.saved_map_snapshot = Vec::new();
     live.recent_gains = Vec::new();
-    live.prev_kills = 0.0;
     "session reset".into()
 }
 
@@ -1106,15 +997,15 @@ pub fn status(state: &Mutex<LiveState>, running: &AtomicBool) -> LiveSnapshot {
 ///
 /// 1.0.8 (Bruno: "I'm farming and it still doesnt show
 /// anything" - he farmed with the Start button up and the
-/// cards sat at zero): the preview now COUNTS. EXP gained,
-/// mesos picked up, kills and drops accumulate and ride the
-/// snapshot, so the idle cards move while he farms. The
-/// boundaries: preview activity is never written to
-/// sessions-auto.csv (only the live worker saves), the
-/// session clock never runs (the preview worker never calls
-/// tick), pressing Start drops this engine and starts the
-/// formal session from zero, and stopping a session starts
-/// a fresh preview engine from zero.
+/// cards sat at zero): the preview now COUNTS. EXP gained
+/// and mesos picked up accumulate and ride the snapshot, so
+/// the idle cards move while he farms. The boundaries:
+/// preview activity is never written to sessions-auto.csv
+/// (only the live worker saves), the session clock never
+/// runs (the preview worker never calls tick), pressing
+/// Start drops this engine and starts the formal session
+/// from zero, and stopping a session starts a fresh preview
+/// engine from zero.
 #[derive(Debug, Clone, Serialize)]
 pub struct PreviewSnapshot {
     pub running: bool,
@@ -1124,15 +1015,12 @@ pub struct PreviewSnapshot {
     pub inventory_mesos: Option<i64>,
     // Counting fields (1.0.8), mirroring LiveSnapshot.
     pub gained_exp: i64,
-    pub kills: f64,
     pub pickup_mesos: i64,
     pub inventory_mesos_gained: i64,
     pub exp_per_hour: f64,
     pub meso_per_hour: f64,
     pub rates5: RatesView,
     pub rates15: RatesView,
-    pub drops: DropsView,
-    pub detection: DetectionView,
     pub recent_gains: Vec<RecentGain>,
     pub level_up: bool,
     pub map: Option<String>,
@@ -1151,7 +1039,6 @@ impl PreviewSnapshot {
             percent: None,
             inventory_mesos: None,
             gained_exp: 0,
-            kills: 0.0,
             pickup_mesos: 0,
             inventory_mesos_gained: 0,
             exp_per_hour: 0.0,
@@ -1159,25 +1046,10 @@ impl PreviewSnapshot {
             rates5: RatesView {
                 exp: 0.0,
                 meso: 0.0,
-                kills: 0.0,
             },
             rates15: RatesView {
                 exp: 0.0,
                 meso: 0.0,
-                kills: 0.0,
-            },
-            drops: DropsView {
-                total_items: 0,
-                top: Vec::new(),
-                last_name: String::new(),
-                last_qty: 0,
-            },
-            detection: DetectionView {
-                state: "unknown".into(),
-                message: String::new(),
-                monster_name: None,
-                manual: false,
-                effective_exp: 0.0,
             },
             recent_gains: Vec::new(),
             level_up: false,
@@ -1238,17 +1110,6 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
         let poll_ms = preview_poll_ms(settings.poll_ms);
         let built = load_data_files(&app).map(|data| {
             let mut engine = LiveEngine::new(settings, &data.towns);
-            // Engine setup parity with the session worker
-            // (1.0.8): the detector monsters and the saved
-            // manual monster override are applied here too, so
-            // preview kills/detection follow the same rules a
-            // session would use. (1.0.6/1.0.7 preview skipped
-            // both, so its detection could never fire.)
-            engine.set_detector_monsters(data.detector_monsters.clone());
-            let saved_exp = field_number(&cfg, "monster_exp");
-            if saved_exp > 0.0 {
-                engine.set_manual_monster(&field_text(&cfg, "monster"), saved_exp);
-            }
             if let Some(known) = cfg
                 .get("settings")
                 .and_then(|s| s.get("last_known_level"))
@@ -1278,7 +1139,6 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
         // window-miss poll keeps the accumulated counters and
         // only the current readings go dark.
         let mut gains: Vec<RecentGain> = Vec::new();
-        let mut prev_kills = 0.0f64;
         let mut last_good: Option<PreviewSnapshot> = None;
         while running.load(Ordering::SeqCst) {
             let frame_result = find_game_window()
@@ -1303,9 +1163,9 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
                         &discovered,
                     );
                     // running = false: the engine accumulates
-                    // gains/pickups/drops (preview counting,
-                    // 1.0.8) but no session is timed or saved -
-                    // tick and save_session belong to the live
+                    // gains/pickups (preview counting, 1.0.8)
+                    // but no session is timed or saved - tick
+                    // and save_session belong to the live
                     // worker alone.
                     let outcome = engine.poll_with_pipeline(
                         &frame,
@@ -1314,7 +1174,6 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
                         &manual,
                         &mut templates,
                         &ocr,
-                        &data.known_items,
                         &data.known_maps,
                         now,
                         false,
@@ -1335,35 +1194,12 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
                     if outcome.exp_event && outcome.exp_delta != 0 {
                         note_gain(&mut gains, "exp", format!("+{}", outcome.exp_delta), now);
                     }
-                    let kills_now = engine.kill_count();
-                    let kill_delta = kills_now - prev_kills;
-                    if kill_delta > 0.0 {
-                        let text = if kill_delta >= 0.5 {
-                            format!("+{kill_delta:.0}")
-                        } else {
-                            format!("+{kill_delta:.1}")
-                        };
-                        note_gain(&mut gains, "kills", text, now);
-                    }
-                    prev_kills = kills_now;
                     for event in &outcome.credited_events {
                         if event.kind == "meso" && event.amount != 0 {
                             note_gain(
                                 &mut gains,
                                 "meso",
                                 format!("+{}", comma_i64(event.amount)),
-                                now,
-                            );
-                        } else if event.kind == "item" {
-                            let short = if event.name.chars().count() <= 18 {
-                                event.name.clone()
-                            } else {
-                                format!("{}…", event.name.chars().take(17).collect::<String>())
-                            };
-                            note_gain(
-                                &mut gains,
-                                "drops",
-                                format!("+{} {}", event.amount, short),
                                 now,
                             );
                         }
@@ -1376,15 +1212,12 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
                         percent: full.percent,
                         inventory_mesos: full.inventory_mesos,
                         gained_exp: full.gained_exp,
-                        kills: full.kills,
                         pickup_mesos: full.pickup_mesos,
                         inventory_mesos_gained: full.inventory_mesos_gained,
                         exp_per_hour: full.exp_per_hour,
                         meso_per_hour: full.meso_per_hour,
                         rates5: full.rates5.clone(),
                         rates15: full.rates15.clone(),
-                        drops: full.drops.clone(),
-                        detection: full.detection.clone(),
                         recent_gains: gains.clone(),
                         level_up: full.level_up,
                         map: full.map.clone(),

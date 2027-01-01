@@ -28,9 +28,14 @@ test('A: no promotion language reaches the live status line', () => {
 
 test('A: the Rust snapshot speaks the field names the UI reads', () => {
   const live = read('../src-tauri/src/live.rs');
-  assert.ok(live.includes('rename = "items"'), 'DropsView items rename missing');
-  assert.ok(live.includes('rename = "last_drop"'), 'DropsView last_drop rename missing');
-  assert.ok(live.includes('rename = "name"'), 'DetectionView name rename missing');
+  // Jan 1, 2027 removal: the Drops/Detection views are gone
+  // from the snapshot entirely (session drops, the detector
+  // and kill accounting were scrapped); the pin now holds
+  // their absence, so a refactor cannot quietly reintroduce
+  // them.
+  assert.ok(!live.includes('DropsView'), 'DropsView is back in the shell snapshot');
+  assert.ok(!live.includes('DetectionView'), 'DetectionView is back in the shell snapshot');
+  assert.ok(!live.includes('pub kills'), 'kills are back in the shell snapshot');
 });
 
 test('A: the core live engine drives from the render reader', () => {

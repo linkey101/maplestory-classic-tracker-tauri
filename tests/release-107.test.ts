@@ -63,6 +63,20 @@ test('live status: healthy read keeps the plain message', () => {
     'live · reading the screen');
 });
 
+test('live status: a badge disagreement in part_status never surfaces', () => {
+  // The badge cross-check is diagnostics evidence only while
+  // EXP is healthy (the core keeps it out of part_status in
+  // that case); even if a part_status string carrying it
+  // reached the frontend, the status line stays the plain
+  // healthy one and never mentions the badge.
+  assert.equal(
+    liveStatusText({
+      error: null,
+      part_status: 'exp ok · level: badge reads Lv 88, EXP says Lv 19',
+    }),
+    'live · reading the screen');
+});
+
 test('live status: failing EXP is named instead of claiming a read', () => {
   assert.equal(
     liveStatusText({ error: null, part_status: 'exp: not reading - try Setup again' }),

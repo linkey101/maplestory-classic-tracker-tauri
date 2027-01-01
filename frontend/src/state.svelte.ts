@@ -71,7 +71,6 @@ export interface LiveSnapshot {
   exp?: number | null;
   percent?: number | null;
   gained_exp: number;
-  kills: number;
   pickup_mesos: number;
   /** Latest accepted inventory balance, or null when no
    *  inventory reading has landed yet (never invented). */
@@ -89,8 +88,6 @@ export interface LiveSnapshot {
   rates5: RatesView;
   rates15: RatesView;
   history_samples: Array<[number, number, number]>;
-  drops: DropsView;
-  detection: DetectionView;
   recent_gains: Array<{ key: string; text: string; at: number }>;
   session_id: string;
 }
@@ -100,11 +97,11 @@ export interface LiveSnapshot {
  *  live from the screen, with no session behind them.
  *  `inventory_mesos` is the inventory balance, never a pickup
  *  total. The counting fields mirror LiveSnapshot: while the
- *  preview runs, EXP gained / mesos picked up / kills / drops
- *  accumulate through the same engine machinery a session
- *  uses, so the idle cards move while Bruno farms without
- *  pressing Start. Optional here so older fixtures stay
- *  valid; every real snapshot carries them. */
+ *  preview runs, EXP gained / mesos picked up accumulate
+ *  through the same engine machinery a session uses, so the
+ *  idle cards move while Bruno farms without pressing Start.
+ *  Optional here so older fixtures stay valid; every real
+ *  snapshot carries them. */
 export interface PreviewSnapshot {
   running: boolean;
   level?: number | null;
@@ -112,35 +109,19 @@ export interface PreviewSnapshot {
   percent?: number | null;
   inventory_mesos?: number | null;
   gained_exp?: number;
-  kills?: number;
   pickup_mesos?: number;
   inventory_mesos_gained?: number;
   exp_per_hour?: number;
   meso_per_hour?: number;
   rates5?: RatesView;
   rates15?: RatesView;
-  drops?: DropsView;
-  detection?: DetectionView;
   recent_gains?: Array<{ key: string; text: string; at: number }>;
   level_up?: boolean;
   map?: string | null;
   error?: string | null;
 }
 
-export interface RatesView { exp: number; meso: number; kills: number }
-
-export interface DropsView {
-  items: Array<[string, number]>;
-  total_items: number;
-  last_drop?: string | null;
-}
-
-export interface DetectionView {
-  state: string;
-  name?: string | null;
-  message: string;
-  manual: boolean;
-}
+export interface RatesView { exp: number; meso: number }
 
 export const cfg = $state<{ value: TrackerConfig }>({ value: normalizeConfig({}) });
 

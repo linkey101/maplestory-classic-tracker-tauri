@@ -6,7 +6,6 @@
 pub mod anchor;
 pub mod autoscan;
 pub mod cnn;
-pub mod detector;
 pub mod digits;
 pub mod exp_tracker;
 pub mod feedocr;

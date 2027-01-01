@@ -227,7 +227,19 @@ fn live_log_replay_matches_python_totals() {
         "only the three documented single-sighting fuzzy credits may differ"
     );
     assert_eq!(totals.exp_events as i64, truth["exp_events"].as_i64().unwrap());
-    let items: BTreeMap<String, i64> = totals.items.clone();
+    // Item counts: PickupTotals no longer carries an item
+    // map (session drop tracking was removed Jan 1, 2027),
+    // so the counts are rebuilt from the credited event
+    // sequence itself — the same events the totals used to
+    // consume, adjustments included, non-positive nets
+    // dropped exactly as the old map dropped them.
+    let mut items: BTreeMap<String, i64> = BTreeMap::new();
+    for (kind, amount, name) in &credited_mine {
+        if kind == "item" {
+            *items.entry(name.clone()).or_insert(0) += amount;
+        }
+    }
+    items.retain(|_, count| *count > 0);
     let expected_items: BTreeMap<String, i64> = truth["items"]
         .as_object()
         .unwrap()

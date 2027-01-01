@@ -199,7 +199,7 @@ fn main() {
                     println!("    resolve({c:?}) -> {:?}", resolver.resolve(c.trim()));
                 }
             }
-            let (events, raw) = read_feed(&feed_frame, &ocr, &known);
+            let (events, raw) = read_feed(&feed_frame, &ocr);
             println!("feed events: {events:?}");
             println!("feed raw: {raw:?}");
             for text in ocr.texts(&feed_frame, 6, 3) {
