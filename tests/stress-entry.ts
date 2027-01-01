@@ -551,6 +551,91 @@ export async function runStress(): Promise<StressResult> {
   });
   await sleep(40);
   check(!allText().includes('game window not found'), 'preview: error did not clear after a good read');
+
+  // ---- v1.0.8 preview counting (Bruno: "I'm farming and
+  // it still doesnt show anything" — he farmed with Start
+  // up and the cards sat at zero): a preview snapshot with
+  // accumulated counters must move the idle EXP gained /
+  // Mesos picked up / kills / drops cards, with the Session
+  // clock still at 00:00:00 and the state named on the
+  // status line. Nothing here is a session.
+  handlePreviewSnapshot({
+    running: true, level: 18, exp: 5527, percent: 40.30,
+    inventory_mesos: 2940, error: null,
+    gained_exp: 289, kills: 24, pickup_mesos: 300,
+    inventory_mesos_gained: 914,
+    exp_per_hour: 23120, meso_per_hour: 14880,
+    rates5: { exp: 20000, meso: 12000, kills: 100 },
+    rates15: { exp: 23120, meso: 14880, kills: 115 },
+    drops: { items: [['Orange Mushroom Cap', 1]], total_items: 1, last_drop: 'Orange Mushroom Cap' },
+    detection: { state: 'detected', name: 'Orange Mushroom', message: '', manual: false },
+    recent_gains: [{ key: 'meso', text: '+300', at: Date.now() / 1000 }],
+    level_up: false, map: null,
+  });
+  await sleep(40);
+  check(cardByLabel('EXP gained').includes('289'),
+    'preview counting: EXP gained card does not move in preview, got: ' + cardByLabel('EXP gained').slice(0, 120));
+  check(cardByLabel('Mesos picked up').includes('300')
+    && !cardByLabel('Mesos picked up').includes('2,940'),
+    'preview counting: mesos card must show pickups, not the balance, got: ' + cardByLabel('Mesos picked up').slice(0, 120));
+  check(cardByLabel('Session').includes('00:00:00'),
+    'preview counting: the session clock must stay at zero in preview, got: ' + cardByLabel('Session').slice(0, 120));
+  check(cardByLabel('Session').includes('24'),
+    'preview counting: kills do not show in preview, got: ' + cardByLabel('Session').slice(0, 120));
+  check(cardByLabel('Drops').includes('Orange Mushroom Cap'),
+    'preview counting: drops do not show in preview, got: ' + cardByLabel('Drops').slice(0, 120));
+  check(allText().includes('preview · counting'),
+    'preview counting: the status line does not name the preview state');
+
+  // ---- v1.0.8 meso display latency: the engine credited
+  // 300 mesos in Bruno's first minute while he watched the
+  // card sit at zero. Two successive live snapshots — the
+  // total must move on the NEXT snapshot, not at a save
+  // boundary. This first snapshot also proves Start begins
+  // the formal session from zero: the preview's 289/300 do
+  // not bleed into the session cards.
+  ui.liveOn = true;
+  handleLiveSnapshot({
+    running: true, promoted: true,
+    promoter: { looks: 0, agreements: 0, disagreements: 0, agreement_rate: 0, promoted: false, disabled: false },
+    level: 18, exp: 5527, percent: 40.30,
+    gained_exp: 0, kills: 0, pickup_mesos: 0,
+    inventory_mesos: 2940, inventory_mesos_gained: 0,
+    exp_per_hour: 0, meso_per_hour: 0, active_seconds: 5,
+    map: null, part_status: '', bad_exp_warning: false, level_up: false,
+    last_exp_raw: '5,527 / 13,716 [40.30%]',
+    rates5: { exp: 0, meso: 0, kills: 0 }, rates15: { exp: 0, meso: 0, kills: 0 },
+    history_samples: [],
+    drops: { items: [], total_items: 0, last_drop: null },
+    detection: { state: 'detected', name: 'Orange Mushroom', message: '', manual: false },
+    recent_gains: [], session_id: 2,
+  });
+  await sleep(40);
+  check(!cardByLabel('EXP gained').includes('289'),
+    'start reset: preview EXP gains bled into the session, got: ' + cardByLabel('EXP gained').slice(0, 120));
+  check(!cardByLabel('Mesos picked up').includes('300'),
+    'start reset: preview mesos bled into the session, got: ' + cardByLabel('Mesos picked up').slice(0, 120));
+  handleLiveSnapshot({
+    running: true, promoted: true,
+    promoter: { looks: 0, agreements: 0, disagreements: 0, agreement_rate: 0, promoted: false, disabled: false },
+    level: 18, exp: 5767, percent: 42.05,
+    gained_exp: 240, kills: 13, pickup_mesos: 300,
+    inventory_mesos: 3240, inventory_mesos_gained: 300,
+    exp_per_hour: 14400, meso_per_hour: 18000, active_seconds: 61,
+    map: null, part_status: '', bad_exp_warning: false, level_up: false,
+    last_exp_raw: '5,767 / 13,716 [42.05%]',
+    rates5: { exp: 14400, meso: 18000, kills: 780 }, rates15: { exp: 14400, meso: 18000, kills: 780 },
+    history_samples: [],
+    drops: { items: [['Leaf', 8], ['Lemon', 8]], total_items: 16, last_drop: 'Lemon' },
+    detection: { state: 'detected', name: 'Orange Mushroom', message: '', manual: false },
+    recent_gains: [{ key: 'meso', text: '+300', at: Date.now() / 1000 }], session_id: 2,
+  });
+  await sleep(40);
+  check(cardByLabel('Mesos picked up').includes('300'),
+    'meso display: total did not move on the next snapshot, got: ' + cardByLabel('Mesos picked up').slice(0, 120));
+  ui.liveOn = false;
+  ui.liveSnapshot = null;
+
   // Start after Setup: a live snapshot drives the session
   // cards — current EXP, EXP gained, mesos picked up.
   ui.liveOn = true;

@@ -35,13 +35,13 @@ test('setup summary: missing meso is named, not hidden by a count', () => {
   const msg = setupSummary([
     item('exp', 'EXP', true, true, '5,138 · 37.46%'),
     item('level', 'LV badge', true, true, 'Lv 18'),
-    item('pickup', 'Pickup feed', true, false, 'message window located',
+    item('pickup', 'Pickup feed', true, false, 'fixed feed box',
       'no pickup lines visible yet - unverified'),
     item('meso', 'Mesos', false, false, '',
-      'inventory closed or unreadable · open your inventory and run Setup again'),
+      'inventory not open - open your inventory and run Setup again'),
   ]);
   assert.ok(msg.startsWith('Setup finished with gaps · '), msg);
-  assert.ok(msg.includes('Mesos not found - inventory closed or unreadable'), msg);
+  assert.ok(msg.includes('Mesos not found - inventory not open'), msg);
   assert.ok(msg.includes('Pickup feed located but unverified'), msg);
   assert.ok(!msg.includes('regions found'), msg);
 });
@@ -92,10 +92,14 @@ test('confirmation cannot starve behind the frame-hash cache', () => {
     'cached-frame veto still blocks unconfirmed candidates');
 });
 
-test('pickup: chat-anchored derivation and full-line meso gate exist', () => {
+test('pickup: fixed bottom-right derivation and full-line meso gate exist', () => {
+  // The 1.0.7 chat-window anchor was wrong (Bruno's Dec 31,
+  // 2026 screenshot: the feed is the bottom-right red box);
+  // 1.0.8 derives the FIXED rect from the window edges.
   const reader = read('../crates/tracker-core/src/reader.rs');
-  assert.ok(reader.includes('design_rect([110.0, 595.0, 660.0, 720.0], win)'),
-    'pickup region is not derived from the message-window anchor');
+  assert.ok(reader.includes('pub fn pickup_fixed_rect'), 'fixed pickup rect missing');
+  assert.ok(!reader.includes('design_rect([110.0, 595.0, 660.0, 720.0], win)'),
+    'the retired chat-window derivation is back');
   const pickup = read('../crates/tracker-core/src/pickup.rs');
   assert.ok(pickup.includes('MESO_LINE_START'), 'full-line meso gate missing');
   assert.ok(pickup.includes('is_full_meso_line(raw)'), 'meso credit is not gated on the full line');

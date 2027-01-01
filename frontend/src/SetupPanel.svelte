@@ -163,7 +163,7 @@
     {:else}<div class="muted">No regions yet. Auto scan finds them.</div>{/if}
     <div class="row">
       <select bind:value={regionKey}>
-        {#each ['exp', 'level', 'meso', 'pickup', 'minimap', 'identity'] as k (k)}<option>{k}</option>{/each}
+        {#each ['exp', 'level', 'meso', 'minimap', 'identity'] as k (k)}<option>{k}</option>{/each}
       </select>
       {#each regionNums as _, i (i)}
         <input class="num" bind:value={regionNums[i]} inputmode="numeric"

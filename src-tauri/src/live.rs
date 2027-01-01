@@ -510,7 +510,10 @@ fn snapshot_from_engine(engine: &mut LiveEngine, now: f64, level_up: bool) -> Li
         percent: engine.exp_tracker.last_percent,
         gained_exp: engine.exp_tracker.gained,
         kills: engine.kill_count(),
-        pickup_mesos: engine.totals.meso_total,
+        // The ledger total (inventory deltas reconciled with
+        // the feed), not the raw feed series: see
+        // tracker_core::pickup::MesoLedger.
+        pickup_mesos: engine.meso_picked_up(),
         inventory_mesos_gained: engine.meso_tracker.gained(),
         exp_per_hour: exp_hr,
         meso_per_hour: meso_hr,
@@ -623,6 +626,7 @@ pub fn start(
                     let mut gains = live.recent_gains.clone();
                     let mut prev_kills = live.prev_kills;
                     let mut diag: Option<serde_json::Value> = None;
+                    let mut discrepancy_logs: Vec<serde_json::Value> = Vec::new();
                     let (mut snap, learned_templates, promotion_changed) = {
                         let LiveState { engine, templates, .. } = &mut *live;
                         let (Some(engine), Some(templates)) =
@@ -679,6 +683,31 @@ pub fn start(
                                     "percent": engine.exp_tracker.last_percent,
                                     "accepted": outcome.exp_accepted,
                                     "part_errors": outcome.part_errors,
+                                    // Meso accounting audit trail
+                                    // (1.0.8): the displayed total,
+                                    // the feed series, and the
+                                    // inventory figure side by
+                                    // side.
+                                    "meso_picked_up": engine.meso_picked_up(),
+                                    "feed_mesos": engine.totals.meso_total,
+                                    "inventory_mesos": engine.meso_tracker.last,
+                                    "inventory_gained": engine.meso_tracker.gained(),
+                                }));
+                            }
+                            // Reconciliation disagreements are
+                            // logged unthrottled, one line each:
+                            // both values + when, so meso
+                            // accuracy is auditable.
+                            for d in &outcome.meso_discrepancies {
+                                discrepancy_logs.push(serde_json::json!({
+                                    "t": now,
+                                    "kind": "meso_discrepancy",
+                                    "delta": d.delta,
+                                    "feed": d.feed,
+                                    "spend_window": d.spend_window,
+                                    "picked_up": engine.meso_picked_up(),
+                                    "feed_total": engine.totals.meso_total,
+                                    "inventory": engine.meso_tracker.last,
                                 }));
                             }
                         }
@@ -727,6 +756,9 @@ pub fn start(
                     };
                     if let Some(diag) = diag {
                         reader_log(&app, diag);
+                    }
+                    for entry in discrepancy_logs {
+                        reader_log(&app, entry);
                     }
                     live.recent_gains = gains;
                     live.prev_kills = prev_kills;
@@ -812,7 +844,7 @@ pub fn save_session(
             return Ok(());
         }
         let (meso_amount, _from) =
-            meso_source(engine.totals.meso_total, engine.meso_tracker.gained());
+            meso_source(engine.meso_picked_up(), engine.meso_tracker.gained());
         let map_deltas = engine
             .map_tracker
             .deltas_since(&live.saved_map_snapshot)
@@ -846,7 +878,7 @@ pub fn save_session(
             kills: engine.kill_count(),
             exp_gained: engine.exp_tracker.gained,
             percent_gained: engine.exp_tracker.percent_gained,
-            mesos_picked_up: engine.totals.meso_total,
+            mesos_picked_up: engine.meso_picked_up(),
             meso_amount,
             loot_value: field_number(&cfg, "loot_value"),
             potion_cost: field_number(&cfg, "potion_cost"),
@@ -951,17 +983,27 @@ pub fn status(state: &Mutex<LiveState>, running: &AtomicBool) -> LiveSnapshot {
 
 // ------------------------------------------------------------ preview (1.0.6)
 
-/// Preview readings (Bruno, 1.0.6): after one-click Setup
-/// completes, the tracker must show the character's CURRENT
-/// EXP and current mesos straight away — before Start is
-/// pressed and without recording a session. A throwaway
-/// LiveEngine polls with `running = false`: the read path
-/// (gate, EXP tracker, level detector, meso tracker) keeps
-/// its last-read values exactly as in a session, but nothing
-/// is credited, saved, or emitted as a session snapshot —
-/// the engine is dropped when preview stops. Only the four
-/// current values leave this module, so an inventory balance
-/// can never be mistaken for session pickups downstream.
+/// Preview readings (Bruno, 1.0.6; counting since 1.0.8):
+/// after one-click Setup completes, the tracker shows the
+/// character's CURRENT EXP and current mesos straight away,
+/// before Start is pressed and without recording a session.
+/// A throwaway LiveEngine polls with `running = false`: the
+/// read path (gate, EXP tracker, level detector, meso
+/// tracker, pickup totals, MesoLedger) is the session's own
+/// machinery, so preview numbers are computed exactly as a
+/// session computes them.
+///
+/// 1.0.8 (Bruno: "I'm farming and it still doesnt show
+/// anything" - he farmed with the Start button up and the
+/// cards sat at zero): the preview now COUNTS. EXP gained,
+/// mesos picked up, kills and drops accumulate and ride the
+/// snapshot, so the idle cards move while he farms. The
+/// boundaries: preview activity is never written to
+/// sessions-auto.csv (only the live worker saves), the
+/// session clock never runs (the preview worker never calls
+/// tick), pressing Start drops this engine and starts the
+/// formal session from zero, and stopping a session starts
+/// a fresh preview engine from zero.
 #[derive(Debug, Clone, Serialize)]
 pub struct PreviewSnapshot {
     pub running: bool,
@@ -969,6 +1011,20 @@ pub struct PreviewSnapshot {
     pub exp: Option<i64>,
     pub percent: Option<f64>,
     pub inventory_mesos: Option<i64>,
+    // Counting fields (1.0.8), mirroring LiveSnapshot.
+    pub gained_exp: i64,
+    pub kills: f64,
+    pub pickup_mesos: i64,
+    pub inventory_mesos_gained: i64,
+    pub exp_per_hour: f64,
+    pub meso_per_hour: f64,
+    pub rates5: RatesView,
+    pub rates15: RatesView,
+    pub drops: DropsView,
+    pub detection: DetectionView,
+    pub recent_gains: Vec<RecentGain>,
+    pub level_up: bool,
+    pub map: Option<String>,
     /// Plain-language failure for the tracker column when a
     /// poll could not read (no game window, no readable EXP
     /// bar yet). None once values are flowing.
@@ -983,6 +1039,30 @@ impl PreviewSnapshot {
             exp: None,
             percent: None,
             inventory_mesos: None,
+            gained_exp: 0,
+            kills: 0.0,
+            pickup_mesos: 0,
+            inventory_mesos_gained: 0,
+            exp_per_hour: 0.0,
+            meso_per_hour: 0.0,
+            rates5: RatesView { exp: 0.0, meso: 0.0, kills: 0.0 },
+            rates15: RatesView { exp: 0.0, meso: 0.0, kills: 0.0 },
+            drops: DropsView {
+                total_items: 0,
+                top: Vec::new(),
+                last_name: String::new(),
+                last_qty: 0,
+            },
+            detection: DetectionView {
+                state: "unknown".into(),
+                message: String::new(),
+                monster_name: None,
+                manual: false,
+                effective_exp: 0.0,
+            },
+            recent_gains: Vec::new(),
+            level_up: false,
+            map: None,
             error,
         }
     }
@@ -1042,6 +1122,17 @@ pub fn preview_start(
         let poll_ms = preview_poll_ms(settings.poll_ms);
         let built = load_data_files(&app).map(|data| {
             let mut engine = LiveEngine::new(settings, &data.towns);
+            // Engine setup parity with the session worker
+            // (1.0.8): the detector monsters and the saved
+            // manual monster override are applied here too, so
+            // preview kills/detection follow the same rules a
+            // session would use. (1.0.6/1.0.7 preview skipped
+            // both, so its detection could never fire.)
+            engine.set_detector_monsters(data.detector_monsters.clone());
+            let saved_exp = field_number(&cfg, "monster_exp");
+            if saved_exp > 0.0 {
+                engine.set_manual_monster(&field_text(&cfg, "monster"), saved_exp);
+            }
             if let Some(known) = cfg
                 .get("settings")
                 .and_then(|s| s.get("last_known_level"))
@@ -1066,6 +1157,13 @@ pub fn preview_start(
             }
         };
         let ocr = TesseractOcr;
+        // Recent-gain ticks + the last good snapshot ride
+        // across polls, exactly as in the session worker; a
+        // window-miss poll keeps the accumulated counters and
+        // only the current readings go dark.
+        let mut gains: Vec<RecentGain> = Vec::new();
+        let mut prev_kills = 0.0f64;
+        let mut last_good: Option<PreviewSnapshot> = None;
         while running.load(Ordering::SeqCst) {
             let frame_result = find_game_window()
                 .ok_or_else(|| {
@@ -1090,10 +1188,12 @@ pub fn preview_start(
                         &override_keys,
                         &discovered,
                     );
-                    // running = false: reads land in the
-                    // trackers' last-read values only; no
-                    // session is credited or saved.
-                    engine.poll(
+                    // running = false: the engine accumulates
+                    // gains/pickups/drops (preview counting,
+                    // 1.0.8) but no session is timed or saved -
+                    // tick and save_session belong to the live
+                    // worker alone.
+                    let outcome = engine.poll(
                         &frame,
                         window,
                         &regions,
@@ -1105,13 +1205,63 @@ pub fn preview_start(
                         now,
                         false,
                     );
-                    let exp = engine.exp_tracker.last_exp;
-                    PreviewSnapshot {
+                    let full = snapshot_from_engine(&mut engine, now, outcome.level_up);
+                    if outcome.exp_event && outcome.exp_delta != 0 {
+                        note_gain(&mut gains, "exp", format!("+{}", outcome.exp_delta), now);
+                    }
+                    let kills_now = engine.kill_count();
+                    let kill_delta = kills_now - prev_kills;
+                    if kill_delta > 0.0 {
+                        let text = if kill_delta >= 0.5 {
+                            format!("+{kill_delta:.0}")
+                        } else {
+                            format!("+{kill_delta:.1}")
+                        };
+                        note_gain(&mut gains, "kills", text, now);
+                    }
+                    prev_kills = kills_now;
+                    for event in &outcome.credited_events {
+                        if event.kind == "meso" && event.amount != 0 {
+                            note_gain(
+                                &mut gains,
+                                "meso",
+                                format!("+{}", comma_i64(event.amount)),
+                                now,
+                            );
+                        } else if event.kind == "item" {
+                            let short = if event.name.chars().count() <= 18 {
+                                event.name.clone()
+                            } else {
+                                format!("{}…", event.name.chars().take(17).collect::<String>())
+                            };
+                            note_gain(
+                                &mut gains,
+                                "drops",
+                                format!("+{} {}", event.amount, short),
+                                now,
+                            );
+                        }
+                    }
+                    let exp = full.exp;
+                    let snap = PreviewSnapshot {
                         running: true,
-                        level: engine.level_detector.current,
+                        level: full.level,
                         exp,
-                        percent: engine.exp_tracker.last_percent,
-                        inventory_mesos: engine.meso_tracker.last,
+                        percent: full.percent,
+                        inventory_mesos: full.inventory_mesos,
+                        gained_exp: full.gained_exp,
+                        kills: full.kills,
+                        pickup_mesos: full.pickup_mesos,
+                        inventory_mesos_gained: full.inventory_mesos_gained,
+                        exp_per_hour: full.exp_per_hour,
+                        meso_per_hour: full.meso_per_hour,
+                        rates5: full.rates5.clone(),
+                        rates15: full.rates15.clone(),
+                        drops: full.drops.clone(),
+                        detection: full.detection.clone(),
+                        recent_gains: gains.clone(),
+                        level_up: full.level_up,
+                        map: full.map.clone(),
                         error: if exp.is_none() {
                             Some(
                                 "no EXP reading yet — is the game in a map with the EXP bar visible?"
@@ -1120,16 +1270,22 @@ pub fn preview_start(
                         } else {
                             None
                         },
-                    }
+                    };
+                    last_good = Some(snap.clone());
+                    snap
                 }
-                Err(error) => PreviewSnapshot {
-                    running: true,
-                    level: None,
-                    exp: None,
-                    percent: None,
-                    inventory_mesos: None,
-                    error: Some(error),
-                },
+                Err(error) => {
+                    let mut snap = last_good
+                        .clone()
+                        .unwrap_or_else(|| PreviewSnapshot::idle(Some(error.clone())));
+                    snap.running = true;
+                    snap.level = None;
+                    snap.exp = None;
+                    snap.percent = None;
+                    snap.inventory_mesos = None;
+                    snap.error = Some(error);
+                    snap
+                }
             };
             if let Ok(mut slot) = last.lock() {
                 *slot = Some(snap.clone());

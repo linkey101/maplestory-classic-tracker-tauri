@@ -265,10 +265,60 @@ impl KnownItems {
             }
         }
         if best_ratio >= 0.60 {
-            return (best_name, best_ratio);
+            // Distinctive-token gate (Dec 31, 2026): a fuzzy
+            // snap may only credit an item when the raw line
+            // actually carries a significant word of that
+            // item's name ("Mushroom"/"Cap" for Orange Mushroom
+            // Cap, "Potion" for Red Potion). Nearest-neighbour
+            // snapping without a shared significant token must
+            // never credit: OCR garble of one item must not
+            // become another item. (The Dec 31 session's
+            // Leaf/Lemon credits were later shown to be genuine
+            // pickups echoed in the chat window, not proven
+            // matcher failures - the gate stays as a guard for
+            // the clean bottom-right feed, not as a verdict on
+            // those credits.)
+            if shares_significant_token(&cleaned, &best_name) {
+                return (best_name, best_ratio);
+            }
         }
         (words[words.len().saturating_sub(4)..].join(" "), 0.5)
     }
+}
+
+/// True when the cleaned raw name shares a significant word
+/// with the canonical item name. Significant = a canonical
+/// word of 4+ letters (short words like "Cap" or "Ore" are
+/// not distinctive); a raw word counts when it equals,
+/// contains, is contained in, or is at least 0.7-similar to
+/// the canonical word, so ordinary OCR garble ("Leat",
+/// "Mushro…" truncated at the feed's edge) still passes while
+/// an unrelated word ("Lemon" for "Leaf") does not. When the
+/// canonical name has no 4+ letter word, any of its words may
+/// serve.
+fn shares_significant_token(cleaned: &str, canonical: &str) -> bool {
+    let canon_words: Vec<String> = canonical
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_string())
+        .collect();
+    if canon_words.is_empty() {
+        return false;
+    }
+    let significant: Vec<&String> =
+        canon_words.iter().filter(|w| w.len() >= 4).collect();
+    let targets: Vec<&String> = if significant.is_empty() {
+        canon_words.iter().collect()
+    } else {
+        significant
+    };
+    let lowered = cleaned.to_lowercase();
+    let raw_words: Vec<&str> =
+        lowered.split(' ').filter(|w| !w.is_empty()).collect();
+    targets
+        .iter()
+        .any(|t| raw_words.iter().any(|r| word_similar(r, t, 0.7)))
 }
 
 fn squash(text: &str) -> String {
@@ -1093,6 +1143,166 @@ impl MesoInventoryTracker {
     }
 }
 
+// ------------------------------------------------------------ MesoLedger
+
+/// A reconciliation disagreement worth auditing: over one
+/// anchor window the inventory delta and the feed sum were
+/// both observed and did not agree. The displayed total
+/// follows the inventory figure; the pair is logged to the
+/// diagnostics file so accuracy is auditable, not asserted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MesoDiscrepancy {
+    /// Inventory change across the window (may be negative
+    /// when spending outweighs gains).
+    pub delta: i64,
+    /// Feed-credited mesos across the same window.
+    pub feed: i64,
+    /// True when the delta went negative (a spend window):
+    /// the feed sum is the gains estimate there, because the
+    /// delta is contaminated by the spending.
+    pub spend_window: bool,
+}
+
+/// Outcome of one anchor reconciliation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnchorOutcome {
+    pub discrepancy: Option<MesoDiscrepancy>,
+    /// Correction to add to the rolling rate window so rates
+    /// track the committed total (feed credits already added
+    /// their provisional amounts when they landed).
+    pub rate_correction: i64,
+}
+
+/// Meso accounting by inventory delta with feed cross-check
+/// (Bruno's design, Dec 31, 2026: "read the mesos from my
+/// inventory and calculate the amount picked up from the
+/// difference - or both to ensure accurate numbers").
+///
+/// Both sources run continuously:
+/// - the red-box feed's full meso lines credit provisionally
+///   the moment they are confirmed (PickupTotals::meso_total
+///   is the feed series);
+/// - every accepted inventory reading ANCHORS a window: the
+///   inventory delta across the window is compared with the
+///   feed sum across the same window, and the COMMITTED total
+///   advances by the delta when it is non-negative (the delta
+///   is the authority: it catches lines the feed missed and
+///   refutes lines the feed garbled). When the delta is
+///   negative, spending contaminates it, so the committed
+///   total advances by the feed sum instead and the spend
+///   itself is never counted. Either way the provisional feed
+///   sum for the window is then superseded, so no gain is
+///   ever counted twice, and any disagreement is returned for
+///   the diagnostics log.
+/// - the first accepted reading is a baseline: it credits
+///   nothing itself; feed credits made before it stand (they
+///   are committed as-is) because no delta can cover them.
+/// - an excluded (shop/trade) reading moves the anchor
+///   without crediting anything: what changed hands in a
+///   shop is not pickups, and the provisional feed sum for
+///   that window is discarded.
+///
+/// Gap rule (decided here, stated in the 1.0.8 report): there
+/// is NO special baseline reset when the inventory becomes
+/// readable again after an unreadable gap. The same
+/// reconciliation covers the gap window: the delta across
+/// the gap is authoritative for it, the feed sum across the
+/// gap is the cross-check, and each gain is credited exactly
+/// once. A reset would throw away gains the delta proves;
+/// crediting both would double-count the ones the feed saw.
+#[derive(Debug, Default, Clone)]
+pub struct MesoLedger {
+    committed: i64,
+    anchor: Option<i64>,
+    feed_at_anchor: i64,
+    excluded_seen: u64,
+}
+
+impl MesoLedger {
+    pub fn reset(&mut self) {
+        *self = MesoLedger::default();
+    }
+
+    /// The displayed MESOS PICKED UP total: committed windows
+    /// plus the current window's provisional feed credits.
+    pub fn total(&self, feed_total: i64) -> i64 {
+        (self.committed + (feed_total - self.feed_at_anchor)).max(0)
+    }
+
+    pub fn committed(&self) -> i64 {
+        self.committed
+    }
+
+    /// Reconcile one anchor event: the inventory tracker's
+    /// accepted amount moved to `new_last` (or was first set).
+    /// `feed_total` is the feed series total right now;
+    /// `excluded_reads` is the tracker's excluded-read count
+    /// (a rise since the last anchor means a shop/trade window
+    /// intervened and this anchor is a re-baseline).
+    pub fn on_anchor(
+        &mut self,
+        new_last: i64,
+        feed_total: i64,
+        excluded_reads: u64,
+    ) -> AnchorOutcome {
+        let none = AnchorOutcome { discrepancy: None, rate_correction: 0 };
+        match self.anchor {
+            None => {
+                // Baseline: pre-baseline feed credits stand
+                // (no delta can cover them); the window for
+                // future deltas starts here.
+                let pre = (feed_total - self.feed_at_anchor).max(0);
+                self.committed += pre;
+                self.anchor = Some(new_last);
+                self.feed_at_anchor = feed_total;
+                self.excluded_seen = excluded_reads;
+                none
+            }
+            Some(prev) => {
+                if new_last == prev && excluded_reads <= self.excluded_seen {
+                    return none;
+                }
+                let feed_window = feed_total - self.feed_at_anchor;
+                let rebaselined = excluded_reads > self.excluded_seen;
+                self.anchor = Some(new_last);
+                self.feed_at_anchor = feed_total;
+                self.excluded_seen = excluded_reads;
+                if rebaselined {
+                    // Shop/trade window: nothing in it counts
+                    // as pickups; drop the provisional feed sum
+                    // from the rates as well.
+                    return AnchorOutcome {
+                        discrepancy: None,
+                        rate_correction: -feed_window,
+                    };
+                }
+                let delta = new_last - prev;
+                let discrepancy = if delta != feed_window {
+                    Some(MesoDiscrepancy {
+                        delta,
+                        feed: feed_window,
+                        spend_window: delta < 0,
+                    })
+                } else {
+                    None
+                };
+                if delta >= 0 {
+                    self.committed += delta;
+                    AnchorOutcome {
+                        discrepancy,
+                        rate_correction: delta - feed_window,
+                    }
+                } else {
+                    // Spend window: the feed sum is the gains
+                    // estimate; the spend never counts.
+                    self.committed += feed_window.max(0);
+                    AnchorOutcome { discrepancy, rate_correction: 0 }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1315,5 +1525,152 @@ mod tests {
         assert_eq!(meso_source(1000, 800), (1000, "pickup feed"));
         assert_eq!(meso_source(0, 500), (500, "inventory"));
         assert_eq!(meso_source(0, 0), (0, "none yet"));
+    }
+
+    #[test]
+    fn token_gate_blocks_unrelated_snaps() {
+        // Dec 31, 2026: a fuzzy snap without a shared
+        // significant token must not credit. "Lemon" garble
+        // must never become "Leaf"; the genuine items keep
+        // matching through ordinary OCR noise, including the
+        // feed's own truncation ("Orange Mushro...").
+        let k = KnownItems::new(&["Lemon".to_string()]);
+        let (name, conf) = k.canonical("Lemon");
+        assert_eq!((name.as_str(), conf), ("Lemon", 1.0), "genuine item, exact");
+        let (name, _) = k.canonical("Leat");
+        assert_eq!(name, "Leaf", "real Dec 26 garble still resolves");
+        let (name, _) = k.canonical("Orange Mushro");
+        assert_eq!(name, "Orange Mushroom Cap", "truncated feed name resolves");
+        let (name, _) = k.canonical("Red Potlon");
+        assert_eq!(name, "Red Potion", "one-letter garble resolves");
+        // The gate itself: unrelated words share no token,
+        // genuine garble keeps at least one.
+        assert!(!shares_significant_token("lemon", "Leaf"));
+        assert!(!shares_significant_token("lemon", "Orange Mushroom Cap"));
+        assert!(shares_significant_token("leat", "Leaf"));
+        assert!(shares_significant_token("orange mushro", "Orange Mushroom Cap"));
+        assert!(shares_significant_token("red potlon", "Red Potion"));
+        assert!(shares_significant_token("squishy lignin", "Squishy Liquid"));
+    }
+
+    #[test]
+    fn red_box_feed_lines_credit_once_with_jitter() {
+        // Fixture built from the real red-box feed shapes
+        // (Bruno's Dec 31, 2026 screenshot): the same physical
+        // lines re-read across polls with per-poll OCR jitter
+        // as the feed scrolls. Each line must credit exactly
+        // once, under its true item name.
+        let known = KnownItems::new(&[]);
+        let mut tracker = FrameLineTracker::default();
+        let mut totals = PickupTotals::default();
+        let frames = [
+            "Orange Mushroom Cap x1 earned. (Etc)\nYou have gained mesos (+19)",
+            "Orange Mushroorn Cap x1 earned. (Etc)\nYou have gained mesos (+19)",
+            "Orange Mushroom Cap x1 earned. (Etc)\nRed Potion x1 earned. (Use)\nYou have gained mesos (+19)",
+            "Orange Mushroom Cap x1 earned. (Etc)\nRed Potlon x1 earned. (Use)\nYou have gained mesos (+19)",
+        ];
+        for (i, text) in frames.iter().enumerate() {
+            let events = parse_pickup_text(&known, text);
+            let credited = tracker.update(&events, Some(i as f64 * 0.7), false);
+            for ev in &credited {
+                totals.apply(ev);
+            }
+        }
+        assert_eq!(totals.items.get("Orange Mushroom Cap"), Some(&1));
+        assert_eq!(totals.items.get("Red Potion"), Some(&1));
+        assert_eq!(totals.meso_total, 19, "one physical meso line, one credit");
+        assert!(!totals.items.contains_key("Leaf"));
+        assert!(!totals.items.contains_key("Lemon"));
+    }
+
+    #[test]
+    fn meso_ledger_bruno_sequence() {
+        // Bruno's fixture: readings 2,026 -> 2,940 -> 2,900
+        // (spend) -> 2,950 credit exactly 914 + 50 = 964,
+        // the spend invisible. Feed silent throughout.
+        let mut ledger = MesoLedger::default();
+        let out = ledger.on_anchor(2026, 0, 0);
+        assert_eq!(out, AnchorOutcome { discrepancy: None, rate_correction: 0 });
+        assert_eq!(ledger.total(0), 0, "first reading is a baseline");
+        let out = ledger.on_anchor(2940, 0, 0);
+        assert_eq!(ledger.total(0), 914);
+        assert_eq!(
+            out.discrepancy,
+            Some(MesoDiscrepancy { delta: 914, feed: 0, spend_window: false }),
+            "feed missed what the delta caught: auditable disagreement",
+        );
+        assert_eq!(out.rate_correction, 914);
+        let out = ledger.on_anchor(2900, 0, 0);
+        assert_eq!(ledger.total(0), 914, "spend re-baselines silently");
+        assert_eq!(
+            out.discrepancy,
+            Some(MesoDiscrepancy { delta: -40, feed: 0, spend_window: true }),
+        );
+        let out = ledger.on_anchor(2950, 0, 0);
+        assert_eq!(ledger.total(0), 964);
+        assert_eq!(out.discrepancy.unwrap().delta, 50);
+    }
+
+    #[test]
+    fn meso_ledger_feed_and_delta_agree_credit_once() {
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(1000, 0, 0);
+        // Feed credits +19 provisionally; the display moves
+        // before any new inventory reading lands.
+        assert_eq!(ledger.total(19), 19);
+        // The delta confirms the same 19: committed once, no
+        // double count, no discrepancy, no rate correction.
+        let out = ledger.on_anchor(1019, 19, 0);
+        assert_eq!(out, AnchorOutcome { discrepancy: None, rate_correction: 0 });
+        assert_eq!(ledger.total(19), 19);
+    }
+
+    #[test]
+    fn meso_ledger_delta_refutes_garbled_feed() {
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(1000, 0, 0);
+        // Feed saw a real +19 and garbled an extra +24.
+        assert_eq!(ledger.total(43), 43, "provisional display follows the feed");
+        let out = ledger.on_anchor(1019, 43, 0);
+        assert_eq!(
+            out.discrepancy,
+            Some(MesoDiscrepancy { delta: 19, feed: 43, spend_window: false }),
+        );
+        assert_eq!(out.rate_correction, 19 - 43);
+        assert_eq!(ledger.total(43), 19, "display follows the inventory figure");
+    }
+
+    #[test]
+    fn meso_ledger_gap_covered_by_feed_then_reconciled() {
+        // Inventory unreadable for a stretch: the feed alone
+        // covers the gap provisionally. On reacquisition the
+        // SAME reconciliation runs over the gap window (the
+        // decided gap rule: no baseline reset; the delta is
+        // authoritative for the window, each gain once).
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(1000, 0, 0);
+        assert_eq!(ledger.total(30), 30, "feed covers the gap");
+        let out = ledger.on_anchor(1080, 30, 0);
+        assert_eq!(
+            out.discrepancy,
+            Some(MesoDiscrepancy { delta: 80, feed: 30, spend_window: false }),
+            "delta caught 50 the feed missed during the gap",
+        );
+        assert_eq!(ledger.total(30), 80, "credited once, by the delta");
+    }
+
+    #[test]
+    fn meso_ledger_shop_window_rebaselines() {
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(1000, 0, 0);
+        // Sale in a shop: excluded read intervenes, the next
+        // accepted reading is far higher but none of it is
+        // pickups.
+        let out = ledger.on_anchor(5000, 0, 1);
+        assert_eq!(out.discrepancy, None);
+        assert_eq!(ledger.total(0), 0, "shop proceeds are not pickups");
+        // Farming resumes from the new anchor.
+        ledger.on_anchor(5025, 0, 1);
+        assert_eq!(ledger.total(0), 25);
     }
 }

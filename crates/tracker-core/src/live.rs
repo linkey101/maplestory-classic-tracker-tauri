@@ -36,7 +36,7 @@ use crate::gate::{ConfirmationGate, ExpReading, ReadingPair, ShadowPromoter};
 use crate::levelmath::exp_level_sync_candidate;
 use crate::ocr_parse::{parse_level_text, parse_meso_text};
 use crate::pickup::{
-    inventory_rate_delta, FrameLineTracker, KnownItems, MesoInventoryTracker, PickupEvent,
+    FrameLineTracker, KnownItems, MesoDiscrepancy, MesoInventoryTracker, MesoLedger, PickupEvent,
     PickupTotals,
 };
 use crate::autoscan::MapSessionTracker;
@@ -188,6 +188,10 @@ pub struct PollOutcome {
     pub bad_exp_warning: bool,
     pub credited_events: Vec<PickupEvent>,
     pub meso_accepted: bool,
+    /// Inventory-delta vs feed disagreements reconciled this
+    /// poll (MesoLedger); the shell writes them to the
+    /// diagnostics log so meso accuracy is auditable.
+    pub meso_discrepancies: Vec<MesoDiscrepancy>,
     pub map_changed: Option<(Option<String>, String, bool)>,
     /// Legacy promotion edges: never set since 1.0.2 (the
     /// promoter is diagnostics-only; see the module docs).
@@ -212,6 +216,11 @@ pub struct LiveEngine {
     pub line_tracker: FrameLineTracker,
     pub totals: PickupTotals,
     pub meso_tracker: MesoInventoryTracker,
+    /// Inventory-delta meso accounting with feed cross-check
+    /// (Bruno's design, Dec 31, 2026); the displayed MESOS
+    /// PICKED UP total comes from here, not from either
+    /// source alone. See pickup::MesoLedger.
+    pub meso_ledger: MesoLedger,
     pub map_tracker: MapSessionTracker,
     pub bad_gate: BadExpStatusGate,
     pub rate_window: RateWindow,
@@ -236,7 +245,6 @@ pub struct LiveEngine {
     candidate_pending: Option<(i64, Option<f64>, f64)>,
     map_votes: Vec<String>,
     picked_at_meso_read: Option<i64>,
-    inventory_rate_gained: i64,
     level_scan_failures: u32,
     /// When EXP last produced any value; read-health
     /// surfacing (status line + diagnostics) keys off it.
@@ -273,6 +281,7 @@ impl LiveEngine {
             line_tracker: FrameLineTracker::default(),
             totals: PickupTotals::default(),
             meso_tracker: MesoInventoryTracker::default(),
+            meso_ledger: MesoLedger::default(),
             map_tracker: MapSessionTracker::new(towns),
             bad_gate: BadExpStatusGate::default(),
             rate_window: RateWindow::default(),
@@ -294,7 +303,6 @@ impl LiveEngine {
             candidate_pending: None,
             map_votes: Vec::new(),
             picked_at_meso_read: None,
-            inventory_rate_gained: 0,
             level_scan_failures: 0,
             exp_value_at: None,
             exp_unreadable_since: None,
@@ -373,7 +381,7 @@ impl LiveEngine {
             per_hour_i64(self.exp_tracker.gained, self.active_seconds)
         };
         let meso_amount = crate::session::meso_source(
-            self.totals.meso_total,
+            self.meso_picked_up(),
             self.meso_tracker.gained(),
         )
         .0;
@@ -396,6 +404,7 @@ impl LiveEngine {
         self.line_tracker = FrameLineTracker::default();
         self.totals = PickupTotals::default();
         self.meso_tracker = MesoInventoryTracker::default();
+        self.meso_ledger.reset();
         self.map_tracker.reset();
         self.rate_window.reset();
         self.history.reset();
@@ -425,6 +434,16 @@ impl LiveEngine {
                 }
             }
         }
+    }
+
+    /// The displayed MESOS PICKED UP total: the ledger's
+    /// committed inventory-delta windows plus the current
+    /// window's provisional feed credits (Bruno's design,
+    /// Dec 31, 2026). The feed series alone is
+    /// `totals.meso_total`; the inventory net alone is
+    /// `meso_tracker.gained()` (the "banked" figure).
+    pub fn meso_picked_up(&self) -> i64 {
+        self.meso_ledger.total(self.totals.meso_total)
     }
 
     /// Python `kill_count`.
@@ -591,12 +610,15 @@ impl LiveEngine {
         frame: &Frame,
         window: [i32; 4],
         regions: &BTreeMap<String, [i32; 4]>,
-        manual: &HashMap<String, [i32; 4]>,
+        _manual: &HashMap<String, [i32; 4]>,
         ocr: &dyn OcrProvider,
         known_items: &KnownItems,
         outcome: &mut PollOutcome,
     ) -> (Vec<PickupEvent>, String, bool) {
-        let region = regions.get("pickup").copied().or_else(|| manual.get("pickup").copied());
+        // The pickup region is FIXED (reader::pickup_fixed_rect,
+        // forced by resolve_regions whenever the window is
+        // known): no manual fallback may move it.
+        let region = regions.get("pickup").copied();
         let Some(region) = region else {
             return (Vec::new(), String::new(), false);
         };
@@ -785,11 +807,7 @@ impl LiveEngine {
         if let Some(manual_region) = manual.get("level") {
             let manual_region = *manual_region;
             if let Some(image) = Self::crop(frame, window, manual_region) {
-                let (value, raw) = self
-                    .read_level_region(&image, templates, ocr)
-                    .into_iter()
-                    .next()
-                    .unwrap_or((None, String::new()));
+                let (value, raw) = read_level_image(&image, templates, ocr);
                 return (value, raw, "level region".to_string());
             }
             return (None, String::new(), "level region".to_string());
@@ -827,25 +845,7 @@ impl LiveEngine {
         templates: &TemplateMap,
         ocr: &dyn OcrProvider,
     ) -> Vec<(Option<u32>, String)> {
-        if let Some((badge, raw)) = template_level_from_strip(image, templates) {
-            return vec![(Some(badge), raw)];
-        }
-        let (templated, _) = template_number_reading(image, templates, 3);
-        if let Some(value) = templated {
-            if (1..=100).contains(&value) {
-                return vec![(Some(value as u32), format!("LV {value} (template)"))];
-            }
-        }
-        let mut best_raw = String::new();
-        for text in ocr.texts(image, 7, usize::MAX) {
-            if let Some(level) = parse_level_text(&text, true) {
-                return vec![(Some(level), text)];
-            }
-            if best_raw.is_empty() {
-                best_raw = text;
-            }
-        }
-        vec![(None, best_raw)]
+        vec![read_level_image(image, templates, ocr)]
     }
 
     // ------------------------------------------------ level plumbing
@@ -1126,24 +1126,45 @@ impl LiveEngine {
             let current = self.map_tracker.current_map.clone().unwrap();
             self.map_tracker.observe(Some(&current), now, result.delta, 0);
         }
+        // Inventory mesos (Bruno's design, Dec 31, 2026):
+        // excluded (shop/trade) reads register with the
+        // tracker so its next accepted reading re-baselines
+        // instead of counting a sale as pickups; accepted
+        // readings anchor MesoLedger windows, which reconcile
+        // the inventory delta against the feed sum for the
+        // same window (see pickup::MesoLedger). This replaces
+        // the old inventory_rate_delta rate path: rates now
+        // follow the ledger through its anchor corrections,
+        // and the feed's provisional credits land in the rate
+        // window when they are credited above.
+        if meso_excluded {
+            self.meso_tracker.update(None, true);
+        }
         if let Some(value) = meso_value {
+            let prev_last = self.meso_tracker.last;
             let accepted = self.meso_tracker.update(Some(value), meso_excluded);
             outcome.meso_accepted = accepted;
-            self.note_inventory_meso(now, accepted);
+            if accepted && self.meso_tracker.last.is_some() {
+                self.picked_at_meso_read = Some(self.meso_picked_up());
+            }
+            if self.meso_tracker.last != prev_last {
+                if let Some(last) = self.meso_tracker.last {
+                    let anchor = self.meso_ledger.on_anchor(
+                        last,
+                        self.totals.meso_total,
+                        self.meso_tracker.excluded_reads,
+                    );
+                    if anchor.rate_correction != 0 {
+                        self.rate_window
+                            .add(now, 0.0, anchor.rate_correction as f64, 0.0);
+                        self.last_activity_at = Some(now);
+                    }
+                    if let Some(discrepancy) = anchor.discrepancy {
+                        outcome.meso_discrepancies.push(discrepancy);
+                    }
+                }
+            }
         }
-    }
-
-    fn note_inventory_meso(&mut self, now: f64, accepted: bool) {
-        if accepted && self.meso_tracker.last.is_some() {
-            self.picked_at_meso_read = Some(self.totals.meso_total);
-        }
-        let gained = self.meso_tracker.gained();
-        let delta = inventory_rate_delta(self.inventory_rate_gained, gained, self.totals.meso_total);
-        if delta != 0 {
-            self.rate_window.add(now, 0.0, delta as f64, 0.0);
-            self.last_activity_at = Some(now);
-        }
-        self.inventory_rate_gained = gained;
     }
 
     /// One poll (Python `worker_loop` body): EXP + pickup every
@@ -1225,6 +1246,43 @@ impl LiveEngine {
         }
         outcome
     }
+}
+
+/// THE unified level read for a level-region crop: badge
+/// template, then the bare number templates, then strict OCR.
+/// The live path reads the manual level region through this
+/// chain, and since 1.0.8 the Auto scan verifies level through
+/// exactly the same chain. Before that, the scan's fallback
+/// used only the badge template + an "LV"-prefixed OCR parse,
+/// so Bruno's tight digits-only manual region (58x26 px, no
+/// "LV" text in the crop) failed every scan while the live
+/// read - which has the number-template step - read his Lv 18
+/// fine: every 1.0.7 scan logged level "unreadable · manual
+/// kept" next to a header showing the true level.
+pub fn read_level_image(
+    image: &Frame,
+    templates: &TemplateMap,
+    ocr: &dyn OcrProvider,
+) -> (Option<u32>, String) {
+    if let Some((badge, raw)) = template_level_from_strip(image, templates) {
+        return (Some(badge), raw);
+    }
+    let (templated, _) = template_number_reading(image, templates, 3);
+    if let Some(value) = templated {
+        if (1..=100).contains(&value) {
+            return (Some(value as u32), format!("LV {value} (template)"));
+        }
+    }
+    let mut best_raw = String::new();
+    for text in ocr.texts(image, 7, usize::MAX) {
+        if let Some(level) = parse_level_text(&text, true) {
+            return (Some(level), text);
+        }
+        if best_raw.is_empty() {
+            best_raw = text;
+        }
+    }
+    (None, best_raw)
 }
 
 /// Python `_strip_level`: LV-prefixed level, Classic cap 100.
@@ -1595,5 +1653,129 @@ mod tests {
         engine.tick(200.0, true);
         engine.tick(201.0, true);
         assert_eq!(engine.active_seconds, 1.0);
+    }
+
+    struct FeedTextOcr(&'static str);
+    impl OcrProvider for FeedTextOcr {
+        fn texts(&self, _frame: &Frame, psm: u8, _max_variants: usize) -> Vec<String> {
+            match psm {
+                6 | 11 => vec![self.0.to_string()],
+                _ => Vec::new(),
+            }
+        }
+    }
+
+    #[test]
+    fn preview_polls_count_without_a_session() {
+        // 1.0.8 preview counting: polls with running = false
+        // (the post-Setup preview) accumulate EXP gained,
+        // mesos and drops through the SAME engine machinery a
+        // session uses, so the cards never sit at zero while
+        // Bruno is visibly gaining. Nothing here starts the
+        // session clock (tick is the worker's job, and the
+        // preview worker never calls it), and nothing is
+        // written anywhere - the engine is simply dropped.
+        let mut settings = LiveSettings::default();
+        settings.monster_exp = 12.0;
+        let mut engine = LiveEngine::new(settings, &[]);
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let ocr = FeedTextOcr(
+            "Orange Mushroom Cap x1 earned. (Etc)\nYou have gained mesos (+19)",
+        );
+        let manual = HashMap::new();
+
+        let frame = exp_frame("EXP 100 [1.13%]", 255);
+        let (mut regions, window) = exp_regions(&frame);
+        regions.insert("pickup".to_string(), [0, 0, 40, 20]);
+        engine.poll(&frame, window, &regions, &manual, &mut templates,
+                    &ocr, &known, &[], 1000.0, false);
+        assert_eq!(engine.exp_tracker.last_exp, Some(100));
+        // First poll already: the feed's item and meso line
+        // are credited (the meso display must move within a
+        // poll or two, not at a save boundary).
+        assert_eq!(engine.totals.items.get("Orange Mushroom Cap"), Some(&1));
+        assert_eq!(engine.totals.meso_total, 19);
+        assert_eq!(engine.meso_picked_up(), 19);
+
+        // EXP rises; the same physical feed lines are re-read
+        // (corner pixel flipped so the hash changes) and must
+        // NOT credit twice.
+        let mut frame2 = exp_frame("EXP 124 [1.40%]", 255);
+        frame2.rgba[4] = 200;
+        engine.poll(&frame2, window, &regions, &manual, &mut templates,
+                    &ocr, &known, &[], 1000.7, false);
+        assert_eq!(engine.exp_tracker.gained, 24, "preview counts EXP gained");
+        assert_eq!(engine.kill_count(), 2.0);
+        assert_eq!(engine.totals.meso_total, 19, "one physical line, one credit");
+        assert_eq!(engine.totals.items.get("Orange Mushroom Cap"), Some(&1));
+        assert_eq!(engine.meso_picked_up(), 19);
+        assert_eq!(engine.active_seconds, 0.0, "preview never runs the session clock");
+    }
+
+    #[test]
+    fn meso_ledger_reconciles_through_handle_reading() {
+        // Bruno's inventory sequence through the whole engine
+        // glue (tracker tiers + ledger anchors): 2,026 ->
+        // 2,940 -> 2,900 (spend) -> 2,950 picks up exactly
+        // 964, with a discrepancy logged at every anchor where
+        // the (silent) feed and the delta disagree.
+        let mut engine = LiveEngine::default();
+        let exp = ExpReading::default();
+        let mut outcome = PollOutcome::default();
+        let mut drive = |engine: &mut LiveEngine, value: i64, now: f64, outcome: &mut PollOutcome| {
+            engine.handle_reading(
+                &exp,
+                false,
+                Vec::new(),
+                "",
+                false,
+                (Some(value), String::new(), false),
+                (None, String::new(), "level region".to_string()),
+                None,
+                now,
+                true,
+                outcome,
+            );
+        };
+        drive(&mut engine, 2026, 0.0, &mut outcome);
+        drive(&mut engine, 2026, 4.0, &mut outcome);
+        assert_eq!(engine.meso_tracker.last, Some(2026));
+        assert_eq!(engine.meso_picked_up(), 0, "first reading is a baseline");
+        drive(&mut engine, 2940, 8.0, &mut outcome);
+        drive(&mut engine, 2940, 12.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 914);
+        drive(&mut engine, 2900, 16.0, &mut outcome);
+        drive(&mut engine, 2900, 20.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 914, "the spend never counts");
+        drive(&mut engine, 2950, 24.0, &mut outcome);
+        drive(&mut engine, 2950, 28.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 964);
+        assert_eq!(outcome.meso_discrepancies.len(), 3);
+        assert_eq!(outcome.meso_discrepancies[0].delta, 914);
+        assert!(outcome.meso_discrepancies[1].spend_window);
+        assert_eq!(outcome.meso_discrepancies[2].delta, 50);
+        // The banked figure keeps its own meaning (net).
+        assert_eq!(engine.meso_tracker.gained(), 924);
+    }
+
+    #[test]
+    fn read_level_image_reads_digits_only_crop() {
+        // The unified level read on a tight digits-only crop -
+        // the exact shape of Bruno's manual level region
+        // (58x26, no "LV" text) that the pre-1.0.8 scan could
+        // not read. Template leg: learn the digits from the
+        // crop (the engine's auto-learn), then read them back.
+        let img = render_text("18", 2.0, 1.0);
+        let frame = frame_from_gray(&img, 255);
+        let mut templates = TemplateMap::new();
+        let learned = learn_digit_templates(&mut templates, &frame, "18", 10);
+        assert!(learned > 0, "digits learned from the crop");
+        let (value, raw) = read_level_image(&frame, &templates, &NoOcr);
+        assert_eq!(value, Some(18), "raw: {raw}");
+        // OCR leg: strict bare-number parse, same chain.
+        let blank = Frame::new(58, 26, vec![0u8; 58 * 26 * 4]).unwrap();
+        let (value, _) = read_level_image(&blank, &TemplateMap::new(), &FixedOcr("18"));
+        assert_eq!(value, Some(18));
     }
 }

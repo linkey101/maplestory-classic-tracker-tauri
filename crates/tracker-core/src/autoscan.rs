@@ -114,11 +114,13 @@ pub fn repair_discovered_regions(
         if key == "meso" && (frac[1] + frac[3]) / 2.0 > 0.93 {
             continue;
         }
-        // Legacy pickup regions anchored over the right-side
-        // game world (Bruno's Dec 31, 2026 scan) can never be
-        // the message window, which is left-of-centre by
-        // layout: drop them so the anchor-derived region wins.
-        if key == "pickup" && (frac[0] + frac[2]) / 2.0 > 0.65 {
+        // The pickup region is FIXED (reader::pickup_fixed_rect,
+        // Dec 31, 2026): no stored discovered pickup region may
+        // ever override it, so every stored one is dropped on
+        // load, wherever it sits. (The 1.0.7 rule dropped only
+        // right-side regions and kept a chat-window one; the
+        // chat window turned out to be the wrong feed too.)
+        if key == "pickup" {
             continue;
         }
         out.insert(key.clone(), frac);
@@ -1222,12 +1224,19 @@ pub fn run_auto_scan(
     let mut level_value: Option<u32> = None;
     let mut level_confidence = 0.0f64;
     let mut level_region: Option<[i32; 4]> = None;
+    // Tried flags (1.0.8): the failure notes must not claim a
+    // read failed for a region that was never even tried -
+    // "not located" and "unreadable" are different outcomes.
+    let mut level_tried = false;
+    let mut identity_tried = false;
     let mut identity: (Option<String>, Option<String>, f64) = (None, None, 0.0);
     let mut identity_region: Option<[i32; 4]> = None;
     if let Some(regions) = candidates.get("identity") {
         for region in regions.clone() {
             let Some(image) = crop(region, first_frame) else { continue };
             outcome.last_crops.insert("identity".into(), image.clone());
+            level_tried = true;
+            identity_tried = true;
             if let Some((badge, _)) = template_level_from_strip(&image, templates) {
                 if level_confidence < 0.95 {
                     level_value = Some(badge);
@@ -1235,7 +1244,7 @@ pub fn run_auto_scan(
                     level_region = Some(region);
                 }
             }
-            for text in ocr.texts(&image, 6, 2) {
+            for text in ocr.texts(&image, 6, usize::MAX) {
                 let parsed = parse_identity_text(&text);
                 if parsed.2 > identity.2 {
                     identity = parsed;
@@ -1255,40 +1264,35 @@ pub fn run_auto_scan(
         }
     }
     if level_value.is_none() {
-        // Manual level region, else the level strip (badge
-        // template first, then OCR), as Python's fallback.
-        let fallback: Option<([i32; 4], bool)> = inputs
-            .manual_regions
-            .get("level")
-            .map(|r| (*r, true))
-            .or_else(|| inputs.effective_regions.get("level_strip").map(|r| (*r, false)));
-        if let Some((region, _is_manual)) = fallback {
-            if let Some(image) = crop(region, first_frame) {
-                let mut found: Option<u32> = None;
-                if let Some((badge, raw)) = template_level_from_strip(&image, templates) {
-                    found = Some(badge);
-                    outcome.last_raw.insert("level".into(), raw);
-                } else {
-                    for psm in [6u8, 11] {
-                        for text in ocr.texts(&image, psm, usize::MAX) {
-                            if outcome.last_raw.get("level").map_or(true, |r| r.is_empty()) {
-                                outcome.last_raw.insert("level".into(), text.clone());
-                            }
-                            if let Some(l) = strip_level(&text) {
-                                found = Some(l);
-                                break;
-                            }
-                        }
-                        if found.is_some() {
-                            break;
-                        }
-                    }
-                }
-                if let Some(l) = found {
-                    level_value = Some(l);
-                    level_confidence = 0.8;
-                    level_region = Some(region);
-                }
+        // Unified read (1.0.8): the manual level region first,
+        // then the effective level strip, both through
+        // live::read_level_image - the exact chain the live
+        // path uses (badge template, bare number templates,
+        // strict OCR). The pre-1.0.8 scan fallback had only
+        // the badge template plus an "LV"-prefixed OCR parse,
+        // so Bruno's tight digits-only manual region (58x26,
+        // no "LV" text in the crop) failed every scan while
+        // the live read - which has the number-template step -
+        // read his Lv 18 fine.
+        let fallbacks: Vec<[i32; 4]> = [
+            inputs.manual_regions.get("level").copied(),
+            inputs.effective_regions.get("level_strip").copied(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for region in fallbacks {
+            let Some(image) = crop(region, first_frame) else { continue };
+            level_tried = true;
+            let (value, raw) = crate::live::read_level_image(&image, templates, ocr);
+            if !raw.is_empty() {
+                outcome.last_raw.insert("level".into(), raw);
+            }
+            if let Some(l) = value {
+                level_value = Some(l);
+                level_confidence = 0.8;
+                level_region = Some(region);
+                break;
             }
         }
     }
@@ -1320,8 +1324,19 @@ pub fn run_auto_scan(
     } else {
         results.insert(
             "level",
-            auto_scan_item("level", "LV badge", false, "", 0.0, None,
-                           "unreadable · manual kept"),
+            auto_scan_item(
+                "level",
+                "LV badge",
+                false,
+                "",
+                0.0,
+                None,
+                if level_tried {
+                    "unreadable · manual kept"
+                } else {
+                    "not located · manual kept"
+                },
+            ),
         );
     }
     let (name, job, identity_confidence) = &identity;
@@ -1351,8 +1366,19 @@ pub fn run_auto_scan(
     } else {
         results.insert(
             "identity",
-            auto_scan_item("identity", "Character", false, "", 0.0, None,
-                           "not readable · manual kept"),
+            auto_scan_item(
+                "identity",
+                "Character",
+                false,
+                "",
+                0.0,
+                None,
+                if identity_tried {
+                    "not readable · manual kept"
+                } else {
+                    "not located · manual kept"
+                },
+            ),
         );
     }
 
@@ -1410,39 +1436,35 @@ pub fn run_auto_scan(
     }
 
     // --- Pickup feed area ---
+    // FIXED region (1.0.8, Bruno's direction): the feed is
+    // the bottom-right box, derived from the window geometry
+    // (reader::pickup_fixed_rect). The scan never searches
+    // for it, never widens it, and never stores a discovered
+    // pickup region; it only verifies whether feed lines are
+    // visible inside the fixed box right now.
+    let pickup_region = crate::reader::pickup_fixed_rect(rect);
     let mut pickup_events: Vec<PickupEvent> = Vec::new();
     let mut pickup_confidence = 0.0f64;
-    let mut pickup_region: Option<[i32; 4]> = None;
     let mut pickup_raw = String::new();
-    if let Some(regions) = candidates.get("pickup") {
-        for region in regions.clone() {
-            let Some(image) = crop(region, first_frame) else { continue };
-            let (events, raw) = read_pickup_image(ocr, &image, known_items);
-            outcome.last_crops.insert("pickup".into(), image);
-            let confidence = events.iter().map(|e| e.confidence).fold(0.0f64, f64::max);
-            if !events.is_empty() && confidence > pickup_confidence {
-                pickup_events = events;
-                pickup_raw = raw;
-                pickup_confidence = confidence;
-                pickup_region = Some(region);
-            }
-            if pickup_confidence >= 0.9 {
-                break;
-            }
-        }
+    if let Some(image) = crop(pickup_region, first_frame) {
+        let (events, raw) = read_pickup_image(ocr, &image, known_items);
+        outcome.last_crops.insert("pickup".into(), image);
+        pickup_confidence =
+            events.iter().map(|e| e.confidence).fold(0.0f64, f64::max);
+        pickup_events = events;
+        pickup_raw = raw;
     }
     outcome.last_raw.insert("pickup".into(), pickup_raw);
     let mut pickup_consensus = false;
-    if !pickup_events.is_empty() && pickup_region.is_some() && inputs.manual_regions.contains_key("pickup") {
+    if !pickup_events.is_empty() {
         if let Some(frame) = fresh_frame() {
-            if let Some(image) = crop(pickup_region.unwrap(), &frame) {
+            if let Some(image) = crop(pickup_region, &frame) {
                 let (again, _) = read_pickup_image(ocr, &image, known_items);
                 pickup_consensus = !again.is_empty();
             }
         }
     }
     if !pickup_events.is_empty() {
-        remember(&mut discovered, "pickup", pickup_region.unwrap());
         let n = pickup_events.len();
         results.insert(
             "pickup",
@@ -1452,29 +1474,25 @@ pub fn run_auto_scan(
                 true,
                 &format!("{n} line{}", if n != 1 { "s" } else { "" }),
                 pickup_confidence,
-                pickup_region,
+                Some(pickup_region),
                 "",
             ),
         );
-    } else if let Some(regions) = candidates.get("pickup") {
-        if let Some(first) = regions.first() {
-            remember(&mut discovered, "pickup", *first);
-            // The region is derived from the status-bar anchor
-            // (the message window above it), so it is saved,
-            // but without a feed-like line in it the scan must
-            // say UNVERIFIED instead of counting it a success.
-            let mut item = auto_scan_item(
-                "pickup",
-                "Pickup feed",
-                true,
-                "message window located",
-                0.55,
-                Some(*first),
-                "no pickup lines visible yet - unverified",
-            );
-            item.verified = false;
-            results.insert("pickup", item);
-        }
+    } else {
+        // The fixed box is located by construction; without a
+        // feed-like line in it the scan must say UNVERIFIED
+        // instead of counting it a success.
+        let mut item = auto_scan_item(
+            "pickup",
+            "Pickup feed",
+            true,
+            "fixed feed box",
+            0.55,
+            Some(pickup_region),
+            "no pickup lines visible yet - unverified",
+        );
+        item.verified = false;
+        results.insert("pickup", item);
     }
     if !results.contains_key("pickup") {
         results.insert(
@@ -1524,8 +1542,17 @@ pub fn run_auto_scan(
     };
     let (first_value, first_region, first_excluded, first_score) =
         meso_read(first_frame, &candidates);
-    let mut meso_rejected_strip = false;
-    let mut first_region = first_region;
+    let first_region = first_region;
+    // Classification evidence (1.0.8 note accuracy): the
+    // final meso note must name what the search actually
+    // found, in one vocabulary - verified / shop or trade
+    // window open / located but unreadable / inventory not
+    // open. Probe EVERY candidate: the old probe stopped at
+    // the first hit, so a strip box in an early candidate
+    // masked a real panel in a later one and the note said
+    // "status strip rejected" for the wrong reason.
+    let mut meso_located = false;
+    let mut meso_strip_only = false;
     if first_value.is_none() && !first_excluded {
         if let Some(regions) = candidates.get("meso") {
             for region in regions.clone() {
@@ -1538,18 +1565,20 @@ pub fn run_auto_scan(
                         probe.bbox[2] + region[0],
                         probe.bbox[3] + region[1],
                     ];
-                    if !meso_region_acceptable(box_region, rect) {
-                        first_region = Some(box_region);
+                    if meso_region_acceptable(box_region, rect) {
+                        meso_located = true;
+                    } else {
+                        meso_strip_only = true;
                     }
-                    break;
                 }
             }
         }
     }
-    let mut meso_excluded = first_excluded;
     if first_value.is_none() && first_region.is_some() {
-        meso_rejected_strip = true;
+        // meso_read located a box the veto rejected: strip.
+        meso_strip_only = true;
     }
+    let mut meso_excluded = first_excluded;
     let mut meso_value: Option<i64> = None;
     let mut meso_region: Option<[i32; 4]> = None;
     let mut meso_confidence = 0.0f64;
@@ -1592,7 +1621,7 @@ pub fn run_auto_scan(
             "meso".into(),
             format!("{} (auto scan)", crate::levelmath::fmt_int(meso_value.unwrap())),
         );
-    } else if !meso_excluded && !meso_rejected_strip {
+    } else if !meso_excluded {
         // Manual-region fallback, same consensus rule. Python
         // guards on the effective "meso" region, then reads via
         // _read_meso_part, which (auto regions on) scans the
@@ -1642,11 +1671,21 @@ pub fn run_auto_scan(
                             break;
                         }
                     }
+                } else {
+                    // The manual panel is there and acceptable;
+                    // its amount just never held a consensus.
+                    meso_located = true;
                 }
             }
-            Some(_) => meso_rejected_strip = true,
+            Some(_) => meso_strip_only = true,
             None => {}
         }
+    }
+    if first_value.is_some() || meso_value.is_some() {
+        // An amount was read from an acceptable box at least
+        // once; if it never reached verified acceptance, the
+        // outcome is "located but unreadable", not "not open".
+        meso_located = true;
     }
     outcome.meso_accepted = meso_accepted;
     if meso_value.is_some() && meso_accepted && meso_consensus {
@@ -1666,19 +1705,37 @@ pub fn run_auto_scan(
     } else if meso_excluded {
         results.insert(
             "meso",
-            auto_scan_item("meso", "Mesos", false, "", 0.0, None, "shop/trade excluded"),
+            auto_scan_item("meso", "Mesos", false, "", 0.0, None,
+                           "shop or trade window open - close it and run Setup again"),
         );
-    } else if meso_rejected_strip {
+    } else if meso_located {
+        // Located but unverified, mirroring the pickup
+        // pattern: the panel was found, its amount could not
+        // be proven.
+        let meso_value_text =
+            meso_value.map_or(String::new(), |v| crate::levelmath::fmt_int(v));
+        let mut item = auto_scan_item(
+            "meso",
+            "Mesos",
+            true,
+            &meso_value_text,
+            meso_confidence,
+            meso_region,
+            "amount unreadable · manual kept",
+        );
+        item.verified = false;
+        results.insert("meso", item);
+    } else if meso_strip_only {
         results.insert(
             "meso",
             auto_scan_item("meso", "Mesos", false, "", 0.0, None,
-                           "status strip rejected · manual kept"),
+                           "only the bottom status strip matched - open your inventory and run Setup again"),
         );
     } else {
         results.insert(
             "meso",
             auto_scan_item("meso", "Mesos", false, "", 0.0, None,
-                           "inventory closed or unreadable · open your inventory and run Setup again"),
+                           "inventory not open - open your inventory and run Setup again"),
         );
     }
 
@@ -1696,6 +1753,11 @@ pub fn run_auto_scan(
         outcome.clear_manual.push("meso".into());
     }
 
+    // The pickup region is fixed: a stored discovered pickup
+    // region must never be persisted back (repair on load
+    // drops them too; this keeps the stored map clean at the
+    // source).
+    discovered.remove("pickup");
     outcome.discovered_relative = discovered;
     outcome.items = labels
         .iter()
@@ -1737,11 +1799,12 @@ mod tests {
     #[test]
     fn v0919_repair_and_veto() {
         // Python v0.9.19 test vectors, plus the Dec 31, 2026
-        // pickup rule: a discovered pickup region centred in
-        // the right-side game world (Bruno's bad scan,
-        // [0.6756, 0.6513, 0.9969, 0.9112]) is dropped so the
-        // anchor-derived message-window region wins; a
-        // chat-side region is kept.
+        // fixed-pickup rule: EVERY stored discovered pickup
+        // region is dropped on load - the right-side game-world
+        // one from Bruno's bad scan ([0.6756, 0.6513, 0.9969,
+        // 0.9112]) and a chat-window one alike - because the
+        // feed region is fixed by layout and no stored region
+        // may override it.
         let mut discovered = HashMap::new();
         discovered.insert("exp".to_string(), [0.523, 0.95, 0.648, 0.985]);
         discovered.insert("meso".to_string(), [0.025, 0.965, 0.142, 0.985]);
@@ -1754,7 +1817,7 @@ mod tests {
         let mut discovered = HashMap::new();
         discovered.insert("pickup".to_string(), [0.164, 0.774, 0.624, 0.938]);
         let fixed = repair_discovered_regions(&discovered);
-        assert!(fixed.contains_key("pickup"), "chat-side pickup must be kept");
+        assert!(!fixed.contains_key("pickup"), "chat-side pickup must drop too");
         assert!(!meso_region_acceptable([40, 965, 227, 985], [0, 0, 1600, 1000]));
         assert!(meso_region_acceptable([100, 800, 324, 822], [0, 0, 1600, 1000]));
     }
@@ -1804,6 +1867,116 @@ mod tests {
         let plain = plain.expect("plain scan");
         assert_eq!(plain.bbox, [16, 265, 241, 286]);
         assert!(!excluded);
+    }
+
+    struct LevelOcr;
+    impl OcrProvider for LevelOcr {
+        fn texts(&self, _frame: &Frame, psm: u8, _max_variants: usize) -> Vec<String> {
+            if psm == 7 {
+                vec!["18".to_string()]
+            } else {
+                Vec::new()
+            }
+        }
+    }
+
+    fn blit(buf: &mut [u8], fw: u32, gray: &crate::reader::Gray, ox: u32, oy: u32) {
+        for y in 0..gray.height {
+            for x in 0..gray.width {
+                let v = gray.px[(y * gray.width + x) as usize];
+                let i = (((oy + y) * fw + (ox + x)) * 4) as usize;
+                buf[i] = v;
+                buf[i + 1] = v;
+                buf[i + 2] = v;
+                buf[i + 3] = 255;
+            }
+        }
+    }
+
+    #[test]
+    fn scan_verifies_level_through_the_unified_read() {
+        // 1.0.8 scan level parity: a composed frame whose EXP
+        // bar proves Lv 18 (5,138 = 37.46% of 13,716) and whose
+        // manual level region is a tight digits-only crop -
+        // the shape that failed every 1.0.7 scan ("unreadable
+        // · manual kept") while the live read succeeded. The
+        // scan must now verify Lv 18 through the same unified
+        // read the live path uses, and the outcome must not
+        // carry a stored pickup region back.
+        use crate::reader::{predicted_regions_full, render_text};
+        let (fw, fh) = (800u32, 300u32);
+        let mut buf = vec![0u8; (fw * fh * 4) as usize];
+        for i in (0..buf.len()).step_by(4) {
+            buf[i + 3] = 255;
+        }
+        let exp_line = render_text("EXP 5,138 [37.46%]", 2.0, 1.0);
+        blit(&mut buf, fw, &exp_line, 80, 258);
+        let digits = render_text("18", 3.0, 1.0);
+        let level_region = [
+            620,
+            255,
+            620 + digits.width as i32,
+            255 + digits.height as i32,
+        ];
+        blit(&mut buf, fw, &digits, 620, 255);
+        let frame = frame_from_rgba(fw as usize, fh as usize, buf);
+        let window = [0, 0, fw as i32, fh as i32];
+
+        let mut manual = HashMap::new();
+        manual.insert("level".to_string(), level_region);
+        let mut discovered = HashMap::new();
+        discovered.insert("pickup".to_string(), [0.8, 0.6, 0.99, 0.9]);
+        let inputs = ScanInputs {
+            window,
+            capture_method: "test".to_string(),
+            current_level: None,
+            last_known_level: None,
+            effective_regions: predicted_regions_full(window).to_map(),
+            manual_regions: manual,
+            discovered_relative: discovered,
+            known_maps: &[],
+            character: String::new(),
+            job: String::new(),
+        };
+        let mut templates = TemplateMap::new();
+        let known = KnownItems::new(&[]);
+        let mut meso_tracker = MesoInventoryTracker::default();
+        let mut fresh = || Some(frame.clone());
+        let outcome = run_auto_scan(
+            &inputs,
+            &frame,
+            &mut fresh,
+            &LevelOcr,
+            &mut templates,
+            &known,
+            &mut meso_tracker,
+        );
+        let level = outcome.items.iter().find(|i| i.key == "level").unwrap();
+        assert!(level.found && level.verified, "{level:?}");
+        assert_eq!(level.value, "Lv 18");
+        assert!(level.confidence >= 0.99, "EXP agreement bump: {level:?}");
+        let exp_item = outcome.items.iter().find(|i| i.key == "exp").unwrap();
+        assert!(exp_item.verified, "{exp_item:?}");
+        // Fixed pickup: the item reports the fixed rect, and
+        // the bogus stored pickup region is gone from the
+        // outcome that gets persisted.
+        let pickup = outcome.items.iter().find(|i| i.key == "pickup").unwrap();
+        assert_eq!(
+            pickup.region,
+            Some(crate::reader::pickup_fixed_rect(window)),
+            "{pickup:?}"
+        );
+        assert!(
+            !outcome.discovered_relative.contains_key("pickup"),
+            "stored pickup regions are never persisted back"
+        );
+        // Meso vocabulary: nothing was located on this frame.
+        let meso = outcome.items.iter().find(|i| i.key == "meso").unwrap();
+        assert!(!meso.found, "{meso:?}");
+        assert_eq!(
+            meso.note,
+            "inventory not open - open your inventory and run Setup again"
+        );
     }
 
     #[test]

@@ -53,7 +53,7 @@
       // (meso) were missing entirely.
       setupMsg = setupSummary(r.items)
         + (r.identity_applied ? ` · character set to ${r.identity_applied}` : '')
-        + '. Press Start when you are in game.';
+        + '. Counting now; press Start for a timed session.';
       // Preview readings (1.0.6): current EXP and mesos fill
       // in from the screen right away, before Start.
       noteSetupComplete();
@@ -75,14 +75,21 @@
 
   const live = $derived(ui.liveSnapshot && (ui.liveOn || ui.liveSnapshot.running) ? ui.liveSnapshot : null);
 
-  // ---- preview values (1.0.6): before Start, the idle cards
-  // show the preview's current readings — current EXP (with
-  // its read percent and the level's requirement), the To
-  // level remainder, and the inventory balance, which rides
-  // in the Current EXP card's sub-line labelled "Inventory",
-  // exactly where the live card puts it. The Mesos picked up
-  // card is a session counter and stays at its session value:
-  // an inventory balance is never presented as pickups.
+  // ---- preview values (1.0.6; counting since 1.0.8):
+  // before Start, the idle cards show the preview's readings
+  // — current EXP (with its read percent and the level's
+  // requirement), the To level remainder, and the inventory
+  // balance, which rides in the Current EXP card's sub-line
+  // labelled "Inventory", exactly where the live card puts
+  // it. Since 1.0.8 the preview also COUNTS: EXP gained,
+  // mesos picked up, kills and drops accumulate through the
+  // same engine a session uses, so these cards move while
+  // Bruno farms without pressing Start. The Session clock
+  // stays 00:00:00 (preview time is never session time) and
+  // preview activity is never saved. An inventory balance is
+  // still never presented as pickups: the Mesos card shows
+  // the ledger's pickup total, the balance only rides the
+  // "Inventory" sub-line.
   const preview = $derived(!live ? ui.preview : null);
   const previewReq = $derived(preview?.level ? expNeeded(preview.level) : null);
   const idleExp = $derived(preview?.exp ?? session.currentExp);
@@ -90,6 +97,17 @@
   const idleReq = $derived(preview?.exp != null ? previewReq : req);
   const idleRemaining = $derived(preview?.exp != null && previewReq !== null
     ? Math.max(0, previewReq - preview.exp) : stats.remaining);
+  const idleGained = $derived(preview ? (preview.gained_exp ?? 0) : stats.gained);
+  const idleMesos = $derived(preview ? (preview.pickup_mesos ?? 0) : stats.mesos);
+  const idleKills = $derived(preview ? (preview.kills ?? 0) : stats.kills);
+  const idleKillRate = $derived(preview
+    ? (preview.rates15?.kills || preview.rates5?.kills || 0) : stats.killsPerHour);
+  const previewDropsValue = $derived.by(() => {
+    if (!preview?.drops) return null;
+    const items = new Map<string, number>(preview.drops.items);
+    const [value, priced, unknown] = dropValue(items, npcData.value);
+    return { value, priced, unknown };
+  });
 
   // ---- session chart (Python _draw_main_chart)
   const manualHistory = new SessionHistory();
@@ -124,10 +142,12 @@
     return ui.levelUpAt > 0 && Date.now() - ui.levelUpAt < 3500;
   });
 
-  // ---- recent-gain ticks (dim after ~10 s)
+  // ---- recent-gain ticks (dim after ~10 s); the preview
+  // carries the same ticks while it counts (1.0.8).
   function gainTick(key: string): { text: string; dim: boolean } | null {
-    if (!live) return null;
-    const g = live.recent_gains.find(r => r.key === key);
+    const gains = live ? live.recent_gains : preview?.recent_gains;
+    if (!gains) return null;
+    const g = gains.find(r => r.key === key);
     if (!g) return null;
     return { text: g.text, dim: Date.now() / 1000 - g.at > 10 };
   }
@@ -173,7 +193,8 @@
       <Icon name="scan" size={14} />Setup</button>
   </div>
   {#if controlMsg}<div class="muted">{controlMsg}</div>{/if}
-  {#if !live && ui.preview?.error}<div class="muted">{ui.preview.error}</div>{/if}
+  {#if !live && ui.preview?.error}<div class="muted">{ui.preview.error}</div>
+  {:else if !live && ui.preview?.running}<div class="muted">preview · counting</div>{/if}
 </div>
 
 <div class="card chart-card">
@@ -231,12 +252,17 @@
       <div class="muted">{idlePct !== null ? `${idlePct.toFixed(2)}% of ${fmt(idleReq)}` : ''}
         {#if preview?.exp != null && preview?.inventory_mesos != null}
           · Inventory {fmt(preview.inventory_mesos)} mesos{/if}</div></div>
-    <div class="card"><label>EXP gained</label><div class="big">{fmt(stats.gained)}</div>
-      <div class="muted">{fmt(stats.expPerHour)} / hr · 5m {fmt(stats.expPerHour5)} · 15m {fmt(stats.expPerHour15)}</div></div>
-    <div class="card"><label>Mesos picked up</label><div class="big">{fmt(stats.mesos)}</div>
-      <div class="muted">{fmt(stats.mesosPerHour)} / hr · 5m {fmt(stats.mesosPerHour5)} · 15m {fmt(stats.mesosPerHour15)}</div></div>
+    <div class="card"><label>EXP gained</label><div class="big">{fmt(idleGained)}
+        {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div>
+      <div class="muted">{#if preview}{fmt(preview.exp_per_hour ?? 0)} / hr · 5m {fmt(preview.rates5?.exp ?? 0)} · 15m {fmt(preview.rates15?.exp ?? 0)}
+        {:else}{fmt(stats.expPerHour)} / hr · 5m {fmt(stats.expPerHour5)} · 15m {fmt(stats.expPerHour15)}{/if}</div></div>
+    <div class="card"><label>Mesos picked up</label><div class="big">{fmt(idleMesos)}
+        {#if gainTick('meso')}<span class="tick" class:dim={gainTick('meso')?.dim}>{gainTick('meso')?.text}</span>{/if}</div>
+      <div class="muted">{#if preview}{fmt(preview.meso_per_hour ?? 0)} / hr · {fmt(preview.inventory_mesos_gained ?? 0)} banked
+        {:else}{fmt(stats.mesosPerHour)} / hr · 5m {fmt(stats.mesosPerHour5)} · 15m {fmt(stats.mesosPerHour15)}{/if}</div></div>
     <div class="card"><label>Session</label><div class="big">{fmtDuration(stats.elapsedMs)}</div>
-      <div class="muted">{stats.kills === null ? 'kills —' : `~${fmt(stats.kills)} kills · ${fmt(stats.killsPerHour)} / hr`}</div></div>
+      <div class="muted">{#if preview}~{fmt(Math.floor(idleKills ?? 0))} kills · {fmt(Math.floor(idleKillRate ?? 0))} / hr
+        {:else}{stats.kills === null ? 'kills —' : `~${fmt(stats.kills)} kills · ${fmt(stats.killsPerHour)} / hr`}{/if}</div></div>
     <div class="card wide"><label>To level</label>
       <div class="big">{idleRemaining === null ? '—' : `${fmt(idleRemaining)} EXP`}</div>
       <div class="muted">{preview?.exp != null ? '' : (stats.etaHours === null ? '' :
@@ -244,11 +270,17 @@
       <div class="bar"><div class="fill" style="width:{idlePct ?? 0}%"></div></div></div>
     <div class="card wide"><label>Drops</label>
       <ul class="drops">
-        {#if session.drops.size}
+        {#if preview?.drops?.items.length}
+          {#each preview.drops.items as [n, q] (n)}<li>{n} ×{q}</li>{/each}
+        {:else if session.drops.size}
           {#each [...session.drops] as [n, q] (n)}<li>{n} ×{q}</li>{/each}
         {:else}<li class="muted">None yet</li>{/if}
       </ul>
-      {#if session.drops.size}
+      {#if preview?.drops?.items.length && previewDropsValue}
+        <div class="muted">NPC value ≈ {fmt(previewDropsValue.value)} mesos
+          · {previewDropsValue.priced} priced{#if previewDropsValue.unknown} · {previewDropsValue.unknown} unknown{/if}
+          {#if preview.drops.last_drop} · last: {preview.drops.last_drop}{/if}</div>
+      {:else if session.drops.size}
         <div class="muted">NPC value ≈ {fmt(manualDropsValue.value)} mesos
           · {manualDropsValue.priced} priced{#if manualDropsValue.unknown} · {manualDropsValue.unknown} unknown{/if}</div>
       {/if}

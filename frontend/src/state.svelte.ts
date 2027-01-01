@@ -93,16 +93,35 @@ export interface LiveSnapshot {
   session_id: string;
 }
 
-/** Preview snapshot (1.0.6), emitted by Rust after Setup:
- *  the character's current values read live from the screen,
- *  with no session behind them. `inventory_mesos` is the
- *  inventory balance, never a pickup total. */
+/** Preview snapshot (1.0.6; counting since 1.0.8), emitted
+ *  by Rust after Setup: the character's current values read
+ *  live from the screen, with no session behind them.
+ *  `inventory_mesos` is the inventory balance, never a pickup
+ *  total. The counting fields mirror LiveSnapshot: while the
+ *  preview runs, EXP gained / mesos picked up / kills / drops
+ *  accumulate through the same engine machinery a session
+ *  uses, so the idle cards move while Bruno farms without
+ *  pressing Start. Optional here so older fixtures stay
+ *  valid; every real snapshot carries them. */
 export interface PreviewSnapshot {
   running: boolean;
   level?: number | null;
   exp?: number | null;
   percent?: number | null;
   inventory_mesos?: number | null;
+  gained_exp?: number;
+  kills?: number;
+  pickup_mesos?: number;
+  inventory_mesos_gained?: number;
+  exp_per_hour?: number;
+  meso_per_hour?: number;
+  rates5?: RatesView;
+  rates15?: RatesView;
+  drops?: DropsView;
+  detection?: DetectionView;
+  recent_gains?: Array<{ key: string; text: string; at: number }>;
+  level_up?: boolean;
+  map?: string | null;
   error?: string | null;
 }
 
@@ -288,6 +307,10 @@ export function handleLiveSnapshot(s: LiveSnapshot): void {
 
 export function handlePreviewSnapshot(s: PreviewSnapshot): void {
   ui.preview = s;
+  if (s.level_up) {
+    ui.levelUpAt = Date.now();
+    if (cfg.value.settings.level_sound) beepLevelUp();
+  }
   bump();
 }
 

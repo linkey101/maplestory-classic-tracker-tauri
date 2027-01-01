@@ -58,27 +58,49 @@ pub struct Regions {
 }
 
 pub fn predicted_regions(win: [i32; 4]) -> Regions {
-    let (w, h) = ((win[2] - win[0]) as f64, (win[3] - win[1]) as f64);
-    let s = ui_scale(h as u32);
-    let rel = |x1: f64, y1: f64, x2: f64, y2: f64| {
-        clamp(
-            [
-                (win[0] as f64 + x1).round() as i32,
-                (win[1] as f64 + y1).round() as i32,
-                (win[0] as f64 + x2).round() as i32,
-                (win[1] as f64 + y2).round() as i32,
-            ],
-            win,
-        )
-    };
     Regions {
         exp: design_rect([540.0, 728.0, 690.0, 762.0], win),
         exp_search: design_rect([300.0, 680.0, 780.0, 768.0], win),
-        // Pickup feed: the message/chat window directly above
-        // the status bar (anchor-derived, see
-        // predicted_regions_full for the layout evidence).
-        pickup: design_rect([110.0, 595.0, 660.0, 720.0], win),
+        // Pickup feed: the FIXED bottom-right box (see
+        // pickup_fixed_rect for the layout evidence).
+        pickup: pickup_fixed_rect(win),
     }
+}
+
+/// The pickup feed region: FIXED by layout, never searched
+/// for, never discovered, never overridden by a stored region
+/// (Bruno, Dec 31, 2026: "the pickup area is always fixed").
+///
+/// The feed is a floating text box at the bottom-right of the
+/// game window, above the quickslot bar - "its always in that
+/// red box", marked by Bruno on his full game screenshot. It
+/// carries only pickup lines ("<Item> xN earned. (Category)",
+/// "You have gained mesos (+N)"). Measured on his 1922x1240
+/// capture at relative x 0.824-0.995, y 0.704-0.881, which in
+/// design px (ui_scale of that capture) is: right edge ~6
+/// from the window's right edge, left edge ~209 from it, top
+/// ~227 above the window bottom, bottom ~91 above it (just
+/// over the quickslot/status complex).
+///
+/// Two earlier anchors were wrong, both proven on his machine:
+/// the pre-1.0.7 right-side world box (phantom mesos from
+/// world art and quickslot counts) and the 1.0.7 chat-window
+/// box (the bottom-centre All/Social panel only echoes some
+/// pickup lines among player chat and system text; that echo
+/// is where the Dec 31 session's Leaf/Lemon credits came
+/// from - genuine pickups, read from the wrong window).
+pub fn pickup_fixed_rect(win: [i32; 4]) -> [i32; 4] {
+    let (w, h) = ((win[2] - win[0]) as f64, (win[3] - win[1]) as f64);
+    let s = ui_scale(h as u32);
+    clamp(
+        [
+            (win[0] as f64 + w - 209.0 * s).round() as i32,
+            (win[1] as f64 + h - 227.0 * s).round() as i32,
+            (win[0] as f64 + w - 6.0 * s).round() as i32,
+            (win[1] as f64 + h - 91.0 * s).round() as i32,
+        ],
+        win,
+    )
 }
 
 /// Strict game-window title check (Python v0.7.0): a browser tab or
@@ -160,14 +182,24 @@ pub fn frame_is_usable(frame: &Frame) -> bool {
     vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / vals.len() as f64 > 4.0
 }
 
-/// Cheap unchanged-frame fingerprint (32x16 box downscale).
+/// Cheap unchanged-frame fingerprint (64x32 box downscale).
+/// The grid was 32x16 until 1.0.8: on the large pickup crop
+/// a few new small text lines barely moved the averaged
+/// cells, so the pickup part kept returning the CACHED
+/// (pre-line, empty) event set while the small EXP crop's
+/// hash flipped readily - the engine credited mesos in
+/// bursts at save boundaries while the card sat at zero
+/// (Bruno, Dec 31, 2026: "mesos still not registering, EXP
+/// working great", with 300 mesos in that session's CSV).
+/// 64x32 makes one new feed line flip several cells; the
+/// line tracker dedupes the re-reads this causes.
 pub fn frame_hash(frame: &Frame) -> u64 {
     let gray = frame.to_gray();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for oy in 0..16u32 {
-        for ox in 0..32u32 {
-            let (x1, x2) = (ox * gray.width / 32, ((ox + 1) * gray.width / 32).max(ox * gray.width / 32 + 1));
-            let (y1, y2) = (oy * gray.height / 16, ((oy + 1) * gray.height / 16).max(oy * gray.height / 16 + 1));
+    for oy in 0..32u32 {
+        for ox in 0..64u32 {
+            let (x1, x2) = (ox * gray.width / 64, ((ox + 1) * gray.width / 64).max(ox * gray.width / 64 + 1));
+            let (y1, y2) = (oy * gray.height / 32, ((oy + 1) * gray.height / 32).max(oy * gray.height / 32 + 1));
             let mut sum = 0u64;
             let mut n = 0u64;
             for y in y1..y2.min(gray.height) {
@@ -1159,10 +1191,40 @@ mod tests {
         // [4214,1179,4424,1215] must sit inside the prediction.
         let r = predicted_regions([3195, 2, 3195 + 1922, 2 + 1232]);
         assert!(r.exp[0] <= 4214 && r.exp[1] <= 1179 && r.exp[2] >= 4424 && r.exp[3] >= 1215, "{r:?}");
-        // Pickup = the message/chat window above the status
-        // bar: left-of-centre, never the right-side game world.
-        assert!(r.pickup[0] < 3195 + 1922 / 2 && r.pickup[2] < 3195 + (1922.0 * 0.66) as i32, "{r:?}");
-        assert!(r.pickup[3] <= 2 + 1232 - 60); // ends above the status bar
+        // Pickup = the FIXED bottom-right feed box (Bruno's
+        // red box, Dec 31, 2026): right-aligned against the
+        // window's right edge, bottom above the quickslot bar.
+        // Fractions measured on his 1922x1240 capture:
+        // x 0.824-0.995, y 0.704-0.881.
+        let fx = |v: i32| (v - 3195) as f64 / 1922.0;
+        let fy = |v: i32| (v - 2) as f64 / 1232.0;
+        assert!((0.80..0.85).contains(&fx(r.pickup[0])), "{r:?}");
+        assert!(fx(r.pickup[2]) > 0.98, "{r:?}");
+        assert!((0.68..0.73).contains(&fy(r.pickup[1])), "{r:?}");
+        assert!((0.86..0.90).contains(&fy(r.pickup[3])), "{r:?}");
+        assert_eq!(r.pickup, pickup_fixed_rect([3195, 2, 3195 + 1922, 2 + 1232]));
+    }
+
+    #[test]
+    fn pickup_region_is_fixed_against_stored_regions() {
+        // A bogus stored discovered region and a manual
+        // override must never move the feed: resolve always
+        // lands on the design-derived fixed rect (Bruno,
+        // Dec 31, 2026: the pickup area is always fixed).
+        use std::collections::HashMap;
+        let win = [3195, 2, 3195 + 1922, 2 + 1232];
+        let fixed = pickup_fixed_rect(win);
+        let mut manual = HashMap::new();
+        manual.insert("pickup".to_string(), [0, 0, 400, 300]);
+        let mut discovered = HashMap::new();
+        discovered.insert("pickup".to_string(), [0.10, 0.10, 0.40, 0.40]);
+        let keys = vec!["pickup".to_string()];
+        for auto in [true, false] {
+            let out = resolve_regions(&manual, &HashMap::new(), Some(win), auto, &keys, &discovered);
+            assert_eq!(out.get("pickup"), Some(&fixed), "auto={auto}");
+        }
+        // Discovery offers no pickup candidates at all.
+        assert!(!discovery_regions(win).contains_key("pickup"));
     }
 
     #[test]
@@ -1432,18 +1494,9 @@ pub fn predicted_regions_full(win: [i32; 4]) -> FullRegions {
         exp: design_rect([540.0, 728.0, 690.0, 762.0], win),
         exp_search: design_rect([300.0, 680.0, 780.0, 768.0], win),
         level_strip: design_rect([495.0, 718.0, 565.0, 766.0], win),
-        // Pickup feed derives from the status-bar anchor: in
-        // Classic World the pickup/system lines print in the
-        // message/chat window directly above the status bar
-        // (left-of-centre, under the All/Social tabs), NOT in
-        // a right-side feed. Bruno's Dec 31, 2026 debug crops
-        // prove it: the old right-anchored region covered game
-        // world + quickslot bar (the phantom-meso source),
-        // while the message lines sit at design roughly
-        // x 110-660, y 595-720. Deriving from the design
-        // layout makes the old wrong anchoring impossible by
-        // construction.
-        pickup: design_rect([110.0, 595.0, 660.0, 720.0], win),
+        // Pickup feed: the FIXED bottom-right box, derived
+        // from the window edges (see pickup_fixed_rect).
+        pickup: pickup_fixed_rect(win),
         minimap: rel(0.0, 0.0, 220.0 * s, 185.0 * s),
         meso_search: rel(0.0, h - 165.0 * s, (0.60 * w).max(430.0 * s), h),
         identity: rel(28.0 * s, h - 52.0 * s, 190.0 * s, h - 2.0 * s),
@@ -1474,18 +1527,11 @@ pub fn discovery_regions(
         ("exp", vec![base.exp, base.exp_search, rel(0.0, h - 95.0 * s, w, h)]),
         ("level", vec![base.identity, base.status_search, base.level_strip]),
         ("identity", vec![base.identity, base.status_search]),
-        (
-            "pickup",
-            vec![
-                // Anchor-derived only: the message/chat window
-                // above the status bar and widenings of it. No
-                // right-side game-world candidate exists, so a
-                // scan can never anchor the feed there again.
-                base.pickup,
-                rel(0.0, h - 330.0 * s, w * 0.68, h - 55.0 * s),
-                rel(0.0, h - 300.0 * s, w * 0.62, h - 60.0 * s),
-            ],
-        ),
+        // No "pickup" entry at all: the feed region is FIXED
+        // (pickup_fixed_rect) and removed from auto-scan
+        // entirely - no search, no widening candidates, and no
+        // discovered pickup region is ever stored (Bruno,
+        // Dec 31, 2026).
         (
             "minimap",
             vec![
@@ -1538,7 +1584,8 @@ pub fn region_from_relative(rel: [f64; 4], win: [i32; 4]) -> [i32; 4] {
 
 /// Decide the effective regions (Python `resolve_regions`):
 /// predicted base, discovered regions win, manual override keys
-/// win over both.
+/// win over both. Exception (Dec 31, 2026): "pickup" is always
+/// the fixed layout rect when the window is known.
 pub fn resolve_regions(
     manual: &std::collections::HashMap<String, [i32; 4]>,
     relative: &std::collections::HashMap<String, [f64; 4]>,
@@ -1568,6 +1615,11 @@ pub fn resolve_regions(
                 out.entry(key.clone())
                     .or_insert_with(|| region_from_relative(*rel, win));
             }
+            // The pickup feed is FIXED (pickup_fixed_rect):
+            // discovered, manual and relative "pickup" entries
+            // never win, in either mode, whenever the window is
+            // known.
+            out.insert("pickup".into(), pickup_fixed_rect(win));
             return out;
         }
     }
@@ -1579,6 +1631,7 @@ pub fn resolve_regions(
             out.entry(key.clone())
                 .or_insert_with(|| region_from_relative(*rel, win));
         }
+        out.insert("pickup".into(), pickup_fixed_rect(win));
     }
     out
 }
