@@ -177,8 +177,8 @@ test('backend truth: the recorder pins its start backend and logs the session', 
 
 test('frame png: strongest compression with the opaque-alpha RGB path', () => {
   const rust = read('../src-tauri/src/recorder.rs');
-  assert.ok(rust.includes('png::Compression::High'), 'write_png is not at Compression::High');
-  assert.ok(rust.includes('png::Filter::Adaptive'), 'write_png does not set the adaptive filter');
+  assert.ok(rust.includes('png::Compression::Best'), 'write_png is not at Compression::Best');
+  assert.ok(rust.includes('png::AdaptiveFilterType::Adaptive'), 'write_png does not set the adaptive filter');
   assert.ok(rust.includes('png::ColorType::Rgb'), 'the opaque-frame RGB path is missing');
   assert.ok(rust.includes('px[3] == 255'), 'the opacity check is missing');
 });

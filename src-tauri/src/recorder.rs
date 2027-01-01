@@ -475,8 +475,8 @@ pub fn write_png(path: &PathBuf, frame: &Frame) -> Result<(), String> {
         png::ColorType::Rgba
     });
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::High);
-    encoder.set_filter(png::Filter::Adaptive);
+    encoder.set_compression(png::Compression::Best);
+    encoder.set_adaptive_filter(png::AdaptiveFilterType::Adaptive);
     let mut png_writer = encoder
         .write_header()
         .map_err(|e| format!("recorder: png header: {e}"))?;
