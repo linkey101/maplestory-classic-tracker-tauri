@@ -1195,3 +1195,67 @@ measured; where the corpus is too small to certify a
 threshold, this plan says so instead of claiming it. No
 release is cut from this programme until the BrunoPC stages
 (WGC proof + a recorded 500+ frame corpus) exist.
+
+## Release v1.0.10 (Jan 1, 2027) — TEST BUILD for the WGC capture programme
+
+Published at Bruno's approval so he can run the WGC truth
+test and record corpus frames on BrunoPC. This is a TEST
+BUILD of the programme tree (bench/programme-2027-01-01.md),
+not a reader release: the default capture backend remains
+Legacy, the new Windows Graphics Capture backend runs only
+when switched on in the new Settings Capture group, and WGC
+is UNPROVEN against the elevated game window until Bruno
+runs it. The PP-OCR model is NOT bundled: the tracker-core
+`ppocr` feature stays off in the release build (ort not
+compiled), the bundle resources are unchanged, and models/
+plus the generated CNN datasets were held out of the source
+push (packaging the model remains Bruno's call). The
+installer size confirms it: 7,699,705 B vs 1.0.9's
+7,622,481 B (+77 KB of new capture/recorder code, not the
+~42 MB the model and runtime would add).
+
+- Version bumped 1.0.9 → 1.0.10 in all four manifests
+  (repo-root package.json, src-tauri/tauri.conf.json,
+  src-tauri/Cargo.toml, frontend/src/version.ts).
+- Release notes written to release-notes/v1.0.10.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson). The notes frame the
+  build plainly as a capture test build and ask Bruno to
+  switch to the new capture, record a few minutes of play
+  with the inventory open part of the time, and report back.
+- Suites on the bumped tree, all green: npm test 193/193,
+  tsc clean, stress 265 checks / 0 failures, tracker-core
+  cargo 112 passing (91 lib + 6 phase5 + 6 phase6 + 9
+  proof-set; the ppocr test compiles to 0 without its
+  feature).
+- Push: scripts/push-tauri-followup.py, dry run first
+  (107 files, ~4.06 MB, no models/, no keys), then executed.
+  107 files (the whole programme: wgc.rs, capture.rs
+  backend dispatch, recorder.rs, Settings Capture group,
+  anchor/cnn/digits/feedocr/mesopanel in tracker-core,
+  corpus/v1, scripts/cnn tooling and sprites,
+  bench/programme-2027-01-01.md, the four-manifest bump,
+  release-notes/v1.0.10.json) landed as commit
+  268c4ea8988620a6c27d4869d82377e47e80eb20, every pushed
+  path sha-verified against the local tree.
+- Tag tauri-v1.0.10 created on that commit. Actions run
+  53197528695 succeeded end to end, every step green,
+  including Build and sign, on the FIRST attempt — the full
+  src-tauri crate's first real compile of the new shell
+  code (wgc.rs, capture.rs, recorder.rs), which had only
+  passed a standalone probe check on this VM:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53197528695
+- Release verified: v1.0.10, title "MapleStory Classic
+  Tracker v1.0.10" (no "(Tauri)"), body = the full
+  person-facing notes, assets latest.json (1,185 B) +
+  MapleStory.Classic.Tracker_1.0.10_x64-setup.exe
+  (7,699,705 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the 1.0.10
+  manifest with a non-empty signature (464 chars), and
+  its installer URL (dotted GitHub-stored name) returns
+  HTTP 200 with the matching content length (7,699,705).
+- Still unproven (the point of this test build): WGC vs
+  the elevated game, WGC border/occlusion behaviour, the
+  WGC-vs-legacy A/B on identical mesos scenes, and every
+  percentage gate, which needs the 500+ frame corpus the
+  recorder now collects on BrunoPC.

@@ -632,3 +632,44 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.10 (Jan 1, 2027) — TEST BUILD
+
+Published via tag tauri-v1.0.10; Actions run 53197528695
+succeeded end to end, all steps green, including Build
+and sign. TEST BUILD for the WGC capture programme:
+the default capture backend remains Legacy and WGC is
+unproven until Bruno runs it on BrunoPC. The workflow
+read these notes from `release-notes/v1.0.10.json`;
+they are mirrored here as the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.10 is a test build for a new screen capture method: Settings now has a Capture section where you can switch to the new capture and record frames while you play, the app still starts on the current capture method, and the guide and finder are unchanged. Please try the new capture, record a few minutes of play with your inventory open part of the time, and report back how it went.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.10 (test build)**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP/kills/mesos per hour, drops with NPC values, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, 48 quests with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the game's memory or files, and no network traffic except checking for its own updates.
+
+**What this test build is for:**
+
+This build exists to try a new way of capturing the game screen. The current capture method is the prime suspect behind the readings that worked on saved pictures but failed live, so a new capture method has been built and needs a real game session to prove itself. Nothing else about the tracker changes in this build: the guide and the finder are exactly as they were.
+
+**What is new in 1.0.10:**
+
+- Settings has a new Capture section. It holds a switch between the current capture method and the new one, and a Record frames option.
+- The app still starts on the current capture method. The new method only runs when you switch to it in Settings.
+- Record frames saves pictures of the game window while you play, on this PC only. Those recordings are what the new reader will be measured against, frame by frame, before it is trusted.
+
+**Please try this:**
+
+1. Open Settings, find the Capture section, and switch to the new capture method.
+2. Turn on Record frames, then play for a few minutes as you normally would.
+3. Keep your inventory open for part of the recording, so the mesos panel is on screen.
+4. Stop the recording, switch back if you like, and report back: did the new capture keep up with the game, did anything look wrong, and did the tracker readings behave?
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.
