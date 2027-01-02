@@ -893,3 +893,42 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.17 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.17; the Actions run
+(53259288075) succeeded end to end on the first attempt,
+all steps green, including Build and sign. This release
+replaces the meso picked-up accounting with endpoint
+accounting: the total is derived from the session start
+balance, the latest confirmed balance, and confirmed
+spends, so it can never claim more than the inventory
+supports (Bruno's incident sequence, which the old
+accumulation turned into 905,229, now derives 1,506).
+It also gives EXP/hr and Mesos/hr their own cards,
+scales each session-chart line independently so neither
+goes flat at large divergence, and removes the duplicate
+monster banner from the Finder detail view. The workflow
+read these notes from `release-notes/v1.0.17.json`; they
+are mirrored here as the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.17 reworks the meso total: picked up mesos are now worked out from your starting balance, your current balance, and what you spent, so the total can never claim more than your inventory supports. EXP per hour and Mesos per hour now have their own cards, the session chart scales each line on its own so neither line goes flat, and the duplicate monster banner in the Finder is gone.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.17**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP and mesos per hour, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, every quest with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.17:**
+
+- **The meso total can no longer outrun your inventory.** Picked up mesos used to be built up jump by jump, and one bad balance reading could snowball into a wildly wrong total — one session claimed over 900,000 mesos picked up against a balance of about 452,000. The total is now worked out directly from your starting balance, your current balance, and what you verifiably spent along the way, so it can never claim more than your inventory supports.
+- **EXP per hour and Mesos per hour have their own cards.** Each rate now sits in its own card beside its total, with the session rate large and the 5 minute and 15 minute rates beneath it.
+- **The session chart scales each line separately.** When one rate dwarfs the other, the smaller line no longer presses flat along the bottom; each line uses its own scale and the legend shows its current rate in its own colour.
+- **The duplicate monster banner in the Finder is removed.** The detail view no longer repeats the monster name, level, EXP, and HP in a banner above the table; the table, map, and drops are unchanged.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

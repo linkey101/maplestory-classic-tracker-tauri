@@ -1684,3 +1684,68 @@ One verified batch since v1.0.15:
   feed-reader bundling decision, CNN panel-font
   training, corpus growth toward the 500+ frame
   certification target.
+
+## Release v1.0.17 (Jan 1, 2027) — meso endpoint accounting, rate cards, dual-scale chart
+
+Three verified batches since v1.0.16:
+
+- Meso endpoint accounting: picked_up is now DERIVED,
+  never accumulated: max(0, latest confirmed balance -
+  session start balance + confirmed spends). Delta
+  crediting and the sustain-release are abolished;
+  spends confirm as pending episodes on sustain (or
+  shop context); wild-swing candidates (beyond half
+  the confirmed balance) are refused on every path
+  and flip-flopping values mark the panel unreadable
+  until a consistent read returns. Bruno's incident
+  sequence replays to 1,506 (452,292 - 450,786,
+  spends 0) where the old code produced 905,229.
+  Record: bench/meso-endpoint-accounting-2027-01-01.md.
+- Rate cards + dual-scale chart: EXP/hr and Mesos/hr
+  are their own cards beside their totals (session
+  rate big, 5m/15m beneath) in both branches; the
+  "banked" figure is gone; the session chart scales
+  each series independently with each legend entry
+  showing its current rate in its colour; a pin
+  proves both lines fill the chart at 100x
+  divergence.
+- Monster banner removed: the detail-head banner
+  (sprite + "Name · Lv · EXP · HP") is removed from
+  the Monster Finder detail for all monsters; table,
+  map, drops, and grid untouched.
+
+- Version bumped 1.0.16 → 1.0.17 in all four manifests.
+- Release notes written to release-notes/v1.0.17.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test
+  262/262, tsc clean, stress ok (286 checks,
+  0 failures), tracker-core cargo 146 passing
+  (126 lib + 6 + 5 + 9).
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 15 files landed as commit
+  aba458dc826f3765e39efcbc7ce3e01962e1cf91, every
+  pushed path sha-verified. models/ and the generated
+  CNN datasets (scripts/cnn/data, scripts/cnn/sprites)
+  were held out of the push and restored afterwards,
+  as in prior cycles.
+- Tag: annotated tag tauri-v1.0.17 (tag object
+  632ce877a9365313e5084919afdfd1f83741897d) on the
+  release commit, created via the Git Data API.
+- Actions run 53259288075 succeeded end to end on the
+  first attempt, every step green, including Build
+  and sign:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53259288075
+- Release verified: v1.0.17, title "MapleStory Classic
+  Tracker v1.0.17" (no "(Tauri)"), assets latest.json
+  (1,186 B) + MapleStory.Classic.Tracker_1.0.17_x64-setup.exe
+  (7,840,545 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the
+  1.0.17 manifest with a non-empty signature (464
+  chars), and its installer URL (dotted GitHub-stored
+  name) returns HTTP 200 with the matching content
+  length (7,840,545).
+- Open items carried forward, unchanged: PP-OCR
+  feed-reader bundling decision, CNN panel-font
+  training, corpus growth toward the 500+ frame
+  certification target.
