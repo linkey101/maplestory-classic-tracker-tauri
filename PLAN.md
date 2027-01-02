@@ -1567,3 +1567,62 @@ Three verified batches since v1.0.13, shipped together:
   tagged 1.0.14 build, which ships with that shop
   honestly routeless; the route rides the next
   release. Suites with it: npm 256/256, stress ok.
+
+## Release v1.0.15 (Jan 1, 2027) — meso latency fix, Ant Tunnel shop route
+
+Two verified batches since v1.0.14, shipped together:
+
+- (a) Meso latency fix: exact-grade panel reads now
+  confirm on a SINGLE sighting (the CNN agreement leg
+  no longer vetoes exact reads; weaker reads keep the
+  old two-recogniser path); the panel stage runs every
+  poll with pixel change gating; spends move the
+  inventory baseline without poisoning gained (gained
+  floors at 0, feed credits stand through a
+  re-baseline), so meso_picked_up is monotonic apart
+  from genuine over-credit correction; poll
+  diagnostics gain a meso_note field. Replay proof:
+  WGC balances confirmed 0/10 -> 10/10, accepted-wrong
+  0 everywhere; Bruno's live scenario (455,999 ->
+  spend 15,093 -> 440,906 -> 442,003) replays with
+  picked_up 0 -> 1,036 -> 1,559 -> 1,559 -> 2,656,
+  never stepping down. Record:
+  bench/meso-latency-2027-01-01.md.
+- (b) The Ant Tunnel Park route for the 24 Hr Mobile
+  Store (Bruno-supplied, source henesys.gg) that
+  missed the v1.0.14 tag; it landed on main with the
+  v1.0.14 records follow-up and ships in this build.
+
+- Version bumped 1.0.14 → 1.0.15 in all four manifests.
+- Release notes written to release-notes/v1.0.15.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test
+  256/256, tsc clean, stress ok (278 checks / 0
+  failures), tracker-core cargo 130 passing
+  (110 lib + 6 + 5 + 9).
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 19 files landed as commit
+  5422bd5917ff4ad8b9fa62b6bbdfe2c5b43f7bc6, every
+  pushed path sha-verified. models/ and the generated
+  CNN datasets (scripts/cnn/data, scripts/cnn/sprites)
+  were held out of the push and restored afterwards,
+  as in prior cycles.
+- Actions run 53245440024 succeeded end to end on the
+  first attempt, every step green, including the
+  in-CI test suites and Build and sign (the shell
+  live.rs meso_note change compiled clean in CI):
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53245440024
+- Release verified: v1.0.15, title "MapleStory Classic
+  Tracker v1.0.15" (no "(Tauri)"), assets latest.json
+  (1,085 B) + MapleStory.Classic.Tracker_1.0.15_x64-setup.exe
+  (7,832,500 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the
+  1.0.15 manifest with a non-empty signature (464
+  chars), and its installer URL (dotted GitHub-stored
+  name) returns HTTP 200 with the matching content
+  length (7,832,500, confirmed via Content-Range).
+- Open items carried forward, unchanged: PP-OCR
+  feed-reader bundling decision, CNN panel-font
+  training, corpus growth toward the 500+ frame
+  certification target.

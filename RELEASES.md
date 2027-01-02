@@ -820,3 +820,39 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.15 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.15; the Actions run
+(53245440024) succeeded end to end on the first attempt,
+all steps green, including Build and sign. This release
+makes mesos keep pace with EXP (exact-grade inventory
+readings confirm on a single sighting instead of waiting
+for repeat sightings, and the panel is checked every
+poll), makes spending move the inventory baseline
+without dragging the picked up counter backwards or
+sending the gains figure negative, and adds the Ant
+Tunnel Park route for the 24 Hr Mobile Store that
+missed 1.0.14. The workflow read these notes from
+`release-notes/v1.0.15.json`; they are mirrored here as
+the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.15 makes mesos keep pace with EXP: inventory readings now confirm on the first clean look instead of waiting for repeat sightings, spending mesos no longer knocks the picked up counter backwards, and the Item Finder now shows the route to the 24 Hr Mobile Store in Ant Tunnel Park.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.15**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP and mesos per hour, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, every quest with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.15:**
+
+- **Mesos keep pace with EXP.** The meso counter used to lag minutes behind: an inventory reading had to be seen more than once, and confirmed by two different readers, before the tracker trusted it, so a balance that kept changing rarely got confirmed at all. A clean, exact reading is now trusted on the first look, and the inventory is checked every reading round, so the picked up counter moves almost as soon as the mesos land.
+- **Spending no longer knocks the counter backwards.** Buying something used to drag the picked up total down, because the spend looked like negative earnings. A spend now simply moves the starting point for the next reading, your picked up total never steps backwards because of a purchase, and the session gains figure can no longer go negative from spending.
+- **Ant Tunnel shop route.** The Item Finder now shows the route to the 24 Hr Mobile Store in Ant Tunnel Park: the full chain of maps from Sleepywood through the Ant Tunnels.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.
