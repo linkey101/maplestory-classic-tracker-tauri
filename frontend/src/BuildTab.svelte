@@ -8,17 +8,33 @@
   // detail card with structured sources. Training and Avoid
   // boxes are NOT rendered (v0.9.25); no popularity/tagline
   // filler (v0.9.7 suits-only rule).
+  //
+  // Gear hover (Bruno, Jan 1, 2027): hovering a filled slot
+  // (or a weapon progression cell in GearVisual) shows the
+  // detailed stats card the Finder renders for the item —
+  // the shared gearTip action publishing the shared model
+  // (geartip.ts), resolved against the same item index the
+  // Finder builds. The tap-to-select detail below is
+  // unchanged.
   import { untrack } from 'svelte';
-  import { assetUrl, type Build, type GearBand, type GearItem, type GuideData } from './data';
+  import { assetUrl, type Build, type GearBand, type GearItem, type GuideData, type Monster } from './data';
   import {
     bottomCovered, gearBandForLevel, GEAR_SLOTS, gearSourceLines,
     gearSources, gearSourceTag,
   } from './guide';
-  import { cfg, session } from './state.svelte';
+  import { buildItemIndex } from './items';
+  import { gearTipForGearItem } from './geartip';
+  import { gearTip } from './geartip.svelte';
+  import { cfg, equipStatsData, session } from './state.svelte';
   import StatVisual from './StatVisual.svelte';
   import GearVisual from './GearVisual.svelte';
 
-  let { build, guide }: { build: Build; guide: GuideData } = $props();
+  let { build, guide, monsters }: { build: Build; guide: GuideData; monsters: Monster[] } = $props();
+
+  // The Finder's own index (same inputs, same builder), so a
+  // gear name here resolves to the very entry the Finder
+  // would select for it.
+  const itemIndex = $derived(buildItemIndex(monsters, guide, equipStatsData.value));
 
   const level = $derived(session.level || cfg.value.settings.last_known_level || 17);
   const bands = $derived<GearBand[]>(build.gear_bands ?? []);
@@ -61,7 +77,7 @@
   <div class="card"><h4 class="green">Pros</h4><ul>{#each build.pros as p}<li>{p}</li>{/each}</ul></div>
   <div class="card"><h4 class="red">Cons</h4><ul>{#each build.cons as c}<li>{c}</li>{/each}</ul></div>
   <div class="card"><h4>Stats</h4><StatVisual {build} /></div>
-  <div class="card"><h4>Gear</h4><GearVisual {build} {guide} /></div>
+  <div class="card"><h4>Gear</h4><GearVisual {build} {guide} {itemIndex} /></div>
 </div>
 
 {#if bands.length}
@@ -78,7 +94,8 @@
     {#each GEAR_SLOTS as [key, label] (key)}
       {@const it = band?.slots?.[key] ?? null}
       {@const shown = it?.empty_note ? null : it}
-      <button class="slot" class:sel={selectedSlot === key} onclick={() => (selectedSlot = key)}>
+      <button class="slot" class:sel={selectedSlot === key} onclick={() => (selectedSlot = key)}
+        use:gearTip={() => (shown ? gearTipForGearItem(shown, itemIndex, build) : null)}>
         <span class="slotlabel">{label}</span>
         {#if shown}
           {#if shown.icon}<img src={assetUrl(shown.icon)} alt="" />{/if}

@@ -161,10 +161,17 @@ test('1.0.6 tooltip: the class label names only the gear classes', () => {
 // away (Bruno: "move the text close to the other words").
 
 test('1.0.6 tooltip: card labels hug their values', () => {
-  const src = read('../frontend/src/FinderTab.svelte');
-  assert.ok(!src.includes('175px'), 'the wide 175px label column is still in the card CSS');
-  assert.ok(src.includes('.ttlabel { color: var(--muted); flex: none; }'),
+  // The rows (and their CSS) live in the shared
+  // ItemStatsCard component since the gear hover (Bruno,
+  // Jan 1, 2027); the Finder source must not regrow its own
+  // copy either.
+  const card = read('../frontend/src/ItemStatsCard.svelte');
+  assert.ok(!card.includes('175px'), 'the wide 175px label column is still in the card CSS');
+  assert.ok(card.includes('.ttlabel { color: var(--muted); flex: none; }'),
     'tooltip label is not a hug-the-value flex item');
+  const src = read('../frontend/src/FinderTab.svelte');
+  assert.ok(!src.includes('175px') && !src.includes('.ttlabel'),
+    'FinderTab regrew its own tooltip row CSS');
 });
 
 // ---- 3. Button text consistency: one token everywhere.

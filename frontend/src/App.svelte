@@ -18,6 +18,7 @@
   import Guide from './Guide.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
   import SetupPanel from './SetupPanel.svelte';
+  import GearTipHost from './GearTipHost.svelte';
 
   let guide = $state<GuideData | null>(null);
   let monsters = $state<Monster[]>([]);
@@ -255,6 +256,12 @@
     <section class="panel-col"><SetupPanel /></section>
   {/if}
 </main>
+
+<!-- The one gear hover popup (Bruno, Jan 1, 2027): the
+     Build and Finder tabs publish to it through the shared
+     gearTip action; it renders at the root so no scroll
+     container can clip it. -->
+<GearTipHost />
 
 {#if !splashGone}
   <div class="splash" class:fading={ready} role="presentation" onclick={() => (splashGone = true)}>

@@ -467,8 +467,12 @@ export function questNpcRoute(quest: Quest | null | undefined, info?: QuestMapIn
     if (npc.includes(key)) return route;
   }
   const location = String(quest.location ?? 'the named map');
-  const town = resolved ? resolved.town : 'the nearest town';
-  return `${quest.npc ?? 'The quest giver'} is not on the ${town} town map: head to ${location}.`;
+  // No town resolved: "the nearest town map" — the old shared
+  // template produced "the the nearest town town map" here
+  // (Bruno, Jan 1, 2027).
+  return resolved
+    ? `${quest.npc ?? 'The quest giver'} is not on the ${resolved.town} town map: head to ${location}.`
+    : `${quest.npc ?? 'The quest giver'} is not on the nearest town map: head to ${location}.`;
 }
 
 export interface QuestSections {
@@ -533,6 +537,74 @@ export function questCatalog(quests: Quest[] | null | undefined, query = ''): Qu
     .filter(q => matchQuest(q, query))
     .sort((a, b) =>
       (Math.trunc(a.level || 0) - Math.trunc(b.level || 0)) || a.name.localeCompare(b.name));
+}
+
+/** Quest Helper sort orders (Bruno, Jan 1, 2027), mirroring
+ *  the Item Finder's ITEM_SORTS/sortItems split. */
+export const QUEST_SORTS = ['Level', 'Name', 'Reward'] as const;
+
+/** The quest's EXP reward: the number before "EXP" in the
+ *  reward text ('5,850 EXP' -> 5850, '200 EXP · 150 mesos' ->
+ *  200). Null when the reward states no EXP — item-only
+ *  rewards and the rows with no reward at all. */
+export function questRewardExp(quest: Quest | null | undefined): number | null {
+  if (!quest) return null;
+  const m = String(quest.reward ?? '').replace(/,/g, '').match(/(\d+)\s*EXP/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+/** Sort a quest list by one of QUEST_SORTS. Always a NEW
+ *  array — the caller's list (a sections group) is never
+ *  mutated. 'Level' (the default) is level ascending, the
+ *  catalog's own order; 'Name' is A-Z; 'Reward' is EXP
+ *  descending with unrewarded quests last. Every tie breaks
+ *  by name. */
+export function sortQuests(quests: Quest[], sort: string): Quest[] {
+  const byName = (a: Quest, b: Quest) => a.name.localeCompare(b.name);
+  if (sort === 'Name') return [...quests].sort(byName);
+  if (sort === 'Reward') {
+    return [...quests].sort((a, b) =>
+      ((questRewardExp(b) ?? -1) - (questRewardExp(a) ?? -1)) || byName(a, b));
+  }
+  return [...quests].sort((a, b) =>
+    (Math.trunc(a.level || 0) - Math.trunc(b.level || 0)) || byName(a, b));
+}
+
+/** Quest Helper category chips (Bruno, Jan 1, 2027), built
+ *  ONLY from evidence the dataset itself carries — a Jan 1,
+ *  2027 inventory of all 459 quests found no type/section
+ *  field, so the chips rest on the fields that exist:
+ *  Job = the class field is set (the 24 job-section quests);
+ *  Event = the 'event-' id prefix the dataset's event quests
+ *  carry (35); Community Board = the giver is the Community
+ *  Board (72); Daily / Weekly = the repeatable tag (26 / 43).
+ *  A quest can sit in several categories at once (most board
+ *  quests are also Daily or Weekly). Normal is the complement:
+ *  everything in none of them (321). */
+export const QUEST_CATEGORIES =
+  ['All', 'Job', 'Event', 'Community Board', 'Daily', 'Weekly', 'Normal'] as const;
+
+/** The specific categories a quest's own data supports.
+ *  Never lists 'All' or 'Normal': Normal is the complement,
+ *  derived in questCategoryMatch. */
+export function questCategories(quest: Quest | null | undefined): string[] {
+  if (!quest || typeof quest !== 'object') return [];
+  const out: string[] = [];
+  if ((quest.classes ?? []).length) out.push('Job');
+  if (String(quest.id ?? '').startsWith('event-')) out.push('Event');
+  if (String(quest.npc ?? '').toLowerCase().includes('community board')) out.push('Community Board');
+  if (quest.repeatable === 'Daily') out.push('Daily');
+  if (quest.repeatable === 'Weekly') out.push('Weekly');
+  return out;
+}
+
+/** Category chip filter: 'All' matches everything, 'Normal'
+ *  matches exactly the quests in no specific category, and
+ *  any other chip matches the quests carrying it. */
+export function questCategoryMatch(quest: Quest, category: string): boolean {
+  if (!category || category === 'All') return true;
+  const cats = questCategories(quest);
+  return category === 'Normal' ? cats.length === 0 : cats.includes(category);
 }
 
 export interface QuestTownPin { name: string; town: string; x: number; y: number; quest_ids: string[] }
@@ -630,14 +702,26 @@ export function questMapPinPoint(view: QuestMapView, fracX: number, fracY: numbe
   return [x + fracX * w, y + fracY * h];
 }
 
-/** Python resize_quest_map height rule (v0.9.30 + v0.9.31): the
- *  box height is HALF the width-driven height at the map's own
- *  aspect (Victoria fallback 726/986), floored at 110. */
+/** The bundled Victoria Island world map's real pixel size
+ *  (map-victoria-island.png; verified against the asset by the
+ *  guide tests). */
+export const VICTORIA_MAP_W = 986;
+export const VICTORIA_MAP_H = 726;
+
+/** Quest map box height: the width-driven height at the map's
+ *  OWN aspect, so the box takes the image's aspect and the map
+ *  renders unstretched — the same convention as the Finder's
+ *  mapBoxHeight (Bruno, Jan 1, 2027: "make sure all the maps
+ *  fit properly"). Supersedes the v0.9.31 halved height, which
+ *  left the box at half the image's aspect and squashed the
+ *  Victoria map into it. Floored at 110 like Python; at the
+ *  standard capped width (700) no bundled map reaches the
+ *  floor, and where the floor does bind at narrow widths the
+ *  image letterboxes inside the box, still unstretched. */
 export function questMapBoxHeight(width: number, info: QuestMapInfo | null): number {
-  const fullHeight = info
-    ? Math.max(110, Math.round(width * info.h / info.w))
-    : Math.round(width * 726 / 986);
-  return Math.max(110, Math.round(fullHeight * 0.5));
+  const w = info ? info.w : VICTORIA_MAP_W;
+  const h = info ? info.h : VICTORIA_MAP_H;
+  return Math.max(110, Math.round(width * h / w));
 }
 
 // Quest map box cap (v1.0.3, Bruno: "the maps dont enlargen as

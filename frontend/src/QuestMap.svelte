@@ -4,14 +4,18 @@
   // NPC pin tip both derive from ONE view (questMapView /
   // questMapImageRect / questMapPinPoint in guide.ts), so the
   // pin can never drift off the photo under pan/zoom — the
-  // v0.9.20 rule. Box height is HALF the width-driven height
-  // (v0.9.31). View state lives in a plain object and is written
+  // v0.9.20 rule. Box height is the width-driven height at the
+  // map's own aspect (questMapBoxHeight), and the fit below
+  // preserves that aspect for the Victoria map too — it used
+  // to be handed the whole box and squashed into it (Bruno,
+  // Jan 1, 2027). View state lives in a plain object and is written
   // straight to element styles inside rAF, never through Svelte
   // reactivity, so gestures cost no re-render.
   import { assetUrl } from './data';
   import {
     cappedQuestMapWidth, questMapBoxHeight, questMapImageRect, questMapPinPoint,
-    questMapView, questMapZoomAt, type QuestMapInfo, type QuestTownPin,
+    questMapView, questMapZoomAt, VICTORIA_MAP_H, VICTORIA_MAP_W,
+    type QuestMapInfo, type QuestTownPin,
   } from './guide';
   import Icon from './Icon.svelte';
 
@@ -38,9 +42,14 @@
   let raf = 0;
 
   function fitSize(w: number, h: number): [number, number] {
-    if (!info) return [w, h];
-    const scale = Math.min((w - 16) / info.w, (h - 16) / info.h);
-    return [info.w * scale, info.h * scale];
+    // Aspect-preserving fit for EVERY map, the Victoria world
+    // map included: it used to get the raw box here and the
+    // <img> stretched it to fill (the squashed island Bruno
+    // reported, Jan 1, 2027).
+    const iw = info ? info.w : VICTORIA_MAP_W;
+    const ih = info ? info.h : VICTORIA_MAP_H;
+    const scale = Math.min((w - 16) / iw, (h - 16) / ih);
+    return [iw * scale, ih * scale];
   }
 
   // The box width every calculation uses: the element's own
@@ -192,7 +201,9 @@
   .questmap:active { cursor: grabbing; }
   .mapimg { position: absolute; }
   .mapimg img {
-    width: 100%; height: 100%; object-fit: fill; display: block;
+    /* contain, never fill: even if a rect were off, the photo
+     * letterboxes instead of stretching. */
+    width: 100%; height: 100%; object-fit: contain; display: block;
     user-select: none; -webkit-user-drag: none;
   }
   .npctip { position: absolute; width: 0; height: 0; z-index: 3; }

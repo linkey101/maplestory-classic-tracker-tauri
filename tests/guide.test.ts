@@ -5,9 +5,12 @@ import { fileURLToPath } from 'node:url';
 import {
   defaultQuestId, finderDropRows, gearBandForLevel, gearSourceTag,
   groupDropRows, levelRange, matchQuest, monsterFilterMatch, parseGearProgression,
-  parseSkillPoints, parseStatPlan, QUEST_NPC_PINS, questCatalog, questMapBoxHeight,
-  questMapImageRect, questMapPinPoint, questMapView, questNpcRoute,
-  questSections, questTownMap, searchMonsters,
+  parseSkillPoints, parseStatPlan, QUEST_CATEGORIES, QUEST_LOCATION_MAPS,
+  QUEST_NPC_PINS, QUEST_SORTS, QUEST_TOWN_MAPS, questCatalog, questCategories,
+  questCategoryMatch, questMapBoxHeight, questMapImageRect, questMapPinPoint,
+  questMapView, questNpcRoute, questRewardExp, questSections, questTownMap,
+  searchMonsters, sortQuests, VICTORIA_MAP_H, VICTORIA_MAP_W,
+  type QuestMapInfo,
 } from '../frontend/src/guide.ts';
 import type { GuideData, Monster, Quest } from '../frontend/src/data.ts';
 
@@ -243,12 +246,130 @@ test('no-minimap givers keep town map + route, never a fake map (v0.9.24)', () =
   assert.equal(questNpcRoute(quest('betty-research'), questTownMap(quest('betty-research'))), '');
 });
 
-test('quest map box height is half the width-driven height (v0.9.31)', () => {
+test('quest map box height is the width-driven height at the map aspect', () => {
   const ellinia = questTownMap(quest('betty-research'));
-  // Ellinia is 171x318: full height at width 1000 is 1860, half 930.
-  assert.equal(questMapBoxHeight(1000, ellinia), 930);
-  assert.equal(questMapBoxHeight(100, ellinia), 110); // floor
-  assert.equal(questMapBoxHeight(986, null), Math.max(110, Math.round(Math.round(986 * 726 / 986) * 0.5)));
+  // Ellinia is 171x318: at width 1000 the box is 1000*318/171.
+  // (Was HALF this under the v0.9.31 rule, which squashed the
+  // Victoria map; Bruno reversed it Jan 1, 2027.)
+  assert.equal(questMapBoxHeight(1000, ellinia), 1860);
+  assert.equal(questMapBoxHeight(100, ellinia), 186);
+  assert.equal(questMapBoxHeight(50, ellinia), 110); // floor
+  // Victoria fallback: the bundled world map is 986x726.
+  assert.equal(questMapBoxHeight(986, null), 726);
+});
+
+function pngSize(rel: string): [number, number] {
+  const buf = readFileSync(dataDir + rel);
+  assert.equal(buf.subarray(1, 4).toString('latin1'), 'PNG', rel);
+  return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+}
+
+test('quest map assets: recorded sizes are the PNG sizes, boxes take the image aspect', () => {
+  const assets: Array<[string, number, number]> = [
+    ['map-victoria-island.png', VICTORIA_MAP_W, VICTORIA_MAP_H],
+    ...Object.values(QUEST_TOWN_MAPS).map(([file, w, h]): [string, number, number] => [file, w, h]),
+    ...Object.values(QUEST_LOCATION_MAPS).map(([, file, w, h]): [string, number, number] => [file, w, h]),
+  ];
+  assert.equal(assets.length, 19); // 1 world map + 10 towns + 8 locations
+  for (const [file, w, h] of assets) {
+    assert.deepEqual(pngSize('guide-assets/' + file), [w, h], file);
+    const info = file === 'map-victoria-island.png' ? null : ({ w, h } as QuestMapInfo);
+    // At the standard capped width the rendered box aspect is
+    // the image's own aspect (within rounding).
+    const boxH = questMapBoxHeight(700, info);
+    assert.ok(Math.abs(700 / boxH - w / h) / (w / h) < 0.015,
+      `${file}: box aspect ${700 / boxH} vs image ${w / h}`);
+    // And the fitted image rect is never stretched at any
+    // width: replicate QuestMap's aspect fit, then run the
+    // shared view/rect maths.
+    for (const width of [400, 580, 700]) {
+      const bh = questMapBoxHeight(width, info);
+      const scale = Math.min((width - 16) / w, (bh - 16) / h);
+      const view = questMapView(width, bh, w * scale, h * scale, 1, 0, 0);
+      const [, , rw, rh] = questMapImageRect(view);
+      assert.ok(Math.abs(rw / rh - w / h) / (w / h) < 0.01,
+        `${file} @${width}: rect ${rw}x${rh} vs image ${w}x${h}`);
+    }
+  }
+});
+
+test('questNpcRoute fallback has no doubled "the"', () => {
+  assert.equal(questNpcRoute(quest('chrishrama-in-need-of-an-apprentice')),
+    'Chrishrama is not on the nearest town map: head to Crafting.');
+  for (const q of guide.quests) {
+    assert.ok(!questNpcRoute(q).includes('the the'), q.id);
+  }
+});
+
+test('questRewardExp parses the EXP figure out of reward text', () => {
+  assert.equal(questRewardExp(quest('mai-training')), 200); // '200 EXP · 150 mesos'
+  const comma = guide.quests.find(q => q.reward === '5,850 EXP');
+  assert.ok(comma, 'dataset has a thousands-separated EXP reward');
+  assert.equal(questRewardExp(comma), 5850);
+  assert.equal(questRewardExp(quest('job-1-magician')), null); // item reward, no EXP
+  assert.equal(questRewardExp(quest('kpq')), null); // 'EXP · ...' with no figure
+  assert.equal(questRewardExp(quest('event-halloween-candies')), null); // no reward
+});
+
+test('sortQuests: Level default, Name A-Z, Reward EXP desc, unrewarded last', () => {
+  assert.deepEqual([...QUEST_SORTS], ['Level', 'Name', 'Reward']);
+  const all = guide.quests;
+  // 'Level' reproduces the catalog's own order exactly.
+  assert.deepEqual(sortQuests(all, 'Level').map(q => q.id), questCatalog(all).map(q => q.id));
+  const byName = sortQuests(all, 'Name');
+  for (let i = 1; i < byName.length; i++) {
+    assert.ok(byName[i - 1].name.localeCompare(byName[i].name) <= 0, 'Name order');
+  }
+  const byReward = sortQuests(all, 'Reward');
+  const exps = byReward.map(q => questRewardExp(q));
+  const maxExp = Math.max(...all.map(q => questRewardExp(q) ?? -1));
+  assert.equal(exps[0], maxExp);
+  let seenNull = false;
+  for (let i = 0; i < byReward.length; i++) {
+    if (exps[i] === null) seenNull = true;
+    else assert.ok(!seenNull, 'a rewarded quest sorts after an unrewarded one');
+    if (i && exps[i] !== null && exps[i - 1] !== null) {
+      assert.ok((exps[i - 1] as number) >= (exps[i] as number), 'Reward order');
+    }
+  }
+  // Ties break by name, and the input list is never mutated.
+  const tied = [quest('reawakening-the-gladius'), quest('hero-s-gladius')]; // both 12,900 EXP
+  assert.deepEqual(sortQuests(tied, 'Reward').map(q => q.id),
+    ['hero-s-gladius', 'reawakening-the-gladius']);
+  const before = all.map(q => q.id);
+  sortQuests(all, 'Name');
+  assert.deepEqual(all.map(q => q.id), before, 'sortQuests mutated its input');
+});
+
+test('quest categories come only from what the quest data carries', () => {
+  assert.deepEqual([...QUEST_CATEGORIES],
+    ['All', 'Job', 'Event', 'Community Board', 'Daily', 'Weekly', 'Normal']);
+  assert.deepEqual(questCategories(quest('job-1-magician')), ['Job']); // classes: ['Magician']
+  assert.deepEqual(questCategories(quest('event-halloween-candies')), ['Event']); // event- id
+  const board = guide.quests.find(q => q.npc === 'Community Board');
+  assert.ok(board && questCategories(board).includes('Community Board'));
+  const boardDaily = guide.quests.find(q => q.npc === 'Community Board' && q.repeatable === 'Daily');
+  assert.ok(boardDaily, 'dataset has a Daily community board quest');
+  assert.deepEqual(questCategories(boardDaily), ['Community Board', 'Daily']);
+  // KPQ's tag is 'Repeatable party', which is neither Daily nor
+  // Weekly: it lands in Normal and nowhere else.
+  assert.deepEqual(questCategories(quest('kpq')), []);
+  assert.ok(questCategoryMatch(quest('kpq'), 'Normal'));
+  assert.ok(!questCategoryMatch(quest('kpq'), 'Daily'));
+  assert.ok(questCategoryMatch(quest('kpq'), 'All'));
+});
+
+test('quest category sweep: pinned counts, no quest uncategorised', () => {
+  const counts: Record<string, number> = {};
+  for (const c of QUEST_CATEGORIES) {
+    counts[c] = guide.quests.filter(q => questCategoryMatch(q, c)).length;
+  }
+  assert.deepEqual(counts,
+    { All: 459, Job: 24, Event: 35, 'Community Board': 72, Daily: 26, Weekly: 43, Normal: 321 });
+  for (const q of guide.quests) {
+    assert.ok(questCategories(q).length > 0 || questCategoryMatch(q, 'Normal'),
+      `${q.id} is in no category`);
+  }
 });
 
 // --- Finder: search, chips, drops (Python search_monsters etc.) ---

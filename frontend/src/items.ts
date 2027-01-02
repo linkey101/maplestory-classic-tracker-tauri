@@ -160,11 +160,50 @@ export function guideBuildFamily(build: Build | null | undefined): string {
   return family && GUIDE_CLASSES.includes(family) ? family : 'Magician';
 }
 
-/** Python item_class_for: class evidence only from Classic data
- *  fields (gear-band required class, weapon type, single build
- *  family) — never guessed from the item's name. */
+/** The job classes an equip belongs to for the class
+ *  sub-filters, in game order; empty means no class
+ *  restriction (the Beginner/Common chip). THE canonical
+ *  classification (class-filter audit, Jan 1, 2027): when
+ *  the item carries an OSMS client record, that record's
+ *  own class list is the answer — the very field the stats
+ *  card renders (itemClassLabel), so the filter and the
+ *  card can never disagree again. Bruno's case: Lemona's
+ *  card reads Class Magician (Req INT 20) while the old
+ *  guide-evidence classifier filed it under Common. Only
+ *  the five Finder equips with no client record (Black/
+ *  Green/Yellow Headband, Calaf, Doros Robe, Moonlight,
+ *  Starlight) fall back to the guide evidence below. */
+export function itemFilterClasses(entry: ItemEntry | null | undefined): string[] {
+  if (!entry || entry.category !== 'equip') return [];
+  if (entry.equip) {
+    const classes = entry.equip.classes;
+    if (!classes || !classes.length) return [];
+    return TOOLTIP_CLASS_ORDER.filter(
+      c => (JOB_CLASSES as readonly string[]).includes(c) && classes.includes(c));
+  }
+  const cls = guideEvidenceClass(entry);
+  return cls === 'Common' ? [] : [cls];
+}
+
+/** Python item_class_for, kept for single-class callers:
+ *  the item's one filter class, or 'Common' when it has
+ *  none — or several (a multi-class equip belongs to each
+ *  of its classes for filtering; see itemFilterClasses). */
 export function itemClassFor(entry: ItemEntry | null | undefined): string {
   if (!entry || entry.category !== 'equip') return 'Common';
+  if (entry.equip) {
+    const classes = itemFilterClasses(entry);
+    return classes.length === 1 ? classes[0] : 'Common';
+  }
+  return guideEvidenceClass(entry);
+}
+
+/** Python item_class_for's original evidence path: class
+ *  evidence only from Classic guide data fields (gear-band
+ *  required class, weapon type, single build family) —
+ *  never guessed from the item's name. Now the fallback
+ *  for equips with no OSMS client record. */
+function guideEvidenceClass(entry: ItemEntry): string {
   const req = new Set([...entry.reqClasses].filter(c => (JOB_CLASSES as readonly string[]).includes(c)));
   if (req.size === 1) return [...req][0];
   const sub = String(entry.sub ?? '');
@@ -181,7 +220,11 @@ export function itemClassFor(entry: ItemEntry | null | undefined): string {
 }
 
 /** Python item_filter_match (v0.9.25 chips + v0.9.29 class
- *  sub-filter; Common items match Common and All classes only). */
+ *  sub-filter; Common items match Common and All classes
+ *  only). Class membership since the Jan 1, 2027 audit
+ *  comes from itemFilterClasses: an equip matches each of
+ *  its record's classes, and Beginner/Common only when it
+ *  has none. */
 export function itemFilterMatch(
   entry: ItemEntry | null | undefined,
   filterName: string,
@@ -200,9 +243,9 @@ export function itemFilterMatch(
   else matched = true;
   if (!matched) return false;
   if (classFilter && classFilter !== 'All classes' && (filterName === 'Weapons' || filterName === 'Gear')) {
-    const cls = entry?.item_class || itemClassFor(entry);
-    if (classFilter === 'Beginner/Common') return cls === 'Common';
-    return cls === classFilter;
+    const classes = itemFilterClasses(entry);
+    if (classFilter === 'Beginner/Common') return classes.length === 0;
+    return classes.includes(classFilter);
   }
   return true;
 }
@@ -616,14 +659,19 @@ export const TOOLTIP_CLASS_ORDER = ['Beginner', 'Warrior', 'Magician', 'Bowman',
 
 const STAT_REQ_ORDER = ['STR', 'DEX', 'INT', 'LUK'];
 
-/** The classes that can use the item, from the same evidence
- *  the class sub-chips classify with: an explicit required
- *  class recorded on a guide slot wins; otherwise the item's
- *  computed class; a Common item (no class evidence anywhere
- *  in the data) is usable by all five. Empty for non-equips,
- *  which have no class row. */
+/** The classes that can use the item, from the same source
+ *  the class sub-chips classify with (itemFilterClasses):
+ *  an OSMS record's class list when one was matched;
+ *  otherwise an explicit required class recorded on a guide
+ *  slot wins over the item's computed class; a Common item
+ *  (no class evidence anywhere in the data) is usable by
+ *  all five. Empty for non-equips, which have no class row. */
 export function itemUsableClasses(entry: ItemEntry | null | undefined): string[] {
   if (!entry || entry.category !== 'equip') return [];
+  if (entry.equip) {
+    const classes = itemFilterClasses(entry);
+    return classes.length ? classes : [...TOOLTIP_CLASS_ORDER];
+  }
   if (entry.reqClasses.size) {
     return TOOLTIP_CLASS_ORDER.filter(c => entry.reqClasses.has(c));
   }

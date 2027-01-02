@@ -135,6 +135,31 @@ export async function runStress(): Promise<StressResult> {
   await sleep(30);
   check(text().includes('Where to get it'), 'build: slot detail missing sources');
 
+  // Gear hover (Bruno, Jan 1, 2027): hovering a filled slot
+  // shows the shared stats popup after the settle delay;
+  // leaving the slot hides it. The popup lives at the app
+  // root (.geartip), outside the tab body.
+  const tipEl = () => document.querySelector('.geartip');
+  check(!!weaponSlot?.querySelector('.itemname'), 'build hover: weapon slot carries no item');
+  weaponSlot?.dispatchEvent(new Event('mouseenter'));
+  await waitFor(() => !!tipEl(), 'build hover tip appears');
+  check((tipEl()?.textContent ?? '').includes('Class'),
+    'build hover: tip lacks the stats card, got: ' + (tipEl()?.textContent ?? '').slice(0, 120));
+  weaponSlot?.dispatchEvent(new Event('mouseleave'));
+  await waitFor(() => !tipEl(), 'build hover tip hides on leave');
+  // A progression cell hovers too (its name is a shortened
+  // notes name that must resolve to the full item).
+  const progCell = [...body()?.querySelectorAll<HTMLElement>('.gearvisual .cell') ?? []]
+    .find(c => c.textContent?.includes('Hardwood'));
+  check(!!progCell, 'build hover: no Hardwood progression cell');
+  progCell?.dispatchEvent(new Event('mouseenter'));
+  await waitFor(() => !!tipEl(), 'build hover tip appears for progression cell');
+  check((tipEl()?.textContent ?? '').includes('Hardwood Wand'),
+    'build hover: progression tip did not resolve Hardwood Wand, got: '
+    + (tipEl()?.textContent ?? '').slice(0, 120));
+  progCell?.dispatchEvent(new Event('mouseleave'));
+  await waitFor(() => !tipEl(), 'build hover progression tip hides on leave');
+
   // Quest Helper: sections, default map follows the first
   // recommended quest (Letter for Lucas, a Maple Island quest, so
   // the Victoria map), selecting Betty swaps to Ellinia with
@@ -151,9 +176,13 @@ export async function runStress(): Promise<StressResult> {
   check(text().includes('Ellinia · Betty'), 'quests: map title did not swap to Ellinia/Betty');
   const qmap = body()?.querySelector<HTMLElement>('.questmap');
   check(!!qmap, 'quests: map element missing');
-  // Shim width falls back to 580: Ellinia half-height rule gives
-  // max(110, round(round(580*318/171)*0.5)) = 540.
-  check(qmap?.style.height === '540px', 'quests: map box height is ' + qmap?.style.height + ', expected 540px (v0.9.31 half rule)');
+  // The map block sits directly above the selected quest's
+  // card (Bruno, Jan 1, 2027), not in a fixed block at the top.
+  check(bettyCard?.previousElementSibling?.classList.contains('mapblock') ?? false,
+    'quests: map block is not directly above the selected card');
+  // Shim width falls back to 580: the Ellinia box height is
+  // the natural-aspect rule, round(580*318/171) = 1079.
+  check(qmap?.style.height === '1079px', 'quests: map box height is ' + qmap?.style.height + ', expected 1079px (natural aspect)');
   const rect = (qmap?.dataset.rect ?? '').split(',').map(Number);
   const pin = body()?.querySelector<HTMLElement>('.npctip');
   check(rect.length === 4 && rect.every(n => Number.isFinite(n)), 'quests: no image rect recorded');
@@ -196,6 +225,46 @@ export async function runStress(): Promise<StressResult> {
   qSearch!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(30);
 
+  // Quest Helper sort dropdown + category chips (Bruno,
+  // Jan 1, 2027): the Sort dropdown (the Finder's control,
+  // matched) offers Level/Name/Reward above the quest list,
+  // changing it reorders the list, and the Daily category
+  // chip leaves only Daily-tagged cards.
+  const qSort = body()?.querySelector<HTMLSelectElement>('#questSortSelect');
+  check(!!qSort, 'quests: sort dropdown missing');
+  check([...qSort?.options ?? []].map(o => o.text).join() === 'Level,Name,Reward',
+    'quests: sort dropdown options are not Level/Name/Reward');
+  check(qSort?.value === 'Level', 'quests: sort dropdown does not default to Level');
+  const firstQuestCard = body()?.querySelector('.quest');
+  check(!!firstQuestCard
+    && (qSort!.compareDocumentPosition(firstQuestCard) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    'quests: sort dropdown is not above the quest list');
+  const qTitles = () => [...body()?.querySelectorAll('.quest .qtitle') ?? []]
+    .map(t => t.textContent ?? '');
+  const levelOrder = qTitles();
+  const setQSort = (v: string) => {
+    qSort!.value = v;
+    qSort!.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  setQSort('Name');
+  await sleep(60);
+  check(qTitles().length === levelOrder.length && qTitles().join() !== levelOrder.join(),
+    'quests: Name sort did not reorder the quest list');
+  setQSort('Level');
+  await sleep(60);
+  check(qTitles().join() === levelOrder.join(), 'quests: Level sort did not restore the quest order');
+  const dailyChip = [...body()?.querySelectorAll<HTMLButtonElement>('.catchips .chip') ?? []]
+    .find(b => b.textContent === 'Daily');
+  check(!!dailyChip, 'quests: Daily category chip missing');
+  dailyChip?.click();
+  await sleep(60);
+  const dailyCards = [...body()?.querySelectorAll('.quest .qtitle') ?? []];
+  check(dailyCards.length > 0 && dailyCards.every(t => (t.textContent ?? '').includes('Daily')),
+    'quests: Daily chip left a non-Daily card visible');
+  [...body()?.querySelectorAll<HTMLButtonElement>('.catchips .chip') ?? []]
+    .find(b => b.textContent === 'All')?.click();
+  await sleep(30);
+
   // Finder (Monster): chips filter, search selects, drops
   // accordion opens ETC by default and toggles.
   await clickTab('Finder');
@@ -223,6 +292,19 @@ export async function runStress(): Promise<StressResult> {
   equipHead?.click();
   await sleep(30);
   check(text().includes('Blue Training Shirt'), 'finder: EQUIP drops did not open on toggle');
+  // Gear hover on a drop cell (Bruno, Jan 1, 2027): the same
+  // shared popup as the Build tab, and the click underneath
+  // (drop -> item) is unaffected — asserted by the Phase 4
+  // navigation checks that follow this section.
+  const dropCell = [...body()?.querySelectorAll<HTMLButtonElement>('.dropcell') ?? []]
+    .find(b => b.textContent?.includes('Blue Training Shirt'));
+  check(!!dropCell, 'finder hover: Blue Training Shirt drop cell missing');
+  dropCell?.dispatchEvent(new Event('mouseenter'));
+  await waitFor(() => !!document.querySelector('.geartip'), 'finder drop hover tip appears');
+  check((document.querySelector('.geartip')?.textContent ?? '').includes('Blue Training Shirt'),
+    'finder hover: drop tip does not name the item');
+  dropCell?.dispatchEvent(new Event('mouseleave'));
+  await waitFor(() => !document.querySelector('.geartip'), 'finder drop hover tip hides on leave');
   check((body()?.querySelectorAll('.mapwrap .pin').length ?? 0) > 0, 'finder: map has no pins');
 
   // ---- Phase 4: Item Finder ----
@@ -260,6 +342,18 @@ export async function runStress(): Promise<StressResult> {
   check(weaponTiles.length > 0 && weaponTiles.length <= 8, 'item: collapsed tiles not bounded to 8');
   check(!weaponTiles.some(t => t.includes('Blue Potion')), 'item: stale potion tile under Weapons/Magician');
   check(weaponTiles.some(t => t.includes('Wand') || t.includes('Cromi')), 'item: no Magician weapon tile, got: ' + weaponTiles.join('|').slice(0, 160));
+  // Gear hover on an item tile: a Magician weapon tile shows
+  // the detailed stats card (its Class row proves the shared
+  // card rendered, not the basic line).
+  const itemTile = body()?.querySelector<HTMLElement>('.grid .tile');
+  check(!!itemTile, 'item hover: no item tile to hover');
+  itemTile?.dispatchEvent(new Event('mouseenter'));
+  await waitFor(() => !!document.querySelector('.geartip'), 'item hover tip appears');
+  check((document.querySelector('.geartip')?.textContent ?? '').includes('Class'),
+    'item hover: tip lacks the stats card, got: '
+    + (document.querySelector('.geartip')?.textContent ?? '').slice(0, 120));
+  itemTile?.dispatchEvent(new Event('mouseleave'));
+  await waitFor(() => !document.querySelector('.geartip'), 'item hover tip hides on leave');
   // Expand: full grid, virtualized, no stale tiles on chip switch.
   itemChips().find(b => b.textContent === 'All')?.click();
   await sleep(40);
@@ -399,8 +493,8 @@ export async function runStress(): Promise<StressResult> {
   // ---- Item -> Monster navigation + Item sort (Bruno,
   // Jan 1, 2027): the dropper table's monster cells are
   // buttons opening that monster in Monster mode (the
-  // mirror of the drop navigation above), and the sort
-  // chips beside the filter chips order the item list.
+  // mirror of the drop navigation above), and the Sort
+  // dropdown above the grid orders the item list.
   const navSearch = body()?.querySelector<HTMLInputElement>('input[placeholder="Search items"]');
   check(!!navSearch, 'item->monster: item search missing');
   navSearch!.value = 'blue training shirt';
@@ -421,9 +515,25 @@ export async function runStress(): Promise<StressResult> {
   await sleep(40);
   modeBtns().find(b => b.textContent?.includes('Item'))?.click();
   await sleep(60);
-  const sortChips = () => [...body()?.querySelectorAll<HTMLButtonElement>('.sortchips .chip') ?? []];
-  check(sortChips().length === 4, 'item sort: expected 4 sort chips, got ' + sortChips().length);
-  sortChips().find(b => b.textContent === 'Value')?.click();
+  const sortSel = () => body()?.querySelector<HTMLSelectElement>('#itemSortSelect');
+  check(!!sortSel(), 'item sort: sort dropdown missing');
+  check([...sortSel()?.options ?? []].map(o => o.text).join() === 'Default,Name,Req Lv,Value',
+    'item sort: dropdown options are not Default/Name/Req Lv/Value, got '
+    + [...sortSel()?.options ?? []].map(o => o.text).join());
+  check(sortSel()?.value === 'Default', 'item sort: dropdown does not default to Default');
+  // Above the grid: the dropdown precedes the first tile in
+  // the DOM (its row is right-aligned by the .sortrow rule,
+  // source-pinned in the unit tests).
+  const firstItemTile = body()?.querySelector('.grid .tile');
+  check(!!firstItemTile
+    && (sortSel()!.compareDocumentPosition(firstItemTile) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    'item sort: dropdown is not above the item grid');
+  const setSort = (v: string) => {
+    const sel = sortSel()!;
+    sel.value = v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  setSort('Value');
   await sleep(40);
   expandBtn()?.click();
   await sleep(80);
@@ -432,7 +542,7 @@ export async function runStress(): Promise<StressResult> {
     + (body()?.querySelector('.xtile')?.textContent ?? '').slice(0, 80));
   expandBtn()?.click();
   await sleep(40);
-  sortChips().find(b => b.textContent === 'Default')?.click();
+  setSort('Default');
   await sleep(40);
 
   // ---- Phase 4: Training mode ----

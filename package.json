@@ -21,7 +21,7 @@
     "stress": "vite build --config tests/stress.config.ts && node tests/stress.mjs"
   },
   "type": "module",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "dependencies": {
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1"

@@ -5,10 +5,19 @@
   // under each. Cells distribute across the full box width;
   // partial rows are centered. Entries with no known icon are
   // skipped, exactly like Python.
+  //
+  // Gear hover (Bruno, Jan 1, 2027): hovering a cell shows
+  // the detailed stats card through the shared gearTip
+  // action — the cell's (often shortened) name resolved by
+  // gearTipForProgression against the Finder's item index
+  // the Build tab passes in.
   import { assetUrl, type Build, type GuideData } from './data';
   import { gearBandProgression, parseGearProgression } from './guide';
+  import type { ItemEntry } from './items';
+  import { gearTipForProgression } from './geartip';
+  import { gearTip } from './geartip.svelte';
 
-  let { build, guide }: { build: Build; guide: GuideData } = $props();
+  let { build, guide, itemIndex }: { build: Build; guide: GuideData; itemIndex: ItemEntry[] } = $props();
 
   // Notes-derived progression first; when a build's gear_notes
   // carry no standalone item list (low-DEX Assassin: "Same
@@ -24,7 +33,7 @@
 {#if entries.length}
   <div class="gearvisual">
     {#each entries as e (e.name)}
-      <div class="cell">
+      <div class="cell" use:gearTip={() => gearTipForProgression(e, build, itemIndex)}>
         <img src={assetUrl(e.icon)} alt="" />
         <span class="name">{e.name}</span>
         <span class="lv">Lv {e.level}</span>

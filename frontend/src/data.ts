@@ -24,7 +24,10 @@ export interface Build {
 export interface Quest {
   id: string; name: string; level: number; until?: number;
   npc: string; location: string; objective: string; reward: string;
-  next?: string; prereq?: string; classes?: string[]; repeatable?: boolean;
+  next?: string; prereq?: string; classes?: string[];
+  // A string tag in the data ('Daily', 'Weekly', 'Repeatable
+  // party', or ''), despite the old boolean typing.
+  repeatable?: string;
   worthwhile?: boolean;
 }
 export interface MapPin { x: number; y: number; name: string; dim?: boolean }

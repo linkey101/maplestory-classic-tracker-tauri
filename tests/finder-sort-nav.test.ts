@@ -23,12 +23,15 @@ const index = buildItemIndex(monsters, guide, equipStats);
 const byName = new Map(index.map(e => [e.name, e]));
 const pick = (...names: string[]) => names.map(n => byName.get(n)!);
 
-// --- Item sort (Bruno, Jan 1, 2027): a sort chip row beside
-// the Item tab's filter chips — Default / Name / Req Lv /
-// Value — over the searched + filtered list, in the
-// collapsed grid and the Expand view alike.
+// --- Item sort (Bruno, Jan 1, 2027): the sort options —
+// Default / Name / Req Lv / Value — over the searched +
+// filtered list, in the collapsed grid and the Expand view
+// alike. A chip row beside the filter chips at first; Bruno
+// then asked for a Sort dropdown in the Class/Build style,
+// right-aligned above the grid, and the Quest Helper's sort
+// was changed to match.
 
-test('item sort: the chip set is Default / Name / Req Lv / Value', () => {
+test('item sort: the option set is Default / Name / Req Lv / Value', () => {
   assert.deepEqual([...ITEM_SORTS], ['Default', 'Name', 'Req Lv', 'Value']);
 });
 
@@ -176,18 +179,58 @@ test('item->monster nav: FinderTab wires droppers to goToMonster like goToItem',
   assert.ok(src.includes('selectedItem?.monsters[i]'), 'dropper rows do not resolve their monster by row index');
 });
 
-test('item sort: FinderTab wires the sort chips into the item list', () => {
+test('item sort: FinderTab wires the sort dropdown into the item list', () => {
   const src = read('../frontend/src/FinderTab.svelte');
   assert.ok(src.includes("let itemSort = $state<string>('Default');"), 'sort state missing or not Default');
   assert.ok(src.includes('sortItems('), 'the item list is not sorted');
   assert.ok(src.includes('itemSort, npcData.value'), 'the sort does not receive the NPC price data');
-  assert.ok(src.includes('{#each ITEM_SORTS as s (s)}'), 'sort chips are not rendered from ITEM_SORTS');
-  assert.ok(src.includes('class="chips sortchips"'), 'sort chips are not in their own chips row');
+  // The dropdown (Bruno, Jan 1, 2027): a select in the
+  // Class/Build style bound to the sort state, its options
+  // rendered from ITEM_SORTS, the chips row gone.
+  assert.ok(src.includes('<select id="itemSortSelect" value={itemSort} onchange={onItemSort}>'),
+    'sort dropdown missing or not wired like the Class/Build selectors');
+  assert.ok(src.includes('{#each ITEM_SORTS as s (s)}<option>{s}</option>{/each}'),
+    'sort options are not rendered from ITEM_SORTS');
+  assert.ok(src.includes('<label for="itemSortSelect">Sort</label>'), 'sort dropdown has no Sort label');
+  assert.ok(!src.includes('sortchips'), 'the sort chips row survives');
   assert.ok(src.includes('itemSort}'), 'expanded grid reset key ignores the sort');
-  // The sort row uses the shared chip classes only — no own
-  // font size (the v1.0.6 uniform button text rule).
-  const smRule = src.match(/\.chip\.sm \{[^}]*\}/)?.[0] ?? '';
-  assert.ok(smRule && !smRule.includes('font-size'), 'sort chips bypass the shared button size');
+  // Right-aligned row directly above the grid: the .sortrow
+  // rule pushes its field to the right edge, and the row
+  // renders after the filter chips, before the grid markup
+  // (which serves both the collapsed and expanded views).
+  const rowRule = src.match(/\.sortrow \{[^}]*\}/)?.[0] ?? '';
+  assert.ok(rowRule.includes('justify-content: flex-end'), 'sort row is not right-aligned');
+  const rowAt = src.indexOf('class="sortrow"');
+  assert.ok(rowAt > src.indexOf('ITEM_FILTERS') && rowAt < src.indexOf('{#if expanded}'),
+    'sort dropdown is not between the filter chips and the grid');
+  // The label uses the shared label size (the Class/Build
+  // rule) — no own text size anywhere on the control.
+  const labelRule = src.match(/\.sortrow label \{[^}]*\}/)?.[0] ?? '';
+  assert.ok(labelRule.includes('font-size: var(--label)'), 'sort label does not use the shared label size');
+});
+
+test('quest sort: QuestsTab wires the matching sort dropdown into the quest list', () => {
+  const src = read('../frontend/src/QuestsTab.svelte');
+  assert.ok(src.includes("let sort = $state<string>('Level');"), 'quest sort state missing or not Level');
+  assert.ok(src.includes('sortQuests('), 'the quest lists are not sorted');
+  // Same control as the Finder's (Bruno, Jan 1, 2027): a
+  // select bound to the sort state, options from QUEST_SORTS,
+  // the chips row gone.
+  assert.ok(src.includes('<select id="questSortSelect" value={sort} onchange={onQuestSort}>'),
+    'quest sort dropdown missing or not wired like the Class/Build selectors');
+  assert.ok(src.includes('{#each QUEST_SORTS as s (s)}<option>{s}</option>{/each}'),
+    'quest sort options are not rendered from QUEST_SORTS');
+  assert.ok(src.includes('<label for="questSortSelect">Sort</label>'), 'quest sort dropdown has no Sort label');
+  assert.ok(!src.includes('sortchips'), 'the quest sort chips row survives');
+  // Right-aligned row directly above the quest list: after
+  // the category chips, before the list markup.
+  const rowRule = src.match(/\.sortrow \{[^}]*\}/)?.[0] ?? '';
+  assert.ok(rowRule.includes('justify-content: flex-end'), 'quest sort row is not right-aligned');
+  const rowAt = src.indexOf('class="sortrow"');
+  assert.ok(rowAt > src.indexOf('class="chips catchips"') && rowAt < src.indexOf("{#if view === 'all'}"),
+    'quest sort dropdown is not between the category chips and the quest list');
+  const labelRule = src.match(/\.sortrow label \{[^}]*\}/)?.[0] ?? '';
+  assert.ok(labelRule.includes('font-size: var(--label)'), 'quest sort label does not use the shared label size');
 });
 
 export type { ItemEntry };

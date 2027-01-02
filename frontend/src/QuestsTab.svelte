@@ -3,21 +3,29 @@
   // the full quest catalog. Status view: sections Recommended
   // now / Upcoming / Missed / Done from quest_sections. All view:
   // every quest in the dataset (questCatalog), nothing hidden for
-  // not being recommended. A search box filters both views. The
-  // selected quest's town map (or its OWN location map for
-  // off-town givers, v0.9.24) sits at the top of Recommended now
-  // (top of the tab when none are recommended), route text above
-  // it when the giver has no pin on the shown map; cards are a
-  // labelled two-column grid (Quest giver | Location, Objective
-  // spanning, Reward | Needs/Next); check-off persists to the
-  // config file and animates into Done (flash, fade, collapse).
-  // Selecting a card or a Victoria town pin swaps the map.
+  // not being recommended. A search box filters both views, a
+  // Sort dropdown in the Class/Build selector style orders them
+  // (sortQuests; a chip row until Bruno asked for the dropdown
+  // to match the Finder's, Jan 1, 2027) and a category chip
+  // row filters them (questCategoryMatch). The selected quest's
+  // town map (or its OWN location map for off-town givers,
+  // v0.9.24) renders directly ABOVE the selected quest's card,
+  // in whichever group or view that card sits (Bruno, Jan 1,
+  // 2027 — it used to sit in a fixed block at the top of the
+  // list); no selected card on screen, no map. Route text sits
+  // above the map when the giver has no pin on the shown map;
+  // cards are a labelled two-column grid (Quest giver |
+  // Location, Objective spanning, Reward | Needs/Next);
+  // check-off persists to the config file and animates into
+  // Done (flash, fade, collapse). Selecting a card or a
+  // Victoria town pin swaps the map.
   import { untrack } from 'svelte';
   import { bump, cfg, questDoneSet, session, setQuestDone, ui } from './state.svelte';
   import type { Build, GuideData, Quest } from './data';
   import {
-    defaultQuestId, matchQuest, questCatalog, questMapPins, questNpcRoute,
-    questProgress, questSections, questTownMap,
+    defaultQuestId, matchQuest, QUEST_CATEGORIES, QUEST_SORTS, questCatalog,
+    questCategoryMatch, questMapPins, questNpcRoute, questProgress,
+    questSections, questTownMap, sortQuests,
   } from './guide';
   import QuestMap from './QuestMap.svelte';
   import Icon from './Icon.svelte';
@@ -86,17 +94,34 @@
   let view = $state<'status' | 'all'>('status');
   let query = $state('');
   let shown = $state(60);
+  let sort = $state<string>('Level');
+  let category = $state<string>('All');
 
-  // A new search or view starts the All list back at one page.
+  // The Sort dropdown follows the Guide shell's Class/Build
+  // selector shape exactly: value + onchange reading the
+  // select, no bind:value.
+  function onQuestSort(e: Event) {
+    sort = (e.currentTarget as HTMLSelectElement).value;
+  }
+
+  // A new search, view or category starts the All list back
+  // at one page.
   $effect(() => {
     void query;
     void view;
+    void category;
     shown = 60;
   });
 
   const shownGroups = $derived(
-    groups.map(g => ({ title: g.title, list: g.list.filter(q => matchQuest(q, query)) })));
-  const catalog = $derived(questCatalog(guide.quests, query));
+    groups.map(g => ({
+      title: g.title,
+      list: sortQuests(
+        g.list.filter(q => matchQuest(q, query) && questCategoryMatch(q, category)), sort),
+    })));
+  const catalog = $derived(
+    sortQuests(
+      questCatalog(guide.quests, query).filter(q => questCategoryMatch(q, category)), sort));
 </script>
 
 {#snippet mapBlock()}
@@ -144,19 +169,39 @@
 <div class="searchrow">
   <input class="grow" placeholder="Search quests" bind:value={query} />
 </div>
+<div class="chips catchips" role="group" aria-label="Quest category">
+  {#each QUEST_CATEGORIES as c (c)}
+    <button class="chip sm" class:on={category === c} onclick={() => (category = c)}>{c}</button>
+  {/each}
+</div>
+<!-- Sort dropdown (Bruno, Jan 1, 2027): the Class/Build
+     selector pattern (small label over a select) in its own
+     right-aligned row, directly above the quest list — the
+     same control the Item Finder uses. -->
+<div class="sortrow">
+  <div class="field">
+    <label for="questSortSelect">Sort</label>
+    <select id="questSortSelect" value={sort} onchange={onQuestSort}>
+      {#each QUEST_SORTS as s (s)}<option>{s}</option>{/each}
+    </select>
+  </div>
+</div>
 {#if view === 'all'}
-  {@render mapBlock()}
-  {#each catalog.slice(0, shown) as q (q.id)}{@render questCard(q)}{/each}
+  {#each catalog.slice(0, shown) as q (q.id)}
+    {#if selected && q.id === selected.id}{@render mapBlock()}{/if}
+    {@render questCard(q)}
+  {/each}
   {#if catalog.length > shown}
     <button class="more" onclick={() => (shown += 60)}>Show more · {catalog.length - shown} left</button>
   {/if}
 {:else}
-  {#if !sections.recommended.length}{@render mapBlock()}{/if}
   {#each shownGroups as group (group.title)}
     {#if group.list.length}
       <h3 class="section">{group.title}</h3>
-      {#if group.title === 'Recommended now'}{@render mapBlock()}{/if}
-      {#each group.list as q (q.id)}{@render questCard(q)}{/each}
+      {#each group.list as q (q.id)}
+        {#if selected && q.id === selected.id}{@render mapBlock()}{/if}
+        {@render questCard(q)}
+      {/each}
     {/if}
   {/each}
 {/if}
@@ -166,6 +211,17 @@
   .modes { display: flex; gap: 6px; justify-content: center; margin: 8px 0; }
   .searchrow { display: flex; margin-bottom: 4px; }
   .searchrow .grow { flex: 1; min-width: 0; }
+  /* Chip rows, same shape as the Finder's (.chips in
+   * FinderTab; the app.css .chip rule governs the buttons). */
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .catchips { margin-top: -2px; }
+  /* Sort dropdown row (Bruno, Jan 1, 2027): right-aligned,
+   * directly above the quest list; the field mirrors the
+   * Guide shell's Class/Build selectors and the Finder's
+   * sort row (the global select rule owns the box itself). */
+  .sortrow { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+  .sortrow .field { display: grid; gap: 3px; }
+  .sortrow label { color: var(--muted); font-size: var(--label); }
   .more {
     display: block; margin: 10px auto 2px; padding: 6px 14px;
     background: transparent; color: var(--muted); cursor: pointer;

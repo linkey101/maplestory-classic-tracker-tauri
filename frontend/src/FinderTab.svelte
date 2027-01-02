@@ -15,10 +15,12 @@
   // Weapons/Gear (v0.9.29), top-8 tiles, NO selected-item title
   // header (v0.9.28), the dropper table with expandable
   // "+N more spots", and the segmented source lines (shop lines
-  // included). No map in Item mode. A sort chip row sits with
-  // the filter chips (Default / Name / Req Lv / Value; Bruno,
-  // Jan 1, 2027) and orders the collapsed and expanded grids
-  // alike. The dropper table's monster cells are buttons:
+  // included). No map in Item mode. The sort (Default / Name /
+  // Req Lv / Value; a chip row until Bruno asked for a dropdown,
+  // Jan 1, 2027) is a select in the Class/Build style, labelled
+  // Sort, right-aligned in its own row directly above the grid,
+  // and orders the collapsed and expanded grids alike. The
+  // dropper table's monster cells are buttons:
   // clicking one opens the monster in Monster mode
   // (goToMonster), the mirror of goToItem.
   //
@@ -31,6 +33,14 @@
   // window growth for the Tauri app — window geometry changes
   // only when Bruno changes it). Mode switches collapse first.
   // Training mode is TrainingMode.svelte.
+  //
+  // Gear hover (Bruno, Jan 1, 2027): hovering an item tile
+  // (collapsed or expanded grid) or a drop cell shows the
+  // detailed stats card as a popup — the shared gearTip
+  // action and the same model the selected item's card
+  // below renders (ItemStatsCard). The popup never
+  // intercepts the pointer, so every click behaviour
+  // (selection, Item -> Monster, drop -> item) is untouched.
   import { assetUrl, iconFile, type Build, type GuideData, type Monster } from './data';
   import {
     finderDropRows, groupDropRows, monsterFilterMatch, monsterNavChip, monsterTableRows,
@@ -46,6 +56,9 @@
   import { cfg, equipStatsData, npcData, session } from './state.svelte';
   import { preloadIcons, prioritizeIcons } from './iconCache';
   import { atlasIconStyle, ensureIconAtlas, type IconAtlas } from './iconAtlas';
+  import { gearTipForEntry, gearTipForName } from './geartip';
+  import { gearTip } from './geartip.svelte';
+  import ItemStatsCard from './ItemStatsCard.svelte';
   import MapView from './MapView.svelte';
   import VirtualList from './VirtualList.svelte';
   import TrainingMode from './TrainingMode.svelte';
@@ -278,6 +291,13 @@
     if (name !== 'Weapons' && name !== 'Gear') itemClassFilter = 'All classes';
   }
 
+  // The Sort dropdown follows the Guide shell's Class/Build
+  // selector shape exactly: value + onchange reading the
+  // select, no bind:value.
+  function onItemSort(e: Event) {
+    itemSort = (e.currentTarget as HTMLSelectElement).value;
+  }
+
   // Selection follows the result list (Python refresh): keep
   // the selection while it survives a filter change in the
   // expanded grid, otherwise show the first match. Membership
@@ -381,11 +401,6 @@
         <button class="chip sm" class:on={itemFilter === f} onclick={() => setItemFilter(f)}>{f}</button>
       {/each}
     </div>
-    <div class="chips sortchips">
-      {#each ITEM_SORTS as s (s)}
-        <button class="chip sm" class:on={itemSort === s} onclick={() => (itemSort = s)}>{s}</button>
-      {/each}
-    </div>
     {#if itemFilter === 'Weapons' || itemFilter === 'Gear'}
       <div class="chips classchips">
         {#each ITEM_CLASS_FILTERS as f (f)}
@@ -393,6 +408,21 @@
         {/each}
       </div>
     {/if}
+  {/if}
+
+  {#if mode === 'item'}
+    <!-- Sort dropdown (Bruno, Jan 1, 2027): the Class/Build
+         selector pattern (small label over a select) in its
+         own right-aligned row, directly above the grid in
+         both the collapsed and expanded views. -->
+    <div class="sortrow">
+      <div class="field">
+        <label for="itemSortSelect">Sort</label>
+        <select id="itemSortSelect" value={itemSort} onchange={onItemSort}>
+          {#each ITEM_SORTS as s (s)}<option>{s}</option>{/each}
+        </select>
+      </div>
+    </div>
   {/if}
 
   {#if expanded}
@@ -406,7 +436,8 @@
             {#each allItems.slice(first, last) as e (e.name)}
               {@const astyle = atlas ? atlasIconStyle(atlas, atlas.url, assetUrl(e.icon), 64) : null}
               <button class="tile xtile" class:on={selectedItem?.name === e.name}
-                onclick={() => { selectedItem = e; expandVL?.scrollToIndex(allItems.indexOf(e)); }}>
+                onclick={() => { selectedItem = e; expandVL?.scrollToIndex(allItems.indexOf(e)); }}
+                use:gearTip={() => gearTipForEntry(e, build)}>
                 {#if astyle}
                   <span class="tileicon" style={astyle}></span>
                 {:else}
@@ -443,7 +474,8 @@
   {:else if mode === 'item'}
     <div class="grid">
       {#each itemTiles as e (e.name)}
-        <button class="tile" class:on={selectedItem?.name === e.name} onclick={() => (selectedItem = e)}>
+        <button class="tile" class:on={selectedItem?.name === e.name} onclick={() => (selectedItem = e)}
+          use:gearTip={() => gearTipForEntry(e, build)}>
           <img src={assetUrl(e.icon)} alt=""
             onerror={(ev) => ((ev.currentTarget as HTMLImageElement).src = assetUrl('item-placeholder.png'))} />
           <strong>{e.name}</strong>
@@ -520,7 +552,8 @@
                   {#snippet row(_r: number, first: number, last: number)}
                     <div class="dropgrid">
                       {#each sub.rows.slice(first, last) as d (d.name)}
-                        <button class="dropcell" onclick={() => goToItem(d.name)}>
+                        <button class="dropcell" onclick={() => goToItem(d.name)}
+                          use:gearTip={() => gearTipForName(d.name, itemIndex, build)}>
                           <img src={assetUrl(d.icon)} alt=""
                             onerror={(ev) => (ev.currentTarget as HTMLImageElement).remove()} />
                           <span>{d.name}</span>
@@ -558,25 +591,7 @@
     {#if tooltip}
       <div class="card statscard">
         <p class="seghead">STATS</p>
-        <p class="ttrow"><span class="ttlabel">Class</span><span class="ttclass">{tooltip.classLabel}</span></p>
-        {#if tooltip.reqLevel != null}
-          <p class="ttrow"><span class="ttlabel">Req Lv</span><span>{tooltip.reqLevel}</span></p>
-        {/if}
-        {#each tooltip.reqStats as r (r.stat)}
-          <p class="ttrow"><span class="ttlabel">Req {r.stat}</span><span>{r.value}</span></p>
-        {/each}
-        {#if tooltip.type}
-          <p class="ttrow"><span class="ttlabel">Type:</span><span>{tooltip.type}</span></p>
-        {/if}
-        {#each tooltip.lines as l, i (i)}
-          <p class="ttrow"><span class="ttlabel">{l.label}:</span><span>{l.value}</span></p>
-        {/each}
-        {#if tooltip.slots != null}
-          <p class="ttrow"><span class="ttlabel">Remaining Enhancements:</span><span>{tooltip.slots}</span></p>
-        {/if}
-        {#each tooltip.notes as n, i (i)}
-          <p class="ttnote">{n}</p>
-        {/each}
+        <ItemStatsCard {tooltip} />
       </div>
     {:else if itemStats}
       <div class="card statscard">
@@ -618,6 +633,13 @@
   .row .grow { flex: 1; min-width: 0; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
   .classchips { margin-top: -2px; }
+  /* Sort dropdown row (Bruno, Jan 1, 2027): right-aligned,
+   * directly above the grid. The field mirrors the Guide
+   * shell's Class/Build selectors (small muted label over the
+   * select, the global select rule owns the box itself). */
+  .sortrow { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+  .sortrow .field { display: grid; gap: 3px; }
+  .sortrow label { color: var(--muted); font-size: var(--label); }
   /* Chips carry the shared button size (v1.0.6): the .sm
    * class no longer shrinks text — it never did own a size,
    * the app.css .chip rule and --btn-font govern all chips. */
@@ -676,15 +698,10 @@
   .extraloc { display: block; margin-top: 3px; }
   .srccard { margin-bottom: 8px; min-height: 12px; }
   .statscard { margin-bottom: 8px; padding: 6px 10px; }
-  /* Tooltip layout (v1.0.5; v1.0.6 spacing + order): rows in
-   * Bruno's order — Class, Req Lv, Type, stat lines,
-   * remaining enhancements. Labels hug their values (v1.0.6:
-   * "move the text close to the other words" — the old
-   * 175 px label column pushed every value far right). */
-  .ttrow { display: flex; gap: 6px; margin: 0 0 2px; align-items: baseline; }
-  .ttlabel { color: var(--muted); flex: none; }
-  .ttclass { color: var(--accent); font-weight: 700; }
-  .ttnote { color: var(--muted); font-size: var(--small); margin: 2px 0 0; }
+  /* The tooltip rows themselves (layout, order, hug-the-value
+   * labels) live in ItemStatsCard.svelte since Jan 1, 2027 —
+   * the one rendering the Finder detail card and the gear
+   * hover popup share. */
   /* Atlas tile icon (v1.0.3): the same 64 px box the <img>
    * path uses; the sheet slice is positioned by the inline
    * style, so mounting the tile is paint-only. */

@@ -236,8 +236,8 @@ test('1.0.3 maps: quest map box size is identical at two widths above the cap', 
   assert.equal(cappedQuestMapWidth(1600), QUEST_MAP_MAX_WIDTH);
   assert.equal(QUEST_MAP_MAX_WIDTH, 700);
   assert.equal(cappedQuestMapWidth(500), 500, 'below the cap the box must follow the container');
-  // Height derives from the capped width through the halved
-  // formula, so it is identical above the cap too.
+  // Height derives from the capped width through the
+  // natural-aspect formula, so it is identical above the cap too.
   assert.equal(
     questMapBoxHeight(cappedQuestMapWidth(900), null),
     questMapBoxHeight(cappedQuestMapWidth(1600), null));

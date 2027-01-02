@@ -157,8 +157,13 @@ test('1.0.5 nav: every drop of every monster resolves to an entry listing that m
 
 test('1.0.5 nav: drop cells are buttons wired to goToItem', () => {
   const src = read('../frontend/src/FinderTab.svelte');
-  assert.ok(src.includes('<button class="dropcell" onclick={() => goToItem(d.name)}>'),
+  // Since the gear hover (Bruno, Jan 1, 2027) the button also
+  // carries the shared gearTip action; the click wiring to
+  // goToItem is unchanged.
+  assert.ok(src.includes('<button class="dropcell" onclick={() => goToItem(d.name)}'),
     'drop cells are not clickable buttons');
+  assert.ok(src.includes('use:gearTip={() => gearTipForName(d.name, itemIndex, build)}'),
+    'drop cells do not carry the gear hover tip');
   assert.ok(src.includes('function goToItem(name: string)'),
     'goToItem is missing');
 });
@@ -282,19 +287,28 @@ test('1.0.5 tooltip: usable classes follow the chip classification data', () => 
 });
 
 test('1.0.6 tooltip: the card renders class, then Req Lv, then type, then stats, then enhancements', () => {
-  const src = read('../frontend/src/FinderTab.svelte');
-  // Search inside the stats-card markup only (the same words
-  // appear in comments above it).
-  const cardAt = src.indexOf('card statscard');
-  const classAt = src.indexOf('ttclass', cardAt);
-  const reqAt = src.indexOf('Req Lv', cardAt);
-  const typeAt = src.indexOf('Type:', cardAt);
-  const linesAt = src.indexOf('tooltip.lines', cardAt);
-  const slotsAt = src.indexOf('Remaining Enhancements', cardAt);
+  // Since the gear hover (Bruno, Jan 1, 2027) the rows live
+  // in the shared ItemStatsCard component — the one rendering
+  // the Finder detail card and the hover popup share — so
+  // the order pin reads that file; the Finder still builds
+  // the model from the selected item + build and mounts the
+  // component inside its stats card.
+  const card = read('../frontend/src/ItemStatsCard.svelte');
+  // Search inside the row markup only (the same words appear
+  // in the component's header comment above it).
+  const cardAt = card.indexOf('<p class="ttrow">');
+  const classAt = card.indexOf('ttclass', cardAt);
+  const reqAt = card.indexOf('Req Lv', cardAt);
+  const typeAt = card.indexOf('Type:', cardAt);
+  const linesAt = card.indexOf('tooltip.lines', cardAt);
+  const slotsAt = card.indexOf('Remaining Enhancements', cardAt);
   assert.ok(classAt > 0 && reqAt > classAt && typeAt > reqAt && linesAt > typeAt && slotsAt > linesAt,
     'tooltip card section order changed');
-  assert.ok(!src.includes('ttclasses') && !src.includes('REQ LEV'),
+  assert.ok(!card.includes('ttclasses') && !card.includes('REQ LEV'),
     'the five-class row or the old REQ LEV label is still rendered');
+  const src = read('../frontend/src/FinderTab.svelte');
   assert.ok(src.includes('buildItemTooltip(selectedItem, build)'),
     'Finder does not build the tooltip from the selected item + build');
+  assert.ok(src.includes('<ItemStatsCard {tooltip} />'),
+    'Finder detail card does not render the shared stats component');
 });
