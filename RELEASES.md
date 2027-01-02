@@ -856,3 +856,40 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.16 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.16; the Actions run
+(53254498813) succeeded end to end on the first attempt,
+all steps green, including Build and sign. This release
+fixes a phantom meso pickup: a reading that missed the
+first digit of the balance (47,335 for 447,335) could be
+accepted, and when the true balance returned, the
+restored amount was credited as earnings — one live
+session gained a phantom 400,000 mesos that way. The
+tracker now recognises that pattern and refuses it as a
+misread, a drop restored within a minute re-baselines
+instead of crediting, and large jumps credit only up to
+what the pickup feed could plausibly have delivered
+until the higher balance sustains. The workflow read
+these notes from `release-notes/v1.0.16.json`; they are
+mirrored here as the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.16 fixes a meso misread: if the reader missed the first digit of your balance, the tracker could treat the dip and the return as a huge pickup. It now spots that pattern and refuses it, and a balance that dips and comes back no longer counts as earnings.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.16**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP and mesos per hour, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, every quest with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.16:**
+
+- **A balance misread can no longer fake a huge pickup.** If the reader missed the first digit of your meso balance, the balance seemed to plunge and then return, and the return was counted as earnings — one live session gained a phantom 400,000 mesos that way. The tracker now recognises that pattern, a reading equal to your balance with its leading digits stripped, and refuses it as a misread.
+- **Dips that come back are no longer earnings.** A balance drop that is restored within a minute now simply resets the starting point, and a large jump only counts once the higher balance has held for a few seconds and fits what the pickup feed could plausibly have delivered.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

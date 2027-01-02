@@ -1626,3 +1626,61 @@ Two verified batches since v1.0.14, shipped together:
   feed-reader bundling decision, CNN panel-font
   training, corpus growth toward the 500+ frame
   certification target.
+
+## Release v1.0.16 (Jan 1, 2027) — phantom meso fix
+
+One verified batch since v1.0.15:
+
+- Phantom meso fix: a leading-digit-miss read (a
+  candidate equal to the confirmed balance with its
+  leading digits stripped, e.g. 47,335 for 447,335)
+  is now refused outright as a misread on every path
+  (sole exception: a pending shop/trade re-baseline
+  with a sustained sighting span); reversal pairs (a
+  feed-implausible drop restored within 60 s)
+  re-baseline instead of crediting; positive
+  inventory jumps credit immediately only up to
+  feed-window + 2,500, with the excess held until
+  the higher balance sustains ~5 s; meso_note now
+  truthfully reports how a read resolved, including
+  "rejected: looks like a missed leading digit of
+  N". The live Bruno sequence replays with
+  picked_up pinned at its honest figure and no
+  phantom credit; the v1.0.15 spend fixtures stay
+  green. Record: bench/phantom-meso-2027-01-01.md.
+
+- Version bumped 1.0.15 → 1.0.16 in all four manifests.
+- Release notes written to release-notes/v1.0.16.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test
+  256/256, tsc clean, stress ok (0 failures),
+  tracker-core cargo 141 passing
+  (121 lib + 6 + 5 + 9).
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 10 files landed as commit
+  7986bc64fd1c49d78581eca4ceef4dec8000ab61, every
+  pushed path sha-verified. models/ and the generated
+  CNN datasets (scripts/cnn/data, scripts/cnn/sprites)
+  were held out of the push and restored afterwards,
+  as in prior cycles.
+- Tag: annotated tag tauri-v1.0.16 (tag object
+  3e1bcc9ad43bf3f8fdcd1ffe4909c28b5fae561f) on the
+  release commit, created via the Git Data API.
+- Actions run 53254498813 succeeded end to end on the
+  first attempt, every step green, including Build
+  and sign:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53254498813
+- Release verified: v1.0.16, title "MapleStory Classic
+  Tracker v1.0.16" (no "(Tauri)"), assets latest.json
+  (1,058 B) + MapleStory.Classic.Tracker_1.0.16_x64-setup.exe
+  (7,834,288 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the
+  1.0.16 manifest with a non-empty signature (464
+  chars), and its installer URL (dotted GitHub-stored
+  name) returns HTTP 200 with the matching content
+  length (7,834,288; Range requests return 206).
+- Open items carried forward, unchanged: PP-OCR
+  feed-reader bundling decision, CNN panel-font
+  training, corpus growth toward the 500+ frame
+  certification target.
