@@ -105,6 +105,16 @@
     ? Math.max(0, previewReq - preview.exp) : stats.remaining);
   const idleGained = $derived(preview ? (preview.gained_exp ?? 0) : stats.gained);
   const idleMesos = $derived(preview ? (preview.pickup_mesos ?? 0) : stats.mesos);
+  // Rate cards (Bruno, Jan 1, 2027): EXP/hr and Mesos/hr
+  // get their own cards — the session rate big, the 5m/15m
+  // rates beneath — instead of riding as small subtext on
+  // the EXP gained / Mesos picked up cards.
+  const idleExpHr = $derived(preview ? (preview.exp_per_hour ?? 0) : stats.expPerHour);
+  const idleExpHr5 = $derived(preview ? (preview.rates5?.exp ?? 0) : stats.expPerHour5);
+  const idleExpHr15 = $derived(preview ? (preview.rates15?.exp ?? 0) : stats.expPerHour15);
+  const idleMesoHr = $derived(preview ? (preview.meso_per_hour ?? 0) : stats.mesosPerHour);
+  const idleMesoHr5 = $derived(preview ? (preview.rates5?.meso ?? 0) : stats.mesosPerHour5);
+  const idleMesoHr15 = $derived(preview ? (preview.rates15?.meso ?? 0) : stats.mesosPerHour15);
 
   // ---- session chart: drawn by SessionChart (canvas,
   // fixed-cadence sampling, spline smoothing, glide-in
@@ -179,12 +189,14 @@
         <div class="remain">{liveRemaining === null ? '—' : `${fmt(liveRemaining)} to level`}</div></div>
       <div class="muted">{livePct !== null ? `${livePct.toFixed(2)}% of ${fmt(liveReq)}` : ''}{liveEta !== null ? ` · ~${liveEta.toFixed(1)} hr at rolling rate` : ''}</div></div>
     <div class="card"><label>EXP gained</label><div class="big">{fmt(live.gained_exp)}
-        {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div>
-      <div class="muted">{fmt(live.exp_per_hour)} / hr · 5m {fmt(live.rates5.exp)} · 15m {fmt(live.rates15.exp)}</div></div>
+        {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div></div>
+    <div class="card"><label>EXP/hr</label><div class="big">{fmt(live.exp_per_hour)}</div>
+      <div class="muted">5m {fmt(live.rates5.exp)} · 15m {fmt(live.rates15.exp)}</div></div>
     <div class="card"><label>Mesos picked up</label><div class="big">{fmt(live.pickup_mesos)}
         {#if gainTick('meso')}<span class="tick" class:dim={gainTick('meso')?.dim}>{gainTick('meso')?.text}</span>{/if}</div>
-      <div class="muted">{fmt(live.meso_per_hour)} / hr · {fmt(live.inventory_mesos_gained)} banked</div>
       {#if live.inventory_mesos != null}<div class="muted">Inventory {fmt(live.inventory_mesos)} mesos</div>{/if}</div>
+    <div class="card"><label>Mesos/hr</label><div class="big">{fmt(live.meso_per_hour)}</div>
+      <div class="muted">5m {fmt(live.rates5.meso)} · 15m {fmt(live.rates15.meso)}</div></div>
     <div class="card wide"><label>Session time</label>
       <div class="big">{fmtDuration(live.active_seconds * 1000)}</div>
       <div class="muted">{live.map ?? ''}</div></div>
@@ -200,14 +212,14 @@
       <div class="muted">{idlePct !== null ? `${idlePct.toFixed(2)}% of ${fmt(idleReq)}` : ''}{preview?.exp != null ? '' : (stats.etaHours === null ? '' :
         ` · ~${stats.etaHours.toFixed(1)} hr at current rate`)}</div></div>
     <div class="card"><label>EXP gained</label><div class="big">{fmt(idleGained)}
-        {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div>
-      <div class="muted">{#if preview}{fmt(preview.exp_per_hour ?? 0)} / hr · 5m {fmt(preview.rates5?.exp ?? 0)} · 15m {fmt(preview.rates15?.exp ?? 0)}
-        {:else}{fmt(stats.expPerHour)} / hr · 5m {fmt(stats.expPerHour5)} · 15m {fmt(stats.expPerHour15)}{/if}</div></div>
+        {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div></div>
+    <div class="card"><label>EXP/hr</label><div class="big">{fmt(idleExpHr)}</div>
+      <div class="muted">5m {fmt(idleExpHr5)} · 15m {fmt(idleExpHr15)}</div></div>
     <div class="card"><label>Mesos picked up</label><div class="big">{fmt(idleMesos)}
         {#if gainTick('meso')}<span class="tick" class:dim={gainTick('meso')?.dim}>{gainTick('meso')?.text}</span>{/if}</div>
-      <div class="muted">{#if preview}{fmt(preview.meso_per_hour ?? 0)} / hr · {fmt(preview.inventory_mesos_gained ?? 0)} banked
-        {:else}{fmt(stats.mesosPerHour)} / hr · 5m {fmt(stats.mesosPerHour5)} · 15m {fmt(stats.mesosPerHour15)}{/if}</div>
       {#if preview?.inventory_mesos != null}<div class="muted">Inventory {fmt(preview.inventory_mesos)} mesos</div>{/if}</div>
+    <div class="card"><label>Mesos/hr</label><div class="big">{fmt(idleMesoHr)}</div>
+      <div class="muted">5m {fmt(idleMesoHr5)} · 15m {fmt(idleMesoHr15)}</div></div>
     <div class="card wide"><label>Session</label><div class="big">{fmtDuration(stats.elapsedMs)}</div>
       <div class="muted">{preview?.map ?? ''}</div></div>
   </div>

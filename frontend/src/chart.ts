@@ -11,12 +11,19 @@
 export type ChartSample = [number, number, number];
 
 /** A resampled, draw-ready frame: one value per slot, per
- *  series, plus the shared scale (the old chart's one-ymax
- *  rule for both series). */
+ *  series, plus EACH series' own scale. The scales used to
+ *  be shared (one ymax for both), which pressed the smaller
+ *  series flat along the floor whenever the two diverged —
+ *  Bruno's screenshot, Jan 1, 2027: Mesos/hr spiked into the
+ *  millions and the EXP/hr line vanished into the baseline.
+ *  Each series now scales to its own maximum; the legend
+ *  carries each series' current value in its colour so the
+ *  two scales stay readable without axis clutter. */
 export interface ChartFrame {
   exp: number[];
   meso: number[];
-  ymax: number;
+  expMax: number;
+  mesoMax: number;
 }
 
 /** Sample cadence: a new chart sample at most every 3 s of
@@ -91,7 +98,9 @@ export class ChartSampler {
  * stretches across the box like the old chart did; once the
  * session outgrows the window the window rolls). Values hold
  * flat outside the sampled range and lerp between samples.
- * ymax is shared across both series, as before.
+ * Each series reports its OWN maximum (expMax / mesoMax) —
+ * the two scales are independent, so neither line can be
+ * flattened by the other series' spike.
  */
 export function resampleSeries(
   samples: Array<readonly number[]>,
@@ -102,7 +111,7 @@ export function resampleSeries(
   const exp = new Array<number>(slots).fill(0);
   const meso = new Array<number>(slots).fill(0);
   const clean = (samples || []).filter(s => s.length >= 3 && Number.isFinite(s[0]));
-  if (!clean.length) return { exp, meso, ymax: 1 };
+  if (!clean.length) return { exp, meso, expMax: 1, mesoMax: 1 };
   const end = Number.isFinite(endS) ? endS : clean[clean.length - 1][0];
   const start = Math.max(clean[0][0], end - windowS);
   const span = Math.max(1, end - start);
@@ -122,15 +131,15 @@ export function resampleSeries(
     const f = (t - a[0]) / dt;
     return cleanRate(a[index]) + (cleanRate(b[index]) - cleanRate(a[index])) * f;
   };
-  let ymax = 0;
+  let expMax = 0, mesoMax = 0;
   for (let i = 0; i < slots; i++) {
     const t = start + (span * i) / (slots - 1);
     const e = valueAt(1, t), m = valueAt(2, t);
     exp[i] = e; meso[i] = m;
-    if (e > ymax) ymax = e;
-    if (m > ymax) ymax = m;
+    if (e > expMax) expMax = e;
+    if (m > mesoMax) mesoMax = m;
   }
-  return { exp, meso, ymax: ymax || 1 };
+  return { exp, meso, expMax: expMax || 1, mesoMax: mesoMax || 1 };
 }
 
 export interface BezierSeg {
@@ -170,8 +179,14 @@ export function easeOutCubic(t: number): number {
 }
 
 /** Index-aligned lerp between two resampled frames (slots are
- *  fixed-count, so exp[i]/meso[i] always mean the same x). */
+ *  fixed-count, so exp[i]/meso[i] always mean the same x).
+ *  Each series' scale lerps with its own series, so a rescale
+ *  breathes per-series instead of dragging both lines. */
 export function lerpFrame(a: ChartFrame, b: ChartFrame, t: number): ChartFrame {
   const mix = (x: number[], y: number[]) => x.map((v, i) => v + ((y[i] ?? v) - v) * t);
-  return { exp: mix(a.exp, b.exp), meso: mix(a.meso, b.meso), ymax: a.ymax + (b.ymax - a.ymax) * t };
+  return {
+    exp: mix(a.exp, b.exp), meso: mix(a.meso, b.meso),
+    expMax: a.expMax + (b.expMax - a.expMax) * t,
+    mesoMax: a.mesoMax + (b.mesoMax - a.mesoMax) * t,
+  };
 }

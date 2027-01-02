@@ -1375,6 +1375,7 @@ impl LiveEngine {
         if meso_excluded {
             self.meso_tracker.update(None, true, now);
         }
+        let mut meso_ceiling_bound = false;
         if let Some(value) = meso_value {
             // Exact-grade panel reads confirm on a single
             // ledger-consistent sighting; everything else
@@ -1390,9 +1391,10 @@ impl LiveEngine {
             if accepted && self.meso_tracker.last.is_some() {
                 self.picked_at_meso_read = Some(self.meso_picked_up());
                 // The ledger hears EVERY accepted reading,
-                // not only changes: a held (feed-implausible)
-                // excess reconciles there once the higher
-                // balance has sustained, which only
+                // not only changes: the endpoint total is
+                // recomputed there from the settled balance
+                // each time, and pending spends confirm or
+                // resolve on repeat readings, which only
                 // unchanged-anchor calls can observe.
                 if let Some(last) = self.meso_tracker.last {
                     let anchor = self.meso_ledger.on_anchor(
@@ -1401,6 +1403,7 @@ impl LiveEngine {
                         self.meso_tracker.excluded_reads,
                         now,
                     );
+                    meso_ceiling_bound = anchor.ceiling_bound;
                     if anchor.rate_correction != 0 {
                         self.rate_window
                             .add(now, 0.0, anchor.rate_correction as f64);
@@ -1418,6 +1421,7 @@ impl LiveEngine {
             meso_excluded,
             meso_exact,
             outcome.meso_accepted,
+            meso_ceiling_bound,
         );
     }
 
@@ -1433,6 +1437,7 @@ impl LiveEngine {
         excluded: bool,
         exact: bool,
         accepted: bool,
+        ceiling_bound: bool,
     ) -> String {
         if !self.settings.auto_meso {
             return "auto meso off".to_string();
@@ -1448,7 +1453,7 @@ impl LiveEngine {
                 // misreported as a single exact sighting
                 // (the Jan 1, 2027 phantom's note did
                 // exactly that).
-                match self.meso_tracker.accept_kind() {
+                let mut note = match self.meso_tracker.accept_kind() {
                     MesoAcceptKind::SingleExact => {
                         format!("accepted {v} on one exact-grade sighting")
                     }
@@ -1462,9 +1467,23 @@ impl LiveEngine {
                         format!("accepted {v} on one exact-grade sighting")
                     }
                     _ => format!("accepted {v}"),
+                };
+                if ceiling_bound {
+                    // The endpoint ceiling bound on this
+                    // anchor: the picked-up total was pulled
+                    // down to what the inventory endpoints
+                    // support (spec item 7 — one look at the
+                    // next incident).
+                    note.push_str("; held at the inventory-supported total");
                 }
+                note
             }
             Some(v) => {
+                if self.meso_tracker.panel_unreadable() {
+                    return format!(
+                        "rejected: panel readings are flip-flopping between incompatible values - waiting for a consistent read; read {v} unconfirmed"
+                    );
+                }
                 if let Some((pending, count, miss)) =
                     self.meso_tracker.suspect_pending()
                 {
@@ -1475,8 +1494,14 @@ impl LiveEngine {
                         );
                     }
                     if pending == v {
+                        if self.meso_tracker.rebaseline_pending() {
+                            return format!(
+                                "awaiting sustained repeats of {pending} (seen {count}x); read {v} unconfirmed"
+                            );
+                        }
+                        let confirmed = self.meso_tracker.last.unwrap_or(0);
                         return format!(
-                            "awaiting sustained repeats of {pending} (seen {count}x); read {v} unconfirmed"
+                            "rejected: {v} is wildly out of line with the confirmed balance {confirmed} - repeat sightings alone cannot confirm it; read {v} unconfirmed (suspect seen {count}x)"
                         );
                     }
                 }
@@ -2796,7 +2821,12 @@ mod tests {
         assert_eq!(engine.meso_picked_up(), 1_559);
         assert_meso_healthy(&engine, &mut peak);
         // The spend: one exact sighting of 440,906 confirms
-        // it; the baseline moves with it.
+        // it at the tracker; the baseline moves with it. In
+        // the endpoint ledger the drop is a PENDING spend
+        // until the lower balance sustains (readings
+        // spanning 5 s) — picked_up is undisturbed either
+        // way, because the settled balance carries the drop
+        // implicitly.
         drive_meso(&mut engine, Vec::new(), exact(440_906), 6.0, &mut outcome);
         assert_eq!(
             engine.meso_tracker.last,
@@ -2805,11 +2835,22 @@ mod tests {
         );
         assert_eq!(engine.meso_picked_up(), 1_559, "the spend never counts");
         assert_eq!(engine.meso_tracker.gained(), 0, "a spend is not negative gain");
+        assert_eq!(engine.meso_ledger.confirmed_spends(), 0, "the spend is still pending");
+        assert_meso_healthy(&engine, &mut peak);
+        // The lower balance sustains: two more readings
+        // spanning 5 s confirm the spend in the ledger
+        // (feed-implied 16,652), and the derived figure
+        // does not move — the confirmation only names what
+        // the endpoints already said.
+        drive_meso(&mut engine, Vec::new(), exact(440_906), 8.0, &mut outcome);
+        drive_meso(&mut engine, Vec::new(), exact(440_906), 11.0, &mut outcome);
+        assert_eq!(engine.meso_ledger.confirmed_spends(), 16_652);
+        assert_eq!(engine.meso_picked_up(), 1_559, "confirmation is continuous");
         assert_meso_healthy(&engine, &mut peak);
         // Farming resumes: 442,003 confirms on one sighting;
-        // the delta (1,097) covers the gains since the spend,
-        // credited once.
-        drive_meso(&mut engine, Vec::new(), exact(442_003), 7.0, &mut outcome);
+        // the endpoint delta (1,097) covers the gains since
+        // the spend, credited once.
+        drive_meso(&mut engine, Vec::new(), exact(442_003), 12.0, &mut outcome);
         assert_eq!(engine.meso_tracker.last, Some(442_003));
         assert_eq!(engine.meso_picked_up(), 1_559 + 1_097);
         assert_eq!(engine.meso_tracker.gained(), 1_097);
@@ -2955,6 +2996,126 @@ mod tests {
                 .iter()
                 .all(|d| d.delta.abs() < 400_000),
             "discrepancies: {:?}",
+            outcome.meso_discrepancies
+        );
+    }
+
+    #[test]
+    fn meso_garbage_storm_never_exceeds_the_endpoint_ceiling() {
+        // Bruno's Jan 1, 2027 v1.0.16 live incident, replayed
+        // from his diagnostics log: confirmed balance
+        // ~450,786; a garbage panel read of 228 confirmed
+        // "after repeat sightings" (it is NOT a leading-digit
+        // miss of 450,786, so the v1.0.16 refusal missed it);
+        // a -450,558 "spend" re-baselined the tracker to 228;
+        // reads flip-flopped 228 -> 10,001 -> 228; when the
+        // true 451,029 landed, the +450,801 delta credited
+        // and the feed cap's sustain-release released ~448k
+        // more. The session ended at picked_up 905,229
+        // against a balance of 452,292 and a feed total of
+        // 779. Bruno, verbatim: "it shouldnt be saying I
+        // picked up 905229 mesos when It sees I only have
+        // 452292 mesos in my inventory".
+        //
+        // Under endpoint accounting the invariant is
+        // structural: picked_up <= (confirmed balance -
+        // session start balance) + confirmed spends, with
+        // the feed allowed to lead only provisionally
+        // between confirmed readings. This replay asserts
+        // the concrete figure after EVERY step.
+        let mut engine = LiveEngine::default();
+        let mut outcome = PollOutcome::default();
+        let exact = |v: i64| (Some(v), String::new(), false, true);
+        let tiered = |v: i64| (Some(v), String::new(), false, false);
+        // Session start: the first confirmed reading
+        // anchors the start balance.
+        drive_meso(&mut engine, Vec::new(), exact(450_786), 0.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 0);
+        assert_eq!(engine.meso_ledger.start_balance(), Some(450_786));
+        // Honest feed pickups lead provisionally.
+        drive_meso(
+            &mut engine,
+            vec![meso_event(120), meso_event(80)],
+            no_meso(),
+            1.0,
+            &mut outcome,
+        );
+        assert_eq!(engine.meso_picked_up(), 200);
+        // The garbage storm: 228 on both paths, repeatedly.
+        // Deterministic garbage repeats identically — the
+        // old tiers confirmed it on the 8th sighting. Now
+        // every sighting is refused as a wild swing.
+        for i in 0..8 {
+            let now = 2.0 + i as f64 * 2.0;
+            drive_meso(&mut engine, Vec::new(), exact(228), now, &mut outcome);
+            assert!(!outcome.meso_accepted, "exact 228 confirmed at {now}");
+            assert!(
+                outcome.meso_note.contains("wildly out of line"),
+                "note at {now}: {}",
+                outcome.meso_note
+            );
+            drive_meso(&mut engine, Vec::new(), tiered(228), now + 1.0, &mut outcome);
+            assert!(!outcome.meso_accepted, "tiered 228 confirmed at {now}");
+            assert_eq!(engine.meso_tracker.last, Some(450_786));
+            assert_eq!(engine.meso_picked_up(), 200);
+            assert_eq!(engine.meso_tracker.gained(), 0);
+        }
+        // The flip-flop: a second incompatible garbage
+        // value appears, then the first one again. The
+        // panel is marked unreadable; still nothing
+        // confirms, and no spend is recorded.
+        drive_meso(&mut engine, Vec::new(), exact(10_001), 42.0, &mut outcome);
+        assert!(!outcome.meso_accepted);
+        assert!(engine.meso_tracker.panel_unreadable());
+        assert!(
+            outcome.meso_note.contains("flip-flopping"),
+            "note: {}",
+            outcome.meso_note
+        );
+        drive_meso(&mut engine, Vec::new(), tiered(228), 44.0, &mut outcome);
+        assert!(!outcome.meso_accepted);
+        assert_eq!(engine.meso_tracker.last, Some(450_786));
+        assert_eq!(engine.meso_picked_up(), 200);
+        assert_eq!(engine.meso_ledger.confirmed_spends(), 0);
+        // A panel-not-found stretch; the feed keeps
+        // crediting small honest pickups (provisional).
+        drive_meso(&mut engine, vec![meso_event(100)], no_meso(), 50.0, &mut outcome);
+        drive_meso(&mut engine, vec![meso_event(82)], no_meso(), 60.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 382);
+        // The true balance returns. The endpoint figure is
+        // 451,029 - 450,786 = 243: the provisional feed
+        // lead (382) reconciles DOWN to it, the ceiling
+        // binds, and the note says so.
+        drive_meso(&mut engine, Vec::new(), exact(451_029), 101.0, &mut outcome);
+        assert!(outcome.meso_accepted);
+        assert!(!engine.meso_tracker.panel_unreadable());
+        assert_eq!(engine.meso_picked_up(), 243);
+        assert!(
+            outcome.meso_note.contains("held at the inventory-supported total"),
+            "note: {}",
+            outcome.meso_note
+        );
+        // Small true gains to the session's end balance,
+        // feed total 779 in all. picked_up ends at the
+        // honest derived figure: 452,292 - 450,786 = 1,506,
+        // with zero confirmed spends — not 905,229.
+        drive_meso(&mut engine, vec![meso_event(50)], no_meso(), 103.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 293);
+        drive_meso(&mut engine, Vec::new(), exact(451_500), 106.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 714);
+        drive_meso(&mut engine, vec![meso_event(200)], no_meso(), 110.0, &mut outcome);
+        drive_meso(&mut engine, vec![meso_event(147)], no_meso(), 115.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 1_061);
+        drive_meso(&mut engine, Vec::new(), exact(452_292), 121.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 1_506);
+        assert_eq!(engine.meso_ledger.confirmed_spends(), 0);
+        assert_eq!(engine.meso_ledger.derived(), 1_506);
+        assert!(
+            outcome
+                .meso_discrepancies
+                .iter()
+                .all(|d| d.delta.abs() <= 1_000),
+            "no phantom swing was ever logged: {:?}",
             outcome.meso_discrepancies
         );
     }

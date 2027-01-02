@@ -211,7 +211,9 @@ export async function runStress(): Promise<StressResult> {
   search!.value = 'slime';
   search!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(60);
-  check(text().includes('Slime · Lv 6 · 12 EXP'), 'finder: Slime detail missing');
+  check(body()?.querySelector('.table-card .mcell strong')?.textContent === 'Slime',
+    'finder: Slime detail missing');
+  check(!body()?.querySelector('.detail-head'), 'finder: detail-head banner still rendered');
   check(text().includes('Drops · 19'), 'finder: Slime drops heading wrong');
   check(text().includes('ETC ·'), 'finder: drops accordion ETC section missing');
   check(text().includes('Squishy Liquid'), 'finder: ETC drops not open by default');
@@ -370,7 +372,8 @@ export async function runStress(): Promise<StressResult> {
   monsterSearch!.value = 'slime';
   monsterSearch!.dispatchEvent(new Event('input', { bubbles: true }));
   await sleep(60);
-  check(text().includes('Slime · Lv 6 · 12 EXP'), 'drop nav: Slime not selected');
+  check(body()?.querySelector('.table-card .mcell strong')?.textContent === 'Slime',
+    'drop nav: Slime not selected');
   let shirtBtn = [...body()?.querySelectorAll<HTMLButtonElement>('.dropcell') ?? []]
     .find(b => (b.textContent ?? '').includes('Blue Training Shirt'));
   if (!shirtBtn) {
@@ -410,7 +413,8 @@ export async function runStress(): Promise<StressResult> {
   mobBtn?.click();
   await waitFor(() => !!body()?.querySelector('input[placeholder="Search monsters"]'),
     'item->monster: click did not switch to Monster mode');
-  check(text().includes('Slime · Lv 6 · 12 EXP'), 'item->monster: Slime detail not shown after navigation');
+  check(body()?.querySelector('.table-card .mcell strong')?.textContent === 'Slime',
+    'item->monster: Slime detail not shown after navigation');
   await waitFor(() => xTiles().some(t => (t.textContent ?? '').includes('Slime')
     && t.classList.contains('on')), 'item->monster: expanded grid did not land on Slime');
   expandBtn()?.click();
@@ -665,6 +669,19 @@ export async function runStress(): Promise<StressResult> {
       + (countingMesoCard?.textContent ?? '').slice(0, 120));
   check(cardByLabel('Session').includes('00:00:00'),
     'preview counting: the session clock must stay at zero in preview, got: ' + cardByLabel('Session').slice(0, 120));
+  // Rate cards (Bruno, Jan 1, 2027): EXP/hr and Mesos/hr
+  // stand as their own cards — the session rate big, the
+  // 5m/15m rates beneath — and the totals cards no longer
+  // carry "/ hr" sub-lines or the banked figure.
+  check(cardByLabel('EXP/hr').includes('23,120') && cardByLabel('EXP/hr').includes('5m 20,000')
+    && cardByLabel('EXP/hr').includes('15m 23,120'),
+    'rate cards: preview EXP/hr card does not carry the session + 5m/15m rates, got: ' + cardByLabel('EXP/hr').slice(0, 120));
+  check(cardByLabel('Mesos/hr').includes('14,880') && cardByLabel('Mesos/hr').includes('5m 12,000'),
+    'rate cards: preview Mesos/hr card does not carry the session + 5m rates, got: ' + cardByLabel('Mesos/hr').slice(0, 120));
+  check(!cardByLabel('EXP gained').includes('/ hr'),
+    'rate cards: EXP gained card still carries a "/ hr" sub-line, got: ' + cardByLabel('EXP gained').slice(0, 120));
+  check(!cardByLabel('Mesos picked up').includes('banked'),
+    'rate cards: Mesos picked up card still carries the banked figure');
   check(cardByLabel('Kills') === '' && cardByLabel('Drops') === '',
     'removal: the tracker column grew a Kills or Drops card back');
   check(allText().includes('preview · counting'),
@@ -744,6 +761,12 @@ export async function runStress(): Promise<StressResult> {
     'start path: merged EXP card lacks the remaining EXP beside the bar, got: ' + cardByLabel('Current EXP').slice(0, 160));
   check(cardByLabel('Mesos picked up').includes('Inventory 4,988 mesos'),
     'start path: live mesos card lacks the labelled inventory line');
+  check(cardByLabel('EXP/hr').includes('23,120'),
+    'rate cards: live EXP/hr card does not show the session rate, got: ' + cardByLabel('EXP/hr').slice(0, 120));
+  check(cardByLabel('Mesos/hr').includes('14,880'),
+    'rate cards: live Mesos/hr card does not show the session rate, got: ' + cardByLabel('Mesos/hr').slice(0, 120));
+  check(!cardByLabel('EXP gained').includes('/ hr') && !cardByLabel('Mesos picked up').includes('banked'),
+    'rate cards: live totals cards still carry rate sub-lines or the banked figure');
   ui.liveOn = false;
   ui.liveSnapshot = null;
 

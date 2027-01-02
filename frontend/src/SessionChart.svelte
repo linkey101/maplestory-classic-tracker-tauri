@@ -6,8 +6,12 @@
   // arrive), the series is resampled onto fixed slots over a
   // rolling 15-minute window, drawn as a clamped Catmull-Rom
   // spline with an area fill under EXP/hr, and each new sample
-  // glides in over 450 ms of rAF easing (line + shared scale
-  // together) before settling — no perpetual motion. Display
+  // glides in over 450 ms of rAF easing (lines + their own
+  // scales together) before settling — no perpetual motion.
+  // Each series scales to its OWN maximum (Jan 1, 2027: a
+  // Mesos/hr spike used to press the EXP/hr line flat under
+  // the old shared scale); the legend carries each series'
+  // current value in its colour as the scale cue. Display
   // state lives in plain objects and is painted straight to
   // the canvas (the QuestMap rule), so a chart tick never
   // re-renders the tracker column. The rates' meaning is
@@ -17,11 +21,18 @@
     ChartSampler, catmullRomSegments, easeOutCubic, lerpFrame, resampleSeries,
     CHART_ANIM_MS, type ChartFrame,
   } from './chart';
+  import { fmt } from './core';
   import { session, ui } from './state.svelte';
 
   const sampler = new ChartSampler();
   let canvasEl: HTMLCanvasElement | undefined = $state();
   let hasData = $state(false);
+  // Legend scale cues: each series' current value (the
+  // newest sample), shown in the series colour — with two
+  // independent scales this is what makes each line's height
+  // readable without axis labels.
+  let legendExp = $state(0);
+  let legendMeso = $state(0);
 
   // ---- display state (plain, painted imperatively)
   let disp: ChartFrame | null = null;
@@ -58,6 +69,8 @@
       disp = null; anim = null;
       cancelAnimationFrame(raf);
     }
+    const newest = sampler.samples[sampler.samples.length - 1];
+    if (newest) { legendExp = newest[1]; legendMeso = newest[2]; }
     hasData = sampler.samples.length >= 2;
   });
 
@@ -133,9 +146,12 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const w = cssW, h = cssH;
-    const pts = (vals: number[]) => vals.map((v, i) => [
+    // Per-series mapping: each line is scaled by its OWN
+    // maximum, so a spike in one series can never flatten
+    // the other against the floor.
+    const pts = (vals: number[], max: number) => vals.map((v, i) => [
       PAD + (i / (vals.length - 1)) * (w - 2 * PAD),
-      h - PAD - (v / disp!.ymax) * (h - 2 * PAD),
+      h - PAD - (v / max) * (h - 2 * PAD),
     ] as [number, number]);
     const trace = (points: Array<[number, number]>) => {
       ctx.beginPath();
@@ -150,10 +166,10 @@
     ctx.lineWidth = 2;
     // Mesos first (muted, underneath), then the EXP area
     // fill, then the EXP line on top.
-    trace(pts(disp.meso));
+    trace(pts(disp.meso, disp.mesoMax));
     ctx.strokeStyle = colours.muted;
     ctx.stroke();
-    const expPts = pts(disp.exp);
+    const expPts = pts(disp.exp, disp.expMax);
     trace(expPts);
     ctx.lineTo(expPts[expPts.length - 1][0], h - PAD);
     ctx.lineTo(expPts[0][0], h - PAD);
@@ -171,7 +187,7 @@
 
 {#if hasData}
   <canvas bind:this={canvasEl} class="chart" aria-label="Session rates chart"></canvas>
-  <div class="muted legend"><span class="sw exp"></span>EXP/hr <span class="sw meso"></span>Mesos/hr</div>
+  <div class="muted legend"><span class="sw exp"></span>EXP/hr <span class="val exp">{fmt(legendExp)}</span> <span class="sw meso"></span>Mesos/hr <span class="val meso">{fmt(legendMeso)}</span></div>
 {:else}
   <div class="muted chart-empty">Grind a few minutes for the session chart</div>
 {/if}
@@ -183,4 +199,8 @@
   .legend .sw { width: 10px; height: 3px; display: inline-block; }
   .legend .sw.exp { background: var(--accent); }
   .legend .sw.meso { background: var(--muted); }
+  /* Each series' current value rides in its own colour: the
+   * scale cue for the dual-scale chart. */
+  .legend .val.exp { color: var(--accent); }
+  .legend .val.meso { color: var(--muted); }
 </style>

@@ -1160,6 +1160,28 @@ pub fn is_leading_digit_miss(candidate: i64, confirmed: i64) -> bool {
 /// tiers.
 pub const SUSPECT_MIN_SIGHTINGS: u32 = 8;
 pub const SUSPECT_MIN_SPAN_SECS: f64 = 20.0;
+
+/// A swing wildly inconsistent with the confirmed
+/// balance: more than half the balance in either
+/// direction, and at least REVERSAL_MIN_MAGNITUDE in
+/// absolute terms (small balances swing proportionally
+/// in ordinary play; a 600-meso spend on a 1,000 balance
+/// is not wild). The Jan 1, 2027 v1.0.16 incident: a
+/// garbage panel read of 228 against a confirmed
+/// ~450,786 — a 99.95% drop — confirmed "after repeat
+/// sightings" because the garbage was deterministic and
+/// repeated identically. Wild candidates therefore never
+/// confirm on repeat sightings alone: without a
+/// shop/trade context they are refused outright, and
+/// with one they take the guarded suspect sustain path,
+/// exactly like the leading-digit-miss signature.
+pub fn is_wild_swing(candidate: i64, confirmed: i64) -> bool {
+    if confirmed <= 0 {
+        return false;
+    }
+    let d = (candidate - confirmed).abs();
+    d >= REVERSAL_MIN_MAGNITUDE && d * 2 > confirmed
+}
 /// Reversal-pair window, shared by the tracker's
 /// gained() guard and the ledger's re-baseline guard: a
 /// drop and an (near-)equal return inside this window
@@ -1207,6 +1229,21 @@ pub const REVERSAL_MIN_MAGNITUDE: i64 = 10_000;
 /// - an accepted increase that reverses a recent large
 ///   accepted drop re-baselines instead of counting as
 ///   gain, so gained() cannot credit a phantom pair.
+///
+/// Wild-swing guard (Jan 1, 2027, v1.0.16 regression):
+/// the 228 incident was NOT a miss signature — a garbage
+/// panel candidate of 228 against a confirmed ~450,786
+/// fell through every guard above into the plain tiers,
+/// whose bar for a big ratio change is 8 sightings, and
+/// the deterministic garbage produced the identical
+/// value on every poll until the tiers confirmed it. A
+/// candidate wildly inconsistent with the confirmed
+/// balance (`is_wild_swing`) is therefore routed exactly
+/// like a miss: refused outright with no shop/trade
+/// context, suspect-sustain with one. Two incompatible
+/// wild values alternating (228 -> 10,001 -> 228) mark
+/// the panel unreadable until a history-consistent value
+/// returns.
 #[derive(Debug, Default, Clone)]
 pub struct MesoInventoryTracker {
     pub baseline: Option<i64>,
@@ -1219,6 +1256,14 @@ pub struct MesoInventoryTracker {
     suspect: Option<i64>,
     suspect_count: u32,
     suspect_since: f64,
+    /// Set when two incompatible WILD values alternate
+    /// against the same confirmed balance (the v1.0.16
+    /// incident's 228 -> 10,001 -> 228 flip-flop): the
+    /// panel is mis-segmenting, not settling on anything,
+    /// so it is unreadable until a history-consistent
+    /// value (inside the wild envelope of the confirmed
+    /// balance) returns.
+    panel_unreadable: bool,
     last_drop: Option<(i64, i64, f64)>,
     accept_kind: MesoAcceptKind,
 }
@@ -1281,12 +1326,57 @@ impl MesoInventoryTracker {
         // pending: the two never mix counts.
         self.pending = None;
         self.pending_count = 0;
+        // Flip-flop detection: a DIFFERENT wild value
+        // arriving while another wild value is already
+        // suspect against the same confirmed balance
+        // means the panel is mis-segmenting between
+        // incompatible readings (228 -> 10,001 in the
+        // v1.0.16 incident), not settling on a real one.
+        if let (Some(prev), Some(last)) = (self.suspect, self.last) {
+            if prev != value
+                && is_wild_swing(prev, last)
+                && is_wild_swing(value, last)
+            {
+                self.panel_unreadable = true;
+            }
+        }
         if self.suspect == Some(value) && now >= self.suspect_since {
             self.suspect_count += 1;
         } else {
             self.suspect = Some(value);
             self.suspect_count = 1;
             self.suspect_since = now;
+        }
+    }
+
+    /// True while the panel is marked unreadable by the
+    /// flip-flop guard. The engine's note names it.
+    pub fn panel_unreadable(&self) -> bool {
+        self.panel_unreadable
+    }
+
+    /// Whether a shop/trade window has been seen since the
+    /// last accepted reading, so the next guarded candidate
+    /// takes the sustained re-baseline path.
+    pub fn rebaseline_pending(&self) -> bool {
+        self.rebaseline_pending
+    }
+
+    /// A read of the confirmed balance itself, or any
+    /// history-consistent read (inside the wild envelope),
+    /// clears the flip-flop mark: the panel is reading
+    /// sanely again. Called at the top of both update
+    /// paths, since a consistent read may never reach
+    /// `route_guarded`.
+    fn note_consistent_read(&mut self, value: i64) {
+        if !self.panel_unreadable {
+            return;
+        }
+        if let Some(last) = self.last {
+            if value == last || !is_wild_swing(value, last) {
+                self.panel_unreadable = false;
+                self.clear_suspect();
+            }
         }
     }
 
@@ -1356,26 +1446,33 @@ impl MesoInventoryTracker {
     fn route_guarded(&mut self, value: i64, now: f64) -> Option<bool> {
         let last = self.last?;
         let miss = is_leading_digit_miss(value, last);
-        if !miss && digit_count(value) >= digit_count(last) {
+        let wild = is_wild_swing(value, last);
+        if !miss && !wild && digit_count(value) >= digit_count(last) {
             return None;
         }
-        if miss && !self.rebaseline_pending {
+        if (miss || wild) && !self.rebaseline_pending {
             // Full stop: refused however often it repeats.
+            // A miss is a segmentation slip; a wild swing
+            // with no shop/trade context is a garbage
+            // panel (the 228 incident: the garbage read
+            // was deterministic, so repeat sightings —
+            // the tiers' whole evidence — prove nothing).
             // Recorded only so the diagnostics can name
             // the guard.
             self.record_suspect(value, now);
             return Some(false);
         }
-        if !miss {
+        if !miss && !wild {
             // A bare digit-count drop: never confirmable
             // here, but the ordinary tiers (which raise
             // their bar when the digit length changes)
             // remain its path.
             return None;
         }
-        // Miss signature WITH a shop/trade re-baseline
-        // pending: the one context where the pattern can
-        // be real. It must sustain — many sightings
+        // Miss or wild signature WITH a shop/trade
+        // re-baseline pending: the one context where the
+        // pattern can be real (a purchase can produce
+        // either shape). It must sustain — many sightings
         // spanning real time, not identical consecutive
         // reads.
         self.record_suspect(value, now);
@@ -1400,6 +1497,7 @@ impl MesoInventoryTracker {
         }
         let Some(value) = value else { return false };
         let value = value.clamp(0, 2_147_483_647);
+        self.note_consistent_read(value);
         if value == self.last.unwrap_or(i64::MIN) && self.last.is_some() {
             self.pending = None;
             self.pending_count = 0;
@@ -1465,6 +1563,7 @@ impl MesoInventoryTracker {
         let Some(value) = value else { return false };
         let value = value.clamp(0, 2_147_483_647);
         self.accept_kind = MesoAcceptKind::None;
+        self.note_consistent_read(value);
         if value == self.last.unwrap_or(i64::MIN) && self.last.is_some() {
             // Same fast path as update(): already the
             // confirmed balance.
@@ -1478,10 +1577,15 @@ impl MesoInventoryTracker {
         if let Some(last) = self.last {
             if is_leading_digit_miss(value, last)
                 || digit_count(value) < digit_count(last)
+                || is_wild_swing(value, last)
             {
                 // Guarded shapes take the guarded path:
                 // refused, sustained, or tiered — never a
-                // single sighting.
+                // single sighting. (The wild check matters
+                // most for INCREASES: a wild drop over half
+                // the balance already fails the drop-size
+                // check below, but a wild increase would
+                // otherwise confirm here on one sighting.)
                 return self.update(Some(value), false, now);
             }
         }
@@ -1502,20 +1606,24 @@ impl MesoInventoryTracker {
 // ------------------------------------------------------------ MesoLedger
 
 /// A reconciliation disagreement worth auditing: over one
-/// anchor window the inventory delta and the feed sum were
+/// anchor window the inventory side and the feed sum were
 /// both observed and did not agree. The displayed total
 /// follows the inventory figure; the pair is logged to the
 /// diagnostics file so accuracy is auditable, not asserted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MesoDiscrepancy {
-    /// Inventory change across the window (may be negative
-    /// when spending outweighs gains).
+    /// Inventory-attributed pickups across the window:
+    /// the balance delta for a settle, the balance delta
+    /// plus any spend confirmed inside the window for a
+    /// spend resolution, the raw (negative) balance delta
+    /// for a drop that opens a pending spend, and the full
+    /// return swing for a cancelled misread pair. May be
+    /// negative.
     pub delta: i64,
     /// Feed-credited mesos across the same window.
     pub feed: i64,
-    /// True when the delta went negative (a spend window):
-    /// the feed sum is the gains estimate there, because the
-    /// delta is contaminated by the spending.
+    /// True when the window is spend-shaped (a drop, or a
+    /// drop-and-return pair audited as one event).
     pub spend_window: bool,
 }
 
@@ -1523,121 +1631,157 @@ pub struct MesoDiscrepancy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnchorOutcome {
     pub discrepancy: Option<MesoDiscrepancy>,
-    /// Correction to add to the rolling rate window so rates
-    /// track the committed total (feed credits already added
-    /// their provisional amounts when they landed).
+    /// Correction to add to the rolling rate window so
+    /// rates track the displayed total (feed credits
+    /// already added their provisional amounts when they
+    /// landed; this is the anchor's own change to the
+    /// total, at constant feed).
     pub rate_correction: i64,
+    /// True when this anchor pulled the displayed total
+    /// DOWN to the inventory-supported figure: the feed's
+    /// provisional lead (or a phantom's elevation) had run
+    /// ahead of what the confirmed balance supports, and
+    /// the endpoint ceiling bound. The engine's meso note
+    /// names it ("held at the inventory-supported total").
+    pub ceiling_bound: bool,
 }
 
-/// Meso accounting by inventory delta with feed cross-check
-/// (Bruno's design, Dec 31, 2026: "read the mesos from my
-/// inventory and calculate the amount picked up from the
-/// difference - or both to ensure accurate numbers").
-///
-/// Both sources run continuously:
-/// - the red-box feed's full meso lines credit provisionally
-///   the moment they are confirmed (PickupTotals::meso_total
-///   is the feed series);
-/// - every accepted inventory reading ANCHORS a window: the
-///   inventory delta across the window is compared with the
-///   feed sum across the same window, and the COMMITTED total
-///   advances by the delta when it is non-negative (the delta
-///   is the authority: it catches lines the feed missed and
-///   refutes lines the feed garbled). When the delta is
-///   negative, spending contaminates it, so the committed
-///   total advances by the feed sum instead and the spend
-///   itself is never counted. Either way the provisional feed
-///   sum for the window is then superseded, so no gain is
-///   ever counted twice, and any disagreement is returned for
-///   the diagnostics log.
-/// - the first accepted reading is a baseline: it credits
-///   nothing itself; feed credits made before it stand (they
-///   are committed as-is) because no delta can cover them.
-/// - an excluded (shop/trade) reading moves the anchor
-///   without crediting the balance delta: what changed
-///   hands in a shop is not pickups. The window's feed sum
-///   still stands (feed lines are pickups whenever they
-///   printed); discarding it stepped the total backwards
-///   over a shop spend, which the Jan 1, 2027 spend fix
-///   removed.
-///
-/// Phantom guards (Jan 1, 2027, v1.0.15 regression): the
-/// delta's authority is now bounded by feed plausibility.
-/// A positive delta credits at once only up to the
-/// window's feed sum plus FEED_CREDIT_MARGIN; the excess
-/// is held until the higher balance sustains across
-/// readings spanning HELD_SUSTAIN_SECS, and a fall back
-/// below the jumped-to anchor cancels the hold. And a
-/// spend-like drop followed within REVERSAL_WINDOW_SECS
-/// by a (near-)equal restoring jump — the pair itself
-/// feed-implausible on both legs — re-baselines instead
-/// of crediting: the +400,000 "return" of a misread
-/// balance is not a pickup. Small pairs never engage
-/// either guard; the ordinary delta rule arbitrates
-/// them, feed-checked as always.
-///
-/// Gap rule (decided here, stated in the 1.0.8 report): there
-/// is NO special baseline reset when the inventory becomes
-/// readable again after an unreadable gap. The same
-/// reconciliation covers the gap window: the delta across
-/// the gap is authoritative for it, the feed sum across the
-/// gap is the cross-check, and each gain is credited exactly
-/// once. A reset would throw away gains the delta proves;
-/// crediting both would double-count the ones the feed saw.
-/// A positive inventory delta is credited immediately
-/// only up to the window's feed sum plus this margin for
-/// feed misses; any excess is held until the higher
-/// balance sustains (see HeldCredit). Per-window genuine
-/// gains beyond the feed are small — feed lines are tens
-/// of mesos and anchors land seconds apart — while a
-/// phantom jump is enormous by comparison (the Jan 1,
-/// 2027 incident: delta 400,000 against a feed total of
-/// 168 for the whole session).
+/// A positive inventory delta is feed-plausible when the
+/// window's feed sum nearly covers it. Used to classify
+/// drops: a drop larger than anything the feed can
+/// account for is "large" (reversal-suspicious); per-
+/// window genuine feed misses are small — feed lines are
+/// tens of mesos and anchors land seconds apart — while
+/// a phantom swing is enormous by comparison (the Jan 1,
+/// 2027 incidents: deltas of 400,000+ against feed totals
+/// in the hundreds).
 pub const FEED_CREDIT_MARGIN: i64 = 2_500;
-/// A held excess reconciles once the jumped-to balance
-/// has sustained at or above its anchor across readings
-/// spanning at least this long.
-pub const HELD_SUSTAIN_SECS: f64 = 5.0;
+/// An ordinary (non-wild) drop becomes a confirmed spend
+/// once the lower balance persists across at least this
+/// many confirmed readings spanning at least this long.
+pub const SPEND_SUSTAIN_SECS: f64 = 5.0;
+pub const SPEND_MIN_SIGHTINGS: u32 = 3;
 
-/// The un-credited excess of an inventory jump that
-/// outran feed plausibility. It reconciles when the
-/// higher balance sustains across readings spanning
-/// HELD_SUSTAIN_SECS, and is cancelled first if the
-/// balance falls back below the jumped-to anchor (the
-/// reversal shape: the jump never happened).
-#[derive(Debug, Clone, Copy)]
-struct HeldCredit {
-    amount: i64,
-    anchor_value: i64,
-    since: f64,
+/// How far below the pre-drop balance a returning read
+/// may land and still count as a return (the balance
+/// jitters by pickup amounts while an episode resolves).
+fn return_tol(balance: i64) -> i64 {
+    (balance / 1000).max(25)
 }
 
-/// A spend-like anchor drop on watch for its mirror: if
-/// a (near-)equal increase lands within
-/// REVERSAL_WINDOW_SECS and restores (near) the pre-drop
-/// balance, the pair re-baselines instead of crediting —
-/// provided the pair is itself feed-implausible (a drop
-/// far larger than anything the feed can account for,
-/// mirrored by a jump the window's feed cannot cover).
-/// Small pairs never engage the watch's effect: the
-/// ordinary delta rule arbitrates them, feed-checked.
+/// A balance decrease the accounting has seen but not
+/// yet believed. While a spend is pending, the settled
+/// balance stays at the pre-drop value, so the derived
+/// total is undisturbed; the episode resolves as a
+/// confirmed spend (the lower balance sustained, or a
+/// small drop the balance then grew past), as a misread
+/// episode (a large drop that reversed — no spend, no
+/// credit, baseline restored), or through a shop window.
 #[derive(Debug, Clone, Copy)]
-struct ReversalWatch {
-    prev_anchor: i64,
-    dropped_to: i64,
-    magnitude: i64,
-    feed_at_drop: i64,
+struct PendingSpend {
+    /// The settled (accounting) balance before the drop.
+    from_settled: i64,
+    /// The feed-implied balance at the drop moment:
+    /// from_settled plus the feed credited since the last
+    /// settle. A confirmed spend is measured against
+    /// this — the pickups the feed witnessed before the
+    /// drop were in the balance too, so the spend is
+    /// what vanished relative to everything known.
+    implied_at_drop: i64,
+    /// The lowest confirmed reading of the episode.
+    first_low: i64,
+    first_at: f64,
+    sightings: u32,
+    /// Drop of at least REVERSAL_MIN_MAGNITUDE that the
+    /// feed cannot account for: reversal-suspicious.
+    large: bool,
+    /// Drop beyond half the settled balance (and at
+    /// least REVERSAL_MIN_MAGNITUDE): confirmable only
+    /// with shop/trade context plus a long sustain.
+    wild: bool,
+    excluded_at_start: u64,
+}
+
+/// A large settled increase, remembered for one reversal
+/// window: if the balance falls back to (or below) its
+/// origin inside the window, the rise is undone
+/// spend-free — the pair was a phantom elevation, and
+/// endpoint arithmetic must not convert it into a
+/// "spend" on the way down.
+#[derive(Debug, Clone, Copy)]
+struct RiseRecord {
+    from: i64,
+    to: i64,
     at: f64,
 }
 
+/// Meso accounting by ENDPOINTS, not delta accumulation
+/// (Bruno's demand, Jan 1, 2027, after the v1.0.16
+/// incident: "it shouldnt be saying I picked up 905229
+/// mesos when It sees I only have 452292 mesos in my
+/// inventory").
+///
+/// The invariant: every meso picked up either still
+/// sits in the balance or was verifiably spent, so the
+/// authoritative picked-up figure is DERIVED from the
+/// endpoints, never accumulated from deltas:
+///
+///   picked_up = max(0, current_balance - start_balance
+///                      + confirmed_spends)
+///
+/// - `start_balance`: anchored by the session's first
+///   confirmed inventory reading, minus the feed credited
+///   before it (those pickups were already inside that
+///   reading; the anchor is the implied balance at
+///   session start). It moves only through a shop-window
+///   sale re-baseline (below).
+/// - `settled`: the latest inventory reading the
+///   accounting has settled. Increases and unchanged
+///   readings settle at once; decreases enter a
+///   PendingSpend instead (below).
+/// - `confirmed_spends`: decreases that earned belief —
+///   the lower balance sustained across readings
+///   spanning seconds without reversing, a small drop
+///   the balance then grew past, or a drop resolved
+///   through a shop/trade window. A drop that reverses
+///   inside the reversal window is a misread episode:
+///   no spend, no credit, baseline restored.
+///
+/// Between readings the feed may LEAD the display
+/// provisionally (total = derived + feed since the last
+/// settle); the moment a reading settles, the total
+/// reconciles TO the derived figure. The ceiling binds
+/// absolutely at every settle: no delta, however large,
+/// can push the total above what the endpoints support,
+/// because deltas are never credited at all — the
+/// balance IS the credit. (The v1.0.16 cascade — a
+/// garbage 228 confirmed by repeat sightings, a -450,558
+/// "spend", the true balance credited as a +450,801
+/// pickup, then a sustain-release of ~448k more — has no
+/// path through this arithmetic: at every step the total
+/// is the endpoints' figure.)
+///
+/// Shop/trade windows (an excluded read intervened):
+/// a decrease is a purchase — confirmed as a spend at
+/// once, measured feed-implied. An increase is sale
+/// proceeds — not pickups — so the start anchor shifts
+/// by the proceeds (net of the window's feed pickups,
+/// which stand) and the derived figure is unchanged.
+///
+/// Gap rule (unchanged from the delta era): there is NO
+/// baseline reset when the inventory becomes readable
+/// again after an unreadable gap. The first reading
+/// after the gap settles against the same endpoints; the
+/// feed covered the gap provisionally and reconciles.
 #[derive(Debug, Default, Clone)]
 pub struct MesoLedger {
-    committed: i64,
-    anchor: Option<i64>,
-    feed_at_anchor: i64,
+    start_balance: Option<i64>,
+    settled: Option<i64>,
+    confirmed_spends: i64,
+    feed_at_settle: i64,
     excluded_seen: u64,
-    held: Option<HeldCredit>,
-    reversal_watch: Option<ReversalWatch>,
+    pending: Option<PendingSpend>,
+    last_rise: Option<RiseRecord>,
 }
 
 impl MesoLedger {
@@ -1645,27 +1789,76 @@ impl MesoLedger {
         *self = MesoLedger::default();
     }
 
-    /// The displayed MESOS PICKED UP total: committed windows
-    /// plus the current window's provisional feed credits.
-    /// Held (un-sustained) excess is NOT included.
+    /// The authoritative picked-up figure, derived from
+    /// the endpoints: current settled balance minus the
+    /// session start balance plus confirmed spends,
+    /// floored at zero.
+    pub fn derived(&self) -> i64 {
+        match (self.start_balance, self.settled) {
+            (Some(start), Some(settled)) => {
+                (settled - start + self.confirmed_spends).max(0)
+            }
+            _ => 0,
+        }
+    }
+
+    /// The displayed MESOS PICKED UP total: the derived
+    /// figure plus the current window's provisional feed
+    /// credits (the feed leads between readings; a settle
+    /// reconciles the total back to the derived figure).
+    /// Before the first confirmed reading the feed alone
+    /// shows.
     pub fn total(&self, feed_total: i64) -> i64 {
-        (self.committed + (feed_total - self.feed_at_anchor)).max(0)
+        match self.settled {
+            None => feed_total.max(0),
+            Some(_) => {
+                self.derived() + (feed_total - self.feed_at_settle).max(0)
+            }
+        }
     }
 
-    pub fn committed(&self) -> i64 {
-        self.committed
+    pub fn confirmed_spends(&self) -> i64 {
+        self.confirmed_spends
     }
 
-    /// Reconcile one anchor event: the inventory tracker's
-    /// accepted amount is `new_last` (or was first set).
+    pub fn start_balance(&self) -> Option<i64> {
+        self.start_balance
+    }
+
+    pub fn settled_balance(&self) -> Option<i64> {
+        self.settled
+    }
+
+    /// The feed total at the last accounting settle; the
+    /// provisional lead is measured from here.
+    pub fn feed_at_settle(&self) -> i64 {
+        self.feed_at_settle
+    }
+
+    fn settle_discrepancy(
+        delta: i64,
+        feed_window: i64,
+    ) -> Option<MesoDiscrepancy> {
+        if delta != feed_window {
+            Some(MesoDiscrepancy {
+                delta,
+                feed: feed_window,
+                spend_window: delta < 0,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Reconcile one anchor event: the inventory
+    /// tracker's accepted amount is `new_last`.
     /// `feed_total` is the feed series total right now;
-    /// `excluded_reads` is the tracker's excluded-read count
-    /// (a rise since the last anchor means a shop/trade window
-    /// intervened and this anchor is a re-baseline). The
-    /// engine calls this on EVERY accepted reading, not only
-    /// on changes, so a held credit can reconcile the moment
-    /// its sustain window elapses; unchanged anchors return
-    /// early after that check.
+    /// `excluded_reads` is the tracker's excluded-read
+    /// count (a rise since the last anchor means a
+    /// shop/trade window intervened). The engine calls
+    /// this on EVERY accepted reading, not only on
+    /// changes, so a pending spend can confirm the moment
+    /// its sustain completes.
     pub fn on_anchor(
         &mut self,
         new_last: i64,
@@ -1673,165 +1866,240 @@ impl MesoLedger {
         excluded_reads: u64,
         now: f64,
     ) -> AnchorOutcome {
-        let mut outcome = AnchorOutcome { discrepancy: None, rate_correction: 0 };
-        // Held-credit release: the jumped-to balance has
-        // sustained at or above its anchor across readings
-        // spanning HELD_SUSTAIN_SECS. A reversal cancels
-        // the hold first (below), so a release here means
-        // the higher balance is real.
-        if let Some(held) = self.held {
-            if self.anchor == Some(held.anchor_value)
-                && new_last >= held.anchor_value
-                && now - held.since >= HELD_SUSTAIN_SECS
-            {
-                self.committed += held.amount;
-                outcome.rate_correction += held.amount;
-                self.held = None;
-            }
-        }
-        match self.anchor {
+        let total_before = self.total(feed_total);
+        let mut discrepancy = None;
+        let shop_intervened = excluded_reads > self.excluded_seen;
+        match self.settled {
             None => {
-                // Baseline: pre-baseline feed credits stand
-                // (no delta can cover them); the window for
-                // future deltas starts here.
-                let pre = (feed_total - self.feed_at_anchor).max(0);
-                self.committed += pre;
-                self.anchor = Some(new_last);
-                self.feed_at_anchor = feed_total;
-                self.excluded_seen = excluded_reads;
-                outcome
+                // Session start anchor: the first confirmed
+                // reading, minus what the feed had already
+                // credited (those pickups are inside this
+                // reading; the anchor is the implied
+                // balance when the session began).
+                self.start_balance =
+                    Some((new_last - feed_total).max(0));
+                self.settled = Some(new_last);
+                self.feed_at_settle = feed_total;
             }
-            Some(prev) => {
-                if new_last == prev && excluded_reads <= self.excluded_seen {
-                    return outcome;
-                }
-                let feed_window = feed_total - self.feed_at_anchor;
-                let rebaselined = excluded_reads > self.excluded_seen;
-                self.anchor = Some(new_last);
-                self.feed_at_anchor = feed_total;
-                self.excluded_seen = excluded_reads;
-                if rebaselined {
-                    // Shop/trade window: the balance delta
-                    // across it is contaminated by what
-                    // changed hands, so the delta itself is
-                    // never credited — but the window's FEED
-                    // credits are genuine pickups (feed lines
-                    // print for pickups, never for shop
-                    // transactions), and discarding them
-                    // dragged the displayed total backwards
-                    // over a shop spend (Jan 1, 2027 live:
-                    // picked up stepped 1,559 -> 875 when the
-                    // post-shop reading landed). The window
-                    // is reconciled like a spend window: the
-                    // feed sum stands, the balance re-anchors,
-                    // and the total never steps down here.
-                    // Any held excess or reversal watch also
-                    // dies here: the balance moved through a
-                    // shop, so neither sustain story survives.
-                    self.held = None;
-                    self.reversal_watch = None;
-                    self.committed += feed_window.max(0);
-                    return AnchorOutcome {
-                        discrepancy: None,
-                        rate_correction: outcome.rate_correction,
-                    };
-                }
-                // A fall below the held anchor cancels the
-                // held excess before anything else: the
-                // jump it belonged to did not sustain.
-                if let Some(held) = self.held {
-                    if new_last < held.anchor_value {
-                        self.held = None;
-                    }
-                }
-                let delta = new_last - prev;
-                if delta > 0 {
-                    if let Some(watch) = self.reversal_watch {
-                        let jump = new_last - watch.dropped_to;
-                        let engages = now >= watch.at
-                            && now - watch.at <= REVERSAL_WINDOW_SECS
-                            && watch.magnitude
-                                > watch.feed_at_drop + FEED_CREDIT_MARGIN
-                            && jump > feed_window + FEED_CREDIT_MARGIN
-                            && jump * 10 >= watch.magnitude * 9
-                            && new_last <= watch.prev_anchor + watch.magnitude / 4;
-                        // The watch resolves with this
-                        // increase either way: engaged, it
-                        // re-baselines; not engaged, the pair
-                        // was ordinary and the delta rule
-                        // below arbitrates.
-                        self.reversal_watch = None;
-                        if engages {
-                            self.committed += feed_window.max(0);
-                            return AnchorOutcome {
-                                discrepancy: Some(MesoDiscrepancy {
-                                    delta,
-                                    feed: feed_window,
-                                    spend_window: true,
-                                }),
-                                rate_correction: outcome.rate_correction,
-                            };
-                        }
-                    }
-                }
-                if delta < 0 {
-                    self.reversal_watch = Some(ReversalWatch {
-                        prev_anchor: prev,
-                        dropped_to: new_last,
-                        magnitude: -delta,
-                        feed_at_drop: feed_total,
-                        at: now,
-                    });
-                }
-                let discrepancy = if delta != feed_window {
-                    Some(MesoDiscrepancy {
-                        delta,
-                        feed: feed_window,
-                        spend_window: delta < 0,
-                    })
-                } else {
-                    None
-                };
-                if delta >= 0 {
-                    // Feed-plausibility cap: the delta is
-                    // the authority, but only the part of
-                    // it the feed can nearly account for
-                    // credits at once. The excess is held
-                    // until the higher balance sustains
-                    // (top of this function); a reversal
-                    // cancels it first.
-                    let credit_now =
-                        delta.min(feed_window.max(0) + FEED_CREDIT_MARGIN);
-                    let excess = delta - credit_now;
-                    if excess > 0 {
-                        let amount = match self.held {
-                            Some(h) => h.amount + excess,
-                            None => excess,
+            Some(s0) => {
+                let feed_window = feed_total - self.feed_at_settle;
+                if self.pending.is_some() {
+                    discrepancy = self.update_pending(
+                        new_last,
+                        feed_total,
+                        feed_window,
+                        excluded_reads,
+                        now,
+                    );
+                } else if shop_intervened {
+                    discrepancy = self.resolve_shop(
+                        new_last,
+                        feed_total,
+                        feed_window,
+                    );
+                } else if new_last == s0 {
+                    // Unchanged: nothing to account.
+                } else if new_last > s0 {
+                    // A rise settles at once: the balance
+                    // IS the credit under endpoint
+                    // accounting. Large rises are
+                    // remembered for one reversal window.
+                    discrepancy =
+                        Self::settle_discrepancy(new_last - s0, feed_window);
+                    self.last_rise =
+                        if new_last - s0 >= REVERSAL_MIN_MAGNITUDE {
+                            Some(RiseRecord {
+                                from: s0,
+                                to: new_last,
+                                at: now,
+                            })
+                        } else {
+                            None
                         };
-                        self.held = Some(HeldCredit {
-                            amount,
-                            anchor_value: new_last,
-                            since: now,
+                    self.settled = Some(new_last);
+                    self.feed_at_settle = feed_total;
+                } else {
+                    // A drop: it is a spend only once it
+                    // earns belief (update_pending). First,
+                    // a fall back through a recent large
+                    // rise is that rise undoing itself.
+                    let mut from = s0;
+                    let mut undone = false;
+                    if let Some(rise) = self.last_rise {
+                        if now >= rise.at
+                            && now - rise.at <= REVERSAL_WINDOW_SECS
+                            && rise.to == s0
+                        {
+                            if new_last >= rise.from {
+                                // Partial or full undo:
+                                // settle at the reading, no
+                                // spend — the elevation was
+                                // never real.
+                                discrepancy = Self::settle_discrepancy(
+                                    new_last - s0,
+                                    feed_window,
+                                );
+                                self.settled = Some(new_last);
+                                self.feed_at_settle = feed_total;
+                                undone = true;
+                            } else {
+                                // Overshoot below the
+                                // origin: cancel the rise;
+                                // the rest pends as a
+                                // spend measured from the
+                                // origin.
+                                from = rise.from;
+                                self.settled = Some(rise.from);
+                            }
+                        }
+                        self.last_rise = None;
+                    }
+                    if !undone {
+                        let magnitude = from - new_last;
+                        discrepancy = Some(MesoDiscrepancy {
+                            delta: new_last - from,
+                            feed: feed_window,
+                            spend_window: true,
+                        });
+                        self.pending = Some(PendingSpend {
+                            from_settled: from,
+                            implied_at_drop: from + feed_window,
+                            first_low: new_last,
+                            first_at: now,
+                            sightings: 1,
+                            large: magnitude
+                                >= REVERSAL_MIN_MAGNITUDE
+                                && magnitude
+                                    > feed_window + FEED_CREDIT_MARGIN,
+                            wild: is_wild_swing(new_last, from),
+                            excluded_at_start: excluded_reads,
                         });
                     }
-                    self.committed += credit_now;
-                    AnchorOutcome {
-                        discrepancy,
-                        rate_correction: outcome.rate_correction
-                            + credit_now
-                            - feed_window,
-                    }
-                } else {
-                    // Spend window: the feed sum is the gains
-                    // estimate; the spend never counts.
-                    self.committed += feed_window.max(0);
-                    AnchorOutcome {
-                        discrepancy,
-                        rate_correction: outcome.rate_correction,
-                    }
                 }
             }
         }
+        self.excluded_seen = excluded_reads;
+        let total_after = self.total(feed_total);
+        AnchorOutcome {
+            discrepancy,
+            rate_correction: total_after - total_before,
+            ceiling_bound: total_after < total_before,
+        }
+    }
+
+    /// A reading arrived while a spend is pending: the
+    /// episode resolves (return / shop / sustain) or
+    /// continues.
+    fn update_pending(
+        &mut self,
+        value: i64,
+        feed_total: i64,
+        feed_window: i64,
+        excluded_reads: u64,
+        now: f64,
+    ) -> Option<MesoDiscrepancy> {
+        let pending = self.pending?;
+        let s0 = pending.from_settled;
+        if value >= s0 - return_tol(s0) {
+            // The balance came back to (about) the
+            // pre-drop level.
+            self.pending = None;
+            self.settled = Some(value);
+            self.feed_at_settle = feed_total;
+            if pending.large {
+                // Misread episode: a large, feed-
+                // implausible drop that reversed inside
+                // the window was never a spend. No spend
+                // recorded, no credit either way; the
+                // pair is audited as one spend-shaped
+                // event.
+                return Some(MesoDiscrepancy {
+                    delta: value - pending.first_low,
+                    feed: feed_window,
+                    spend_window: true,
+                });
+            }
+            // A small drop the balance grew past: the
+            // spend was real (an ordinary purchase the
+            // player earned back). Confirm it, measured
+            // at the drop moment.
+            let spend =
+                (pending.implied_at_drop - pending.first_low).max(0);
+            self.confirmed_spends += spend;
+            let delta = (value - s0) + spend;
+            return Self::settle_discrepancy(delta, feed_window);
+        }
+        // Still in the dropped region.
+        let pending = self.pending.as_mut()?;
+        pending.sightings += 1;
+        if value < pending.first_low {
+            pending.first_low = value;
+        }
+        let shop_ctx = excluded_reads > pending.excluded_at_start;
+        let confirm = if shop_ctx {
+            // A shop/trade window intervened during the
+            // episode: its context confirms the spend at
+            // this reading (item 3's faster path).
+            true
+        } else if pending.wild {
+            // A wild drop confirms only through the shop
+            // context above; sustain alone never confirms
+            // it — deterministic garbage sustains
+            // identically forever.
+            false
+        } else {
+            pending.sightings >= SPEND_MIN_SIGHTINGS
+                && now - pending.first_at >= SPEND_SUSTAIN_SECS
+        };
+        if !confirm {
+            return None;
+        }
+        let pending = self.pending.take()?;
+        let spend =
+            (pending.implied_at_drop - pending.first_low).max(0);
+        self.confirmed_spends += spend;
+        self.settled = Some(value);
+        self.feed_at_settle = feed_total;
+        let delta = (value - s0) + spend;
+        Self::settle_discrepancy(delta, feed_window)
+    }
+
+    /// A shop/trade window intervened since the last
+    /// anchor: the balance change across it is a
+    /// transaction, resolved at this reading.
+    fn resolve_shop(
+        &mut self,
+        value: i64,
+        feed_total: i64,
+        feed_window: i64,
+    ) -> Option<MesoDiscrepancy> {
+        self.pending = None;
+        self.last_rise = None;
+        let s0 = self.settled?;
+        if value < s0 {
+            // A purchase: a confirmed spend at once,
+            // measured feed-implied (the window's feed
+            // pickups were in the balance too).
+            let spend = (s0 + feed_window - value).max(0);
+            self.confirmed_spends += spend;
+            self.settled = Some(value);
+            self.feed_at_settle = feed_total;
+        } else if value > s0 {
+            // Sale proceeds are not pickups: shift the
+            // start anchor by the proceeds, net of the
+            // window's feed pickups (which stand), so the
+            // derived figure is unchanged.
+            if let Some(start) = self.start_balance {
+                self.start_balance =
+                    Some(start + (value - s0) - feed_window);
+            }
+            self.settled = Some(value);
+            self.feed_at_settle = feed_total;
+        }
+        // The window's own audit is the shop context
+        // itself; no discrepancy is emitted (the delta
+        // era's re-baseline behaved the same way).
+        None
     }
 }
 
@@ -2122,16 +2390,80 @@ mod tests {
         assert!(t.update_exact(Some(441_907), false, 0.0));
         assert_eq!(t.last, Some(441_907));
         assert_eq!(t.gained(), 1_001);
-        // An implausible drop (> half the balance: the lost-
-        // leading-digit shape) is NOT single-sight confirmed;
-        // it falls back to the tiered path...
-        assert!(!t.update_exact(Some(100_000), false, 0.0));
-        assert_eq!(t.last, Some(441_907));
-        assert_eq!(t.confirmation_pending(), Some((100_000, 1)));
-        // ...which still confirms it on the repeat sighting.
-        assert!(t.update_exact(Some(100_000), false, 0.0));
-        assert_eq!(t.last, Some(100_000));
-        assert_eq!(t.gained(), 1_001, "gains survive every re-anchor");
+        // A wild drop (> half the balance) is NOT
+        // single-sight confirmed — and since the endpoint
+        // accounting round it cannot confirm on repeat
+        // sightings either: a deterministic garbage read
+        // repeats identically, which is exactly how the
+        // v1.0.16 incident's 228 confirmed through the old
+        // tiers. It is refused outright, on both paths,
+        // however often it repeats.
+        for i in 0..10 {
+            assert!(!t.update_exact(Some(100_000), false, i as f64));
+            assert!(!t.update(Some(100_000), false, 20.0 + i as f64));
+            assert_eq!(t.last, Some(441_907));
+        }
+        assert_eq!(t.suspect_pending(), Some((100_000, 20, false)));
+        assert_eq!(t.gained(), 1_001);
+        // The one context where it can be real: a shop
+        // window intervenes — and even then it must
+        // sustain, 8 sightings spanning 20 s (the suspect
+        // path, same as a post-shop leading-digit miss).
+        let mut t2 = MesoInventoryTracker::default();
+        assert!(t2.update_exact(Some(441_907), false, 0.0));
+        assert!(!t2.update(None, true, 1.0)); // shop window intervenes
+        for i in 0..8 {
+            let now = 100.0 + i as f64 * 2.0;
+            assert!(
+                !t2.update_exact(Some(100_000), false, now),
+                "sighting {} confirmed early",
+                i + 1
+            );
+            assert_eq!(t2.last, Some(441_907));
+        }
+        assert!(t2.update_exact(Some(100_000), false, 121.0));
+        assert_eq!(t2.accept_kind(), MesoAcceptKind::Suspect);
+        assert_eq!(t2.last, Some(100_000));
+        assert_eq!(t2.gained(), 0, "the re-baseline is not negative gain");
+    }
+
+    #[test]
+    fn wild_swing_refused_and_flip_flop_marks_panel() {
+        // The v1.0.16 incident at tracker level: confirmed
+        // 450,786; garbage reads 228, then 10,001, then
+        // 228 again — each wildly inconsistent with the
+        // confirmed balance, none a leading-digit miss.
+        // The old tiers confirmed 228 after 8 identical
+        // sightings (the garbage was deterministic). Now
+        // both paths refuse every one, and the alternation
+        // marks the panel unreadable until a consistent
+        // read returns.
+        let mut t = MesoInventoryTracker::default();
+        assert!(t.update_exact(Some(450_786), false, 0.0));
+        for i in 0..12 {
+            assert!(!t.update(Some(228), false, 1.0 + i as f64));
+            assert!(!t.update_exact(Some(228), false, 30.0 + i as f64));
+            assert_eq!(t.last, Some(450_786));
+        }
+        assert!(
+            !t.panel_unreadable(),
+            "one garbage value is not a flip-flop yet"
+        );
+        assert!(!t.update_exact(Some(10_001), false, 50.0));
+        assert!(
+            t.panel_unreadable(),
+            "two incompatible wild values alternating"
+        );
+        assert!(!t.update(Some(228), false, 51.0));
+        assert_eq!(t.last, Some(450_786));
+        // A wild read does not clear the mark; a
+        // history-consistent one does, and confirms.
+        assert!(!t.update_exact(Some(10_001), false, 52.0));
+        assert!(t.panel_unreadable());
+        assert!(t.update_exact(Some(451_029), false, 53.0));
+        assert!(!t.panel_unreadable());
+        assert_eq!(t.last, Some(451_029));
+        assert_eq!(t.gained(), 243);
     }
 
     #[test]
@@ -2213,7 +2545,7 @@ mod tests {
         // the spend invisible. Feed silent throughout.
         let mut ledger = MesoLedger::default();
         let out = ledger.on_anchor(2026, 0, 0, 0.0);
-        assert_eq!(out, AnchorOutcome { discrepancy: None, rate_correction: 0 });
+        assert_eq!(out, AnchorOutcome { discrepancy: None, rate_correction: 0, ceiling_bound: false });
         assert_eq!(ledger.total(0), 0, "first reading is a baseline");
         let out = ledger.on_anchor(2940, 0, 0, 0.0);
         assert_eq!(ledger.total(0), 914);
@@ -2244,7 +2576,7 @@ mod tests {
         // The delta confirms the same 19: committed once, no
         // double count, no discrepancy, no rate correction.
         let out = ledger.on_anchor(1019, 19, 0, 0.0);
-        assert_eq!(out, AnchorOutcome { discrepancy: None, rate_correction: 0 });
+        assert_eq!(out, AnchorOutcome { discrepancy: None, rate_correction: 0, ceiling_bound: false });
         assert_eq!(ledger.total(19), 19);
     }
 
@@ -2457,57 +2789,149 @@ mod tests {
     }
 
     #[test]
-    fn meso_ledger_feed_implausible_jump_is_held_then_sustains() {
-        // A +400,000 delta against a feed window of 168:
-        // only feed + margin credits at once; the excess
-        // waits for the higher balance to sustain.
+    fn meso_ledger_feed_implausible_jump_settles_as_endpoints() {
+        // Re-derived under endpoint accounting (the delta
+        // era held the excess and sustain-released it —
+        // the release is what credited ~448k of phantom in
+        // the v1.0.16 incident). A +400,000 jump the
+        // tracker confirmed settles at once: deltas are
+        // never credited or held; the total is the
+        // endpoints' figure. (Protection against the jump
+        // being a phantom lives in the tracker's
+        // wild-swing refusal and in the rise-reversal rule
+        // below, not in a credit hold.)
         let mut ledger = MesoLedger::default();
         ledger.on_anchor(100_000, 0, 0, 0.0);
         let out = ledger.on_anchor(500_000, 168, 0, 1.0);
-        assert_eq!(out.rate_correction, FEED_CREDIT_MARGIN);
-        assert_eq!(ledger.total(168), 168 + FEED_CREDIT_MARGIN);
-        // Two seconds on: not yet sustained, still held.
-        let out = ledger.on_anchor(500_000, 168, 0, 3.0);
-        assert_eq!(out.rate_correction, 0);
-        assert_eq!(ledger.total(168), 168 + FEED_CREDIT_MARGIN);
-        // Six seconds on, balance still there: it reconciles.
+        assert_eq!(ledger.total(168), 400_000);
+        assert_eq!(out.rate_correction, 400_000 - 168);
+        // The balance stays: nothing further changes, and
+        // there is no held excess waiting to release.
         let out = ledger.on_anchor(500_000, 200, 0, 7.0);
-        assert_eq!(out.rate_correction, 400_000 - (168 + FEED_CREDIT_MARGIN));
+        assert_eq!(out.rate_correction, 0);
         assert_eq!(ledger.total(200), 400_000 + (200 - 168));
     }
 
     #[test]
-    fn meso_ledger_held_credit_cancelled_by_reversal() {
-        // The jump does not sustain: the balance falls back
-        // below the jumped-to anchor, cancelling the held
-        // excess for good.
+    fn meso_ledger_rise_reversal_cancels_spend_free() {
+        // Replaces the delta era's held-credit
+        // cancellation: the jump settles, and the fall
+        // back to its origin inside the reversal window
+        // undoes it spend-free — the pair was a phantom
+        // elevation, and the drop on the way down is NOT
+        // recorded as a spend (which would have kept the
+        // phantom in the derived figure forever).
         let mut ledger = MesoLedger::default();
         ledger.on_anchor(100_000, 0, 0, 0.0);
         ledger.on_anchor(500_000, 168, 0, 1.0);
-        assert_eq!(ledger.total(168), 168 + FEED_CREDIT_MARGIN);
-        ledger.on_anchor(100_000, 168, 0, 3.0);
-        assert_eq!(ledger.total(168), 168 + FEED_CREDIT_MARGIN);
-        // Long past the sustain window, at the old balance:
-        // nothing releases, ever.
+        assert_eq!(ledger.total(168), 400_000);
+        let out = ledger.on_anchor(100_000, 168, 0, 3.0);
+        assert_eq!(ledger.total(168), 0, "the endpoints rule: nothing was gained");
+        assert_eq!(ledger.confirmed_spends(), 0, "the fall was not a spend");
+        assert_eq!(out.rate_correction, -400_000);
+        // Long after: at the origin balance, nothing
+        // lurks to release.
         let out = ledger.on_anchor(100_000, 168, 0, 30.0);
         assert_eq!(out.rate_correction, 0);
-        assert_eq!(ledger.total(168), 168 + FEED_CREDIT_MARGIN);
+        assert_eq!(ledger.total(168), 0);
     }
 
     #[test]
-    fn meso_ledger_reversal_watch_expires() {
+    fn meso_ledger_reversal_window_expires() {
         // The same pair shape, but the return lands two
-        // minutes later: no re-baseline. The jump takes the
-        // ordinary (capped) delta path instead.
+        // minutes later with no readings in between: the
+        // pending spend never sustained (one sighting),
+        // so on return it still resolves as a misread
+        // episode — no spend, no credit.
         let mut ledger = MesoLedger::default();
         ledger.on_anchor(447_335, 168, 0, 0.0);
         ledger.on_anchor(47_335, 168, 0, 10.0);
         let out = ledger.on_anchor(447_335, 168, 0, 130.0);
-        assert_eq!(ledger.total(168), 168 + FEED_CREDIT_MARGIN);
+        assert_eq!(ledger.total(168), 168);
+        assert_eq!(ledger.confirmed_spends(), 0);
         assert_eq!(
-            out.discrepancy.map(|d| d.spend_window),
-            Some(false),
-            "an expired pair is a gain-shaped delta, not a reversal"
+            out.discrepancy,
+            Some(MesoDiscrepancy { delta: 400_000, feed: 0, spend_window: true }),
+            "the pair is audited as one spend-shaped event"
         );
+    }
+
+    #[test]
+    fn meso_ledger_pending_spend_sustains_and_confirms() {
+        // An ordinary drop is a PENDING spend until the
+        // lower balance persists across readings spanning
+        // 5 s; then it confirms, measured feed-implied,
+        // and the derived figure is continuous across the
+        // confirmation (the spend was already implicit in
+        // the settled balance).
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(455_999, 0, 0, 0.0);
+        // The feed witnesses 1,559 of pickups first.
+        assert_eq!(ledger.total(1_559), 1_559);
+        let out = ledger.on_anchor(440_906, 1_559, 0, 10.0);
+        assert_eq!(
+            out.discrepancy,
+            Some(MesoDiscrepancy { delta: -15_093, feed: 1_559, spend_window: true })
+        );
+        assert_eq!(ledger.total(1_559), 1_559, "pending: the total is undisturbed");
+        assert_eq!(ledger.confirmed_spends(), 0);
+        // More readings in the dropped region, but only
+        // 3 s of span: not yet.
+        ledger.on_anchor(440_906, 1_559, 0, 12.0);
+        ledger.on_anchor(440_950, 1_559, 0, 13.0);
+        assert_eq!(ledger.confirmed_spends(), 0);
+        // Past the 5 s span: confirmed. The spend is
+        // feed-implied: (455,999 + 1,559) - 440,906.
+        ledger.on_anchor(440_950, 1_559, 0, 16.0);
+        assert_eq!(ledger.confirmed_spends(), 16_652);
+        assert_eq!(ledger.derived(), 1_559 + 44);
+        assert_eq!(ledger.total(1_559), 1_559 + 44);
+    }
+
+    #[test]
+    fn meso_ledger_wild_drop_needs_shop_context() {
+        // The 228 shape at ledger level (defense in depth
+        // behind the tracker's refusal): a drop beyond
+        // half the balance pends as wild and does NOT
+        // confirm on sustain alone, however long the
+        // garbage repeats. A shop window intervening
+        // during the episode confirms it at the next
+        // reading.
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(450_786, 0, 0, 0.0);
+        ledger.on_anchor(228, 0, 0, 1.0);
+        for i in 0..20 {
+            ledger.on_anchor(228, 0, 0, 2.0 + i as f64 * 3.0);
+        }
+        assert_eq!(
+            ledger.confirmed_spends(),
+            0,
+            "wild garbage never confirms on repeats"
+        );
+        assert_eq!(ledger.settled_balance(), Some(450_786));
+        assert_eq!(ledger.total(0), 0);
+        ledger.on_anchor(228, 0, 1, 70.0);
+        assert_eq!(ledger.confirmed_spends(), 450_558);
+        assert_eq!(ledger.settled_balance(), Some(228));
+        assert_eq!(ledger.derived(), 0);
+    }
+
+    #[test]
+    fn meso_ledger_ceiling_binds_on_feed_overshoot() {
+        // The feed over-credits provisionally; the next
+        // confirmed reading reconciles the total DOWN to
+        // the derived figure and reports the bind.
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(100_000, 0, 0, 0.0);
+        assert_eq!(
+            ledger.total(5_000),
+            5_000,
+            "the feed leads between readings"
+        );
+        let out = ledger.on_anchor(101_000, 5_000, 0, 1.0);
+        assert_eq!(ledger.derived(), 1_000);
+        assert_eq!(ledger.total(5_000), 1_000, "reconciled to the endpoints");
+        assert!(out.ceiling_bound, "the anchor must report the bind");
+        assert_eq!(out.rate_correction, 1_000 - 5_000);
     }
 }

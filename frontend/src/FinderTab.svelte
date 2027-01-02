@@ -3,8 +3,10 @@
   // Monster | Item | Training mode toggle, centered with icons.
   //
   // Monster mode (Phase 3): fuzzy search, filter chips, top-8
-  // tiles, detail head, Monster | EXP | Location table, the
-  // Victoria map above the drops, drops accordion. Since
+  // tiles, Monster | EXP | Location table, the Victoria map
+  // above the drops, drops accordion. (The detail-head banner
+  // that sat above the table - sprite + name/Lv/EXP/HP - was
+  // removed for all monsters, Bruno, Jan 1, 2027.) Since
   // v1.0.5 a drop cell is a button: clicking it opens the
   // item in Item mode (goToItem).
   //
@@ -470,16 +472,6 @@
   </div>
 
   {#if mode === 'monster'}
-    <div class="detail-head">
-      {#if selectedMonster}
-        <img class="dsprite" src={assetUrl(iconFile('monster', selectedMonster.name))} alt=""
-          onerror={(ev) => (ev.currentTarget as HTMLImageElement).remove()} />
-        <span class="dtitle">{selectedMonster.name} · Lv {selectedMonster.level} · {selectedMonster.exp} EXP{#if selectedMonster.hp} · {selectedMonster.hp.toLocaleString('en-US')} HP{/if}</span>
-      {:else}
-        <span class="dtitle">No monsters found</span>
-      {/if}
-    </div>
-
     <div class="card table-card">
       <table>
         <thead><tr><th>Monster</th><th>EXP</th><th>Location</th></tr></thead>
@@ -643,9 +635,6 @@
   }
   .xtile { height: 144px; align-content: start; overflow: hidden; }
   .expandbar { display: flex; justify-content: center; padding: 6px 0 2px; }
-  .detail-head { display: flex; gap: 10px; align-items: center; margin: 12px 0 6px; }
-  .dsprite { width: 56px; height: 56px; image-rendering: pixelated; object-fit: contain; }
-  .dtitle { color: var(--accent); font-weight: 700; }
   .table-card { padding: 6px 10px; margin-bottom: var(--gap); }
   table { width: 100%; border-collapse: collapse; }
   th { text-align: left; color: var(--muted); font-size: var(--small); padding: 4px 6px; }
