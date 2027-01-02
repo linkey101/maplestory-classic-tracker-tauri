@@ -308,6 +308,52 @@ mod tests {
     }
 
     #[test]
+    fn painted_out_leading_digit_reads_exact_grade_miss_and_tracker_refuses() {
+        // The corpus-level phantom, synthesised from the
+        // real panel (frame-000051, 483,455): erase the
+        // leading '4' with the panel's own background
+        // (sampled white). The finder then reads 83,455 —
+        // the leading-digit-miss — WITH exact-grade
+        // evidence (measured mean 0.81 / weakest digit
+        // 0.75, white-box passed): the grade measures the
+        // digits it FOUND, not the digit it missed. This
+        // is exactly the read shape that produced the
+        // v1.0.15 live phantom (447,335 read as 47,335).
+        // The tracker guard is what stands between this
+        // read and a phantom confirmation.
+        let cnn = DigitCnn::embedded().expect("embedded weights");
+        let frame = corpus_frame("corpus/v2-wgc/frames/frame-000051.png");
+        let found = find_meso_box(&frame).expect("panel located");
+        assert_eq!(found.value, 483_455);
+        let [x1, y1, x2, y2] = found.bbox;
+        let mut painted = frame.clone();
+        let cut = x1 + (x2 - x1) / 6;
+        for y in y1..y2 {
+            for x in x1..cut {
+                let i = ((y as u32 * painted.width + x as u32) * 4) as usize;
+                painted.rgba[i] = 255;
+                painted.rgba[i + 1] = 255;
+                painted.rgba[i + 2] = 255;
+                painted.rgba[i + 3] = 255;
+            }
+        }
+        assert_eq!(
+            read_mesos(&painted, &cnn),
+            MesoRead::Exact(83_455),
+            "the miss carries exact-grade evidence"
+        );
+        assert!(crate::pickup::is_leading_digit_miss(83_455, 483_455));
+        // The tracker refuses it against the confirmed
+        // true balance, however often it repeats.
+        let mut t = crate::pickup::MesoInventoryTracker::default();
+        assert!(t.update_exact(Some(483_455), false, 0.0));
+        for i in 0..10 {
+            assert!(!t.update_exact(Some(83_455), false, 1.0 + i as f64));
+        }
+        assert_eq!(t.last, Some(483_455));
+    }
+
+    #[test]
     fn closed_inventory_frame_never_accepts() {
         // Legacy frame-000004: Perion town, inventory closed,
         // no meso amount anywhere on screen. The read must

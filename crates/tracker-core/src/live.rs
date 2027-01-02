@@ -46,7 +46,8 @@ use crate::gate::{ConfirmationGate, ExpReading, ReadingPair, ShadowPromoter};
 use crate::levelmath::exp_level_sync_candidate;
 use crate::ocr_parse::{parse_level_text, parse_meso_text};
 use crate::pickup::{
-    FrameLineTracker, MesoDiscrepancy, MesoInventoryTracker, MesoLedger, PickupEvent, PickupTotals,
+    FrameLineTracker, MesoAcceptKind, MesoDiscrepancy, MesoInventoryTracker, MesoLedger,
+    PickupEvent, PickupTotals,
 };
 use crate::autoscan::MapSessionTracker;
 use crate::session::SessionHistory;
@@ -1372,28 +1373,33 @@ impl LiveEngine {
         // and the feed's provisional credits land in the rate
         // window when they are credited above.
         if meso_excluded {
-            self.meso_tracker.update(None, true);
+            self.meso_tracker.update(None, true, now);
         }
         if let Some(value) = meso_value {
-            let prev_last = self.meso_tracker.last;
             // Exact-grade panel reads confirm on a single
             // ledger-consistent sighting; everything else
-            // keeps the tiered repeat-sighting path.
+            // keeps the tiered repeat-sighting path (and the
+            // phantom guards inside the tracker arbitrate
+            // the shapes neither path may confirm).
             let accepted = if meso_exact {
-                self.meso_tracker.update_exact(Some(value), meso_excluded)
+                self.meso_tracker.update_exact(Some(value), meso_excluded, now)
             } else {
-                self.meso_tracker.update(Some(value), meso_excluded)
+                self.meso_tracker.update(Some(value), meso_excluded, now)
             };
             outcome.meso_accepted = accepted;
             if accepted && self.meso_tracker.last.is_some() {
                 self.picked_at_meso_read = Some(self.meso_picked_up());
-            }
-            if self.meso_tracker.last != prev_last {
+                // The ledger hears EVERY accepted reading,
+                // not only changes: a held (feed-implausible)
+                // excess reconciles there once the higher
+                // balance has sustained, which only
+                // unchanged-anchor calls can observe.
                 if let Some(last) = self.meso_tracker.last {
                     let anchor = self.meso_ledger.on_anchor(
                         last,
                         self.totals.meso_total,
                         self.meso_tracker.excluded_reads,
+                        now,
                     );
                     if anchor.rate_correction != 0 {
                         self.rate_window
@@ -1436,18 +1442,51 @@ impl LiveEngine {
         }
         match value {
             Some(v) if accepted => {
-                if exact {
-                    format!("accepted {v} on one exact-grade sighting")
-                } else {
-                    format!("accepted {v}")
+                // The wording follows the tracker's own
+                // account of HOW the read was accepted, so
+                // a tiered confirmation can never again be
+                // misreported as a single exact sighting
+                // (the Jan 1, 2027 phantom's note did
+                // exactly that).
+                match self.meso_tracker.accept_kind() {
+                    MesoAcceptKind::SingleExact => {
+                        format!("accepted {v} on one exact-grade sighting")
+                    }
+                    MesoAcceptKind::Tiered => {
+                        format!("accepted {v} after repeat sightings")
+                    }
+                    MesoAcceptKind::Suspect => {
+                        format!("accepted {v} after sustained repeats")
+                    }
+                    MesoAcceptKind::Unchanged if exact => {
+                        format!("accepted {v} on one exact-grade sighting")
+                    }
+                    _ => format!("accepted {v}"),
                 }
             }
-            Some(v) => match self.meso_tracker.confirmation_pending() {
-                Some((pending, count)) => format!(
-                    "awaiting a repeat sighting of {pending} (seen {count}x); read {v} unconfirmed"
-                ),
-                None => format!("read {v} unconfirmed"),
-            },
+            Some(v) => {
+                if let Some((pending, count, miss)) =
+                    self.meso_tracker.suspect_pending()
+                {
+                    if pending == v && miss {
+                        let confirmed = self.meso_tracker.last.unwrap_or(0);
+                        return format!(
+                            "rejected: looks like a missed leading digit of {confirmed}"
+                        );
+                    }
+                    if pending == v {
+                        return format!(
+                            "awaiting sustained repeats of {pending} (seen {count}x); read {v} unconfirmed"
+                        );
+                    }
+                }
+                match self.meso_tracker.confirmation_pending() {
+                    Some((pending, count)) => format!(
+                        "awaiting a repeat sighting of {pending} (seen {count}x); read {v} unconfirmed"
+                    ),
+                    None => format!("read {v} unconfirmed"),
+                }
+            }
             None if !raw.is_empty() => {
                 let reason: String = raw.chars().take(80).collect();
                 format!("rejected: {reason}")
@@ -2842,6 +2881,82 @@ mod tests {
             "re-baseline must not discard feed credits"
         );
         assert_eq!(engine.meso_tracker.gained(), 0);
+    }
+
+    #[test]
+    fn meso_phantom_leading_digit_miss_never_credits() {
+        // Bruno's Jan 1, 2027 v1.0.15 live incident, replayed
+        // exactly: confirmed balance 447,335, feed total 168,
+        // picked up at its honest 210 — then the finder drops
+        // the leading '4' and reads 47,335, exact-grade. The
+        // old code refused the single sighting but let the
+        // tiered fallback confirm the identical misread
+        // within seconds, logged a -400,000 "spend", and
+        // credited the +400,000 return as a pickup
+        // (meso_picked_up jumped to 400,210). Assert after
+        // every step: the miss never confirms, picked up
+        // never moves, gained never credits the phantom, and
+        // the note names the guard.
+        let mut engine = LiveEngine::default();
+        let mut outcome = PollOutcome::default();
+        let exact = |v: i64| (Some(v), String::new(), false, true);
+        // Feed credits land before the first anchor
+        // (provisional, as live).
+        drive_meso(
+            &mut engine,
+            vec![meso_event(100), meso_event(68)],
+            no_meso(),
+            0.0,
+            &mut outcome,
+        );
+        assert_eq!(engine.meso_picked_up(), 168);
+        // The true balance confirms on one exact sighting.
+        drive_meso(&mut engine, Vec::new(), exact(447_335), 1.0, &mut outcome);
+        assert_eq!(engine.meso_tracker.last, Some(447_335));
+        assert_eq!(outcome.meso_note, "accepted 447335 on one exact-grade sighting");
+        // A little more feed: the honest total is 210.
+        drive_meso(&mut engine, vec![meso_event(42)], no_meso(), 2.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 210);
+        assert_eq!(engine.meso_tracker.gained(), 0);
+        // The phantom read: refused, and the note says why.
+        drive_meso(&mut engine, Vec::new(), exact(47_335), 3.0, &mut outcome);
+        assert!(!outcome.meso_accepted);
+        assert_eq!(
+            outcome.meso_note,
+            "rejected: looks like a missed leading digit of 447335"
+        );
+        assert_eq!(engine.meso_tracker.last, Some(447_335));
+        assert_eq!(engine.meso_picked_up(), 210);
+        // It repeats identically for a while (a deterministic
+        // misread does): refused every time, on both the
+        // exact path and, mixed in, the plain tiered path.
+        for i in 0..10 {
+            let meso = if i % 2 == 0 {
+                exact(47_335)
+            } else {
+                (Some(47_335), String::new(), false, false)
+            };
+            drive_meso(&mut engine, Vec::new(), meso, 4.0 + i as f64, &mut outcome);
+            assert!(!outcome.meso_accepted, "sighting {i} confirmed the miss");
+            assert_eq!(engine.meso_tracker.last, Some(447_335));
+            assert_eq!(engine.meso_picked_up(), 210);
+            assert_eq!(engine.meso_tracker.gained(), 0);
+        }
+        // The true balance is read again: nothing to
+        // reconcile, no windfall, and no ±400,000 swing was
+        // ever logged as a discrepancy.
+        drive_meso(&mut engine, Vec::new(), exact(447_335), 30.0, &mut outcome);
+        assert_eq!(engine.meso_tracker.last, Some(447_335));
+        assert_eq!(engine.meso_picked_up(), 210);
+        assert_eq!(engine.meso_tracker.gained(), 0);
+        assert!(
+            outcome
+                .meso_discrepancies
+                .iter()
+                .all(|d| d.delta.abs() < 400_000),
+            "discrepancies: {:?}",
+            outcome.meso_discrepancies
+        );
     }
 
     #[test]

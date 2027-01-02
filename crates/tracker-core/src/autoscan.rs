@@ -1719,7 +1719,7 @@ pub fn run_auto_scan(
     let mut meso_accepted = false;
     if meso_value.is_some() {
         for _ in 0..3 {
-            if meso_tracker.update(meso_value, false) {
+            if meso_tracker.update(meso_value, false, 0.0) {
                 meso_accepted = true;
                 break;
             }
@@ -1763,7 +1763,7 @@ pub fn run_auto_scan(
                         meso_region = Some(region);
                         meso_confidence = 0.8;
                         for _ in 0..3 {
-                            if meso_tracker.update(meso_value, false) {
+                            if meso_tracker.update(meso_value, false, 0.0) {
                                 meso_accepted = true;
                                 break;
                             }
