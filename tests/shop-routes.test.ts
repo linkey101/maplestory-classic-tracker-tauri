@@ -38,6 +38,11 @@ const ATTESTED_STEPS = new Set([
   'Sleepywood', 'Florina Beach', 'Forgotten Hollow',
   'Henesys Weapon Store', 'Perion Weapon Store', 'Ellinia Weapon Store',
   'Henesys Town Hall', 'Sleepywood Hotel', 'VIP Sauna',
+  // Bruno-supplied Ant Tunnel chain (Jan 1, 2027), attested
+  // by the 24 Hr Mobile Store entry itself.
+  'Ant Tunnel I', 'Ant Tunnel II', 'Ant Tunnel III', 'Ant Tunnel IV',
+  'Dark Cave', 'Dangerous Steam',
+  'Deep Ant Tunnel I', 'Deep Ant Tunnel II', 'Ant Tunnel Park',
 ]);
 
 test('shop routes: every curated step is a name the app data carries', () => {
@@ -93,13 +98,19 @@ test('shop routes: the Sleepywood sauna follows the quest route chain', () => {
     [['Sleepywood', 'Sleepywood Hotel', 'VIP Sauna']]);
 });
 
-test('shop routes: a shop with no verified chain degrades to no route', () => {
-  // The 24 Hr Mobile Store: locationAccess attests the
-  // Sleepywood dungeon chain only as prose ("Ant Tunnel /
-  // Sleepy Dungeon chain"); its intermediate maps are not
-  // enumerated in the data, so no step sequence is stated.
+test('shop routes: the 24 Hr Mobile Store follows Bruno\'s Ant Tunnel chain', () => {
+  // Bruno-supplied route (Jan 1, 2027, source: henesys.gg):
+  // 9 portals from Sleepywood to Ant Tunnel Park, 10 steps exactly.
   assert.deepEqual(
-    shopRoutesForLabel('Shop: 24 Hr Mobile Store (Ant Tunnel Park)'), []);
+    shopRoutesForLabel('Shop: 24 Hr Mobile Store (Ant Tunnel Park)'),
+    [[
+      'Sleepywood', 'Ant Tunnel I', 'Ant Tunnel II', 'Ant Tunnel III',
+      'Ant Tunnel IV', 'Dark Cave', 'Dangerous Steam',
+      'Deep Ant Tunnel I', 'Deep Ant Tunnel II', 'Ant Tunnel Park',
+    ]]);
+});
+
+test('shop routes: a shop with no verified chain degrades to no route', () => {
   // Pan and Sid: no location recorded anywhere in the data.
   assert.deepEqual(shopRoutesForLabel('Shop: Pan · 50 mesos'), []);
   assert.deepEqual(shopRoutesForLabel('Shop: Sid · 500 mesos'), []);
@@ -155,7 +166,6 @@ test('shop routes: whole index — steps stay attested, only the known shops lac
     }
   }
   assert.deepEqual(unresolved.sort(), [
-    'Shop: 24 Hr Mobile Store (Ant Tunnel Park)',
     'Shop: Common armor shops (price unconfirmed)',
     'Shop: Pan · 50 mesos',
     'Shop: Sid · 500 mesos',

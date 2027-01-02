@@ -1496,3 +1496,74 @@ Four verified batches since v1.0.12, shipped together:
   feed-reader bundling decision, CNN panel-font
   training, corpus growth toward the 500+ frame
   certification target.
+
+## Release v1.0.14 (Jan 1, 2027) — performance pass, legacy capture removal, EXP card merge, shop routes
+
+Three verified batches since v1.0.13, shipped together:
+
+- (a) Performance + legacy capture removal: the poll
+  loop is deadline-based, so the configured rate is
+  now the real rate in the session and preview alike
+  (the 1.5 s preview floor is gone); the buttons
+  anchor is verified locally per poll (151 ms -> ~6 ms)
+  with a full search only on a miss; the meso panel
+  read is change-gated (561 ms -> ~5 ms typical);
+  steady poll 327 ms -> 12 ms, ~4% of one core at
+  poll_ms 300. PrintWindow legacy capture is DELETED:
+  Windows Graphics Capture is the only capture method,
+  the Settings backend dropdown is gone, and a saved
+  capture_backend key is dropped on load. Per-stage
+  timings now land in reader-diagnostics.jsonl.
+  Record: bench/performance-2027-01-01.md.
+- (b) EXP card merge: Current EXP and To level are
+  one wide card (big EXP value with gain tick,
+  progress bar with the remaining EXP beside it,
+  percent line underneath) in both branches; the
+  inventory balance display was removed from the EXP
+  card sub-line, so it appears ONLY in the Mesos
+  picked up card.
+- (c) Shop routes: Item Finder shop sources show the
+  map sequence to reach the shop (87 of 91 labels;
+  4 honestly routeless).
+
+- Version bumped 1.0.13 → 1.0.14 in all four manifests.
+- Release notes written to release-notes/v1.0.14.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test
+  255/255, tsc clean, stress ok (0 failures),
+  tracker-core cargo 125 passing.
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 26 files landed as commit
+  a655ce7acabd2e5b672aa248c9851192a6a8801c, every
+  pushed path sha-verified. models/ and the generated
+  CNN datasets (scripts/cnn/data) were held out of the
+  push and restored afterwards, as in prior cycles.
+- Actions run 53223970250 succeeded end to end on the
+  first attempt, every step green, including Build and
+  sign (the shell live.rs/capture.rs/config.rs changes
+  and the new config.rs unit test compiled and passed
+  in CI):
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53223970250
+- Release verified: v1.0.14, title "MapleStory Classic
+  Tracker v1.0.14" (no "(Tauri)"), assets latest.json
+  (1,168 B) + MapleStory.Classic.Tracker_1.0.14_x64-setup.exe
+  (7,832,754 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the
+  1.0.14 manifest with a non-empty signature (464
+  chars), and its installer URL (dotted GitHub-stored
+  name) returns HTTP 200 with the matching content
+  length (7,832,754).
+- Open items carried forward, unchanged: PP-OCR
+  feed-reader bundling decision, CNN panel-font
+  training, corpus growth toward the 500+ frame
+  certification target.
+- Post-tag note: minutes after the release push, the
+  shop-routes workstream landed Bruno's supplied
+  Ant Tunnel route for the 24 Hr Mobile Store
+  (Sleepywood -> Ant Tunnel Park, source henesys.gg)
+  in items.ts + tests/shop-routes.test.ts. It is on
+  main (records follow-up commit) but NOT in the
+  tagged 1.0.14 build, which ships with that shop
+  honestly routeless; the route rides the next
+  release. Suites with it: npm 256/256, stress ok.

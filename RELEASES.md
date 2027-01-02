@@ -781,3 +781,42 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.14 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.14; the Actions run
+(53223970250) succeeded end to end on the first attempt,
+all steps green, including Build and sign. This release
+makes the values update at the full set rate (the poll
+loop is deadline-based, the anchor is verified locally,
+the meso panel read is change-gated, and the 1.5 s
+preview floor is gone), removes the legacy PrintWindow
+capture so Windows Graphics Capture is the only method,
+merges current EXP and to level into one card with the
+inventory balance shown only in the Mesos picked up
+card, and adds map routes to shop sources in the Item
+Finder. The workflow read these notes from
+`release-notes/v1.0.14.json`; they are mirrored here as
+the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.14 makes the numbers keep up: values now update at the full rate you set instead of falling behind, the old screen capture method is removed so only the new one remains, current EXP and to level are combined into one card, your inventory mesos show only in the Mesos picked up card, and shop sources in the Item Finder now show the route of maps to reach the shop.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.14**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP and mesos per hour, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, every quest with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.14:**
+
+- **Values update at the rate you set.** The tracker was quietly falling behind: each reading round took its time and then waited the full interval on top, so the numbers lagged behind the game. The reading loop now runs on a proper schedule, checks the parts of the screen that matter instead of redoing the whole search every round, and the preview before you press Start updates at the same rate as a live session. In practice the display now keeps up with play.
+- **One capture method.** The old legacy screen capture is removed entirely. The newer Windows Graphics Capture is now the only method, and the capture setting in Settings is gone with it. If an old settings file still mentions the legacy method, it is simply ignored.
+- **EXP and to level in one card.** Current EXP and to level are combined into a single wide card: your EXP with its gain tick, the progress bar with the remaining EXP beside it, and the percent line underneath.
+- **Inventory mesos in one place.** Your inventory balance now appears only in the Mesos picked up card, and no longer also in the EXP card.
+- **Shop routes in the Item Finder.** When an item source is a shop, the Item Finder now shows the sequence of maps to take to reach that shop, in the same route style as the Finder locations.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

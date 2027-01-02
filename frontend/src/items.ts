@@ -901,6 +901,13 @@ export const SHOP_ROUTES: Record<string, string[]> = {
   // QUEST_NPC_ROUTES (wetbottom): Sleepywood → Sleepywood
   // Hotel → ride to the VIP Sauna.
   'mr sweatbottom': ['Sleepywood', 'Sleepywood Hotel', 'VIP Sauna'],
+  // Bruno-supplied route (Jan 1, 2027, source: henesys.gg):
+  // 9 portals from Sleepywood to Ant Tunnel Park.
+  '24 hr mobile store': [
+    'Sleepywood', 'Ant Tunnel I', 'Ant Tunnel II', 'Ant Tunnel III',
+    'Ant Tunnel IV', 'Dark Cave', 'Dangerous Steam',
+    'Deep Ant Tunnel I', 'Deep Ant Tunnel II', 'Ant Tunnel Park',
+  ],
 };
 
 /** The Victoria Island towns the app's data names (guide-data
@@ -936,11 +943,9 @@ function tokensContain(haystack: string[], needle: string[]): number {
  *  the app's data gives no verified chain to — the Finder
  *  then shows the shop with no route line. Known no-route
  *  shops in the current data: Pan and Sid (no location
- *  recorded anywhere), 'Common armor shops' (generic), and
- *  the 24 Hr Mobile Store at Ant Tunnel Park (locationAccess
- *  attests the Sleepywood dungeon chain only as prose; its
- *  intermediate maps are not enumerated in the data, so no
- *  step sequence is stated). */
+ *  recorded anywhere) and 'Common armor shops' (generic).
+ *  The 24 Hr Mobile Store at Ant Tunnel Park route was
+ *  supplied by Bruno (Jan 1, 2027, source: henesys.gg). */
 export function shopRoutesForLabel(label: string | null | undefined): string[][] {
   const text = String(label ?? '');
   const head = text.split(':', 2)[0].trim().toLowerCase();
