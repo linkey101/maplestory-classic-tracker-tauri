@@ -78,10 +78,9 @@
   // ---- preview values (1.0.6; counting since 1.0.8):
   // before Start, the idle cards show the preview's readings
   // — current EXP (with its read percent and the level's
-  // requirement), the To level remainder, and the inventory
-  // balance, which rides in the Current EXP card's sub-line
-  // labelled "Inventory", exactly where the live card puts
-  // it. Since 1.0.8 the preview also COUNTS: EXP gained and
+  // requirement) and the To level remainder, which since the
+  // Jan 1, 2027 merge share one wide card with the level
+  // progress bar. Since 1.0.8 the preview also COUNTS: EXP gained and
   // mesos picked up accumulate through the same engine a
   // session uses, so these cards move while Bruno farms
   // without pressing Start. The Session clock
@@ -89,12 +88,14 @@
   // preview activity is never saved. An inventory balance is
   // still never presented as pickups: the Mesos card shows
   // the ledger's pickup total as its number, and the balance
-  // rides as a separate labelled "Inventory" line — in the
-  // Current EXP card's sub-line and, since Jan 1, 2027 at
-  // Bruno's word ("I want it to be with the mesos picked up
-  // box"), in the Mesos picked up card itself, in both the
-  // live and preview branches. The line appears only when a
-  // reading exists; nothing is invented when none does.
+  // rides as a separate labelled "Inventory" line in the
+  // Mesos picked up card itself, in both the live and
+  // preview branches — and nowhere else (Bruno, Jan 1, 2027:
+  // the inventory balance belongs only in the Mesos picked
+  // up box; the stray copies in the Current EXP card came
+  // out with the EXP / To level merge). The line appears
+  // only when a reading exists; nothing is invented when
+  // none does.
   const preview = $derived(!live ? ui.preview : null);
   const previewReq = $derived(preview?.level ? expNeeded(preview.level) : null);
   const idleExp = $derived(preview?.exp ?? session.currentExp);
@@ -167,9 +168,16 @@
 
 {#if live}
   <div class="cards">
-    <div class="card"><label>Current EXP</label><div class="big">{fmt(live.exp)}</div>
-      <div class="muted">{livePct !== null ? `${livePct.toFixed(2)}% of ${fmt(liveReq)}` : ''}
-        · Inventory {fmt(live.inventory_mesos)} mesos</div></div>
+    <!-- Merged Current EXP / To level card (Bruno, Jan 1,
+         2027): one wide card — the current EXP value with its
+         gain tick, the level progress bar with the remaining
+         EXP to the side of it, and the percent (plus the ETA
+         when there is one) underneath. -->
+    <div class="card wide"><label>Current EXP</label><div class="big">{fmt(live.exp)}
+        {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div>
+      <div class="barrow"><div class="bar"><div class="fill" style="width:{livePct ?? 0}%"></div></div>
+        <div class="remain">{liveRemaining === null ? '—' : `${fmt(liveRemaining)} to level`}</div></div>
+      <div class="muted">{livePct !== null ? `${livePct.toFixed(2)}% of ${fmt(liveReq)}` : ''}{liveEta !== null ? ` · ~${liveEta.toFixed(1)} hr at rolling rate` : ''}</div></div>
     <div class="card"><label>EXP gained</label><div class="big">{fmt(live.gained_exp)}
         {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div>
       <div class="muted">{fmt(live.exp_per_hour)} / hr · 5m {fmt(live.rates5.exp)} · 15m {fmt(live.rates15.exp)}</div></div>
@@ -177,20 +185,20 @@
         {#if gainTick('meso')}<span class="tick" class:dim={gainTick('meso')?.dim}>{gainTick('meso')?.text}</span>{/if}</div>
       <div class="muted">{fmt(live.meso_per_hour)} / hr · {fmt(live.inventory_mesos_gained)} banked</div>
       {#if live.inventory_mesos != null}<div class="muted">Inventory {fmt(live.inventory_mesos)} mesos</div>{/if}</div>
-    <div class="card wide"><label>To level</label>
-      <div class="big">{liveRemaining === null ? '—' : `${fmt(liveRemaining)} EXP`}</div>
-      <div class="muted">{liveEta === null ? '' : `~${liveEta.toFixed(1)} hr at rolling rate`}</div>
-      <div class="bar"><div class="fill" style="width:{livePct ?? 0}%"></div></div></div>
     <div class="card wide"><label>Session time</label>
       <div class="big">{fmtDuration(live.active_seconds * 1000)}</div>
       <div class="muted">{live.map ?? ''}</div></div>
   </div>
 {:else}
   <div class="cards">
-    <div class="card"><label>Current EXP</label><div class="big">{fmt(idleExp)}</div>
-      <div class="muted">{idlePct !== null ? `${idlePct.toFixed(2)}% of ${fmt(idleReq)}` : ''}
-        {#if preview?.exp != null && preview?.inventory_mesos != null}
-          · Inventory {fmt(preview.inventory_mesos)} mesos{/if}</div></div>
+    <!-- Same merged card as the live branch, fed by the
+         preview / idle session values. -->
+    <div class="card wide"><label>Current EXP</label><div class="big">{fmt(idleExp)}
+        {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div>
+      <div class="barrow"><div class="bar"><div class="fill" style="width:{idlePct ?? 0}%"></div></div>
+        <div class="remain">{idleRemaining === null ? '—' : `${fmt(idleRemaining)} to level`}</div></div>
+      <div class="muted">{idlePct !== null ? `${idlePct.toFixed(2)}% of ${fmt(idleReq)}` : ''}{preview?.exp != null ? '' : (stats.etaHours === null ? '' :
+        ` · ~${stats.etaHours.toFixed(1)} hr at current rate`)}</div></div>
     <div class="card"><label>EXP gained</label><div class="big">{fmt(idleGained)}
         {#if gainTick('exp')}<span class="tick" class:dim={gainTick('exp')?.dim}>{gainTick('exp')?.text}</span>{/if}</div>
       <div class="muted">{#if preview}{fmt(preview.exp_per_hour ?? 0)} / hr · 5m {fmt(preview.rates5?.exp ?? 0)} · 15m {fmt(preview.rates15?.exp ?? 0)}
@@ -200,13 +208,8 @@
       <div class="muted">{#if preview}{fmt(preview.meso_per_hour ?? 0)} / hr · {fmt(preview.inventory_mesos_gained ?? 0)} banked
         {:else}{fmt(stats.mesosPerHour)} / hr · 5m {fmt(stats.mesosPerHour5)} · 15m {fmt(stats.mesosPerHour15)}{/if}</div>
       {#if preview?.inventory_mesos != null}<div class="muted">Inventory {fmt(preview.inventory_mesos)} mesos</div>{/if}</div>
-    <div class="card"><label>Session</label><div class="big">{fmtDuration(stats.elapsedMs)}</div>
+    <div class="card wide"><label>Session</label><div class="big">{fmtDuration(stats.elapsedMs)}</div>
       <div class="muted">{preview?.map ?? ''}</div></div>
-    <div class="card wide"><label>To level</label>
-      <div class="big">{idleRemaining === null ? '—' : `${fmt(idleRemaining)} EXP`}</div>
-      <div class="muted">{preview?.exp != null ? '' : (stats.etaHours === null ? '' :
-        `~${stats.etaHours.toFixed(1)} hr at current rate`)}</div>
-      <div class="bar"><div class="fill" style="width:{idlePct ?? 0}%"></div></div></div>
   </div>
 
 {/if}
@@ -222,6 +225,11 @@
   .wide { grid-column: 1 / -1; }
   .bar { height: 8px; background: var(--field); border-radius: 4px; margin-top: 10px; overflow: hidden; }
   .bar .fill { height: 100%; background: var(--accent); transition: width .3s; }
+  /* Merged EXP card: the bar takes the row, the remaining
+   * EXP sits to its side. */
+  .barrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .barrow .bar { flex: 1; margin-top: 0; }
+  .remain { flex: none; color: var(--muted); font-size: var(--small); }
   .tick { color: var(--green); font-size: var(--small); margin-left: 6px; }
   .tick.dim { opacity: 0.45; }
   .controls { margin-bottom: var(--gap); display: grid; gap: 8px; min-width: 0; }

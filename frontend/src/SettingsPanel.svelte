@@ -39,29 +39,19 @@
     savedNote = 'Saved';
   }
 
-  // Capture (2027-01-01 programme): backend switch
-  // for the WGC-vs-legacy A/B and the frame recorder that
-  // collects the evaluation corpus on this PC. New-pipeline only;
-  // the default stays on the legacy backend until WGC proves
-  // itself against the real game window.
-  //
-  // v1.0.10 post-mortem: the switch sent `{ backend }` to a
-  // command whose parameter was named `name`, so Tauri rejected
-  // every call and the selection never applied (the select
-  // showed the choice; the shell stayed on legacy), and the
-  // recorder notes read fields off string results, rendering
-  // "Saved undefined frames to undefined". The switch now
-  // applies first and only then updates the select, and the
-  // recorder renders the one RecorderStatus shape
-  // (./recorder.ts) all three recorder commands return.
-  let captureBackend = $state('legacy');
+  // Capture (2027-01-01 programme): the frame recorder that
+  // collects the evaluation corpus on this PC. Capture itself
+  // has exactly one method (Windows Graphics Capture — the
+  // legacy PrintWindow path was removed Jan 1, 2027), so
+  // there is no backend to choose here; the recorder renders
+  // the one RecorderStatus shape (./recorder.ts) all three
+  // recorder commands return.
   let recorderNote = $state('');
   let recording = $state(false);
 
   async function loadCaptureState() {
     if (!inTauri()) return;
     try {
-      captureBackend = await invoke<string>('capture_backend_get');
       const status = await invoke<RecorderStatus>('recorder_status');
       recording = status.recording;
       if (status.recording || status.frames > 0) recorderNote = recorderStatusNote(status);
@@ -70,23 +60,6 @@
     }
   }
   void loadCaptureState();
-
-  async function setCaptureBackend(backend: string) {
-    if (!inTauri()) {
-      captureBackend = backend;
-      return;
-    }
-    try {
-      captureBackend = await invoke<string>('capture_backend_set', { backend });
-    } catch (e) {
-      recorderNote = 'Backend switch failed: ' + e;
-      try {
-        captureBackend = await invoke<string>('capture_backend_get');
-      } catch {
-        // Keep the previous selection if even the read fails.
-      }
-    }
-  }
 
   async function toggleRecorder() {
     if (!inTauri()) return;
@@ -140,13 +113,6 @@
 
   <div class="group">
     <div class="card-label">Capture</div>
-    <div class="row">
-      <label>Backend
-        <select value={captureBackend} onchange={e => void setCaptureBackend(e.currentTarget.value)}>
-          <option value="legacy">Legacy (PrintWindow)</option>
-          <option value="wgc">Windows Graphics Capture</option>
-        </select></label>
-    </div>
     <div class="row">
       <button class="btn" onclick={() => void toggleRecorder()}>
         {recording ? 'Stop recording' : 'Record frames'}</button>

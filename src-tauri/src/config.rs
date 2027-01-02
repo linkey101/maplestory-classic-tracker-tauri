@@ -16,11 +16,6 @@ const STRING_DEFAULTS: &[(&str, &str)] = &[
     ("kill_mode", "Estimated from monster EXP"),
     ("guide_build", "il-standard"),
     ("goal_type", "Off"),
-    // Programme stage 1: capture backend A/B switch
-    // ("legacy" = PrintWindow/BitBlt, "wgc" = Windows Graphics
-    // Capture). Default stays legacy until WGC proves itself on
-    // BrunoPC; see capture.rs.
-    ("capture_backend", "legacy"),
     ("ui_size_mode", "Default"),
     ("compact_shape", "Square"),
 ];
@@ -174,6 +169,12 @@ pub fn normalize_config(raw: &Value) -> Value {
             .entry((*key).to_string())
             .or_insert_with(|| Value::String((*def).to_string()));
     }
+    // Capture backend (removed Jan 1, 2027): Windows Graphics
+    // Capture is the only capture method now, so the old
+    // `capture_backend` choice is dropped on load/save instead
+    // of persisted. A saved "legacy" value loads harmlessly —
+    // it is simply gone, and capture is WGC either way.
+    settings.remove("capture_backend");
     for (key, def) in BOOL_DEFAULTS {
         match settings.get(*key) {
             Some(Value::Bool(b)) => {
@@ -395,6 +396,22 @@ mod tests {
             json!([4214, 1179, 4424, 1215])
         );
         assert!(c["remembered_spots"].get("bad").is_none());
+    }
+
+    #[test]
+    fn capture_backend_key_is_dropped_not_persisted() {
+        // Jan 1, 2027 removal: WGC is the only capture method.
+        // A config saved by an older build (either value) loads
+        // without the key, and the defaults never re-create it.
+        for saved in ["legacy", "wgc"] {
+            let c = normalize_config(&json!({"settings": {"capture_backend": saved}}));
+            assert!(
+                c["settings"].get("capture_backend").is_none(),
+                "saved {saved:?} must not round-trip"
+            );
+        }
+        let c = normalize_config(&Value::Null);
+        assert!(c["settings"].get("capture_backend").is_none());
     }
 
     #[test]

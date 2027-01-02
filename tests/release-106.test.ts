@@ -199,7 +199,7 @@ test('1.0.6 preview: setup completion starts preview; the column renders it', ()
   const column = read('../frontend/src/TrackerColumn.svelte');
   assert.ok(column.includes('ui.preview?.error'), 'preview errors are not surfaced in the column');
   assert.ok(column.includes('Inventory {fmt(preview.inventory_mesos)} mesos'),
-    'the idle inventory balance line is missing');
+    'the idle inventory balance line is missing from the Mesos picked up card');
   const lib = read('../src-tauri/src/lib.rs');
   assert.ok(lib.includes('preview_start') && lib.includes('preview_stop'),
     'preview commands are not registered');

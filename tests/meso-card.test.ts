@@ -35,6 +35,19 @@ test('mesos card: preview branch shows the labelled inventory line, null-guarded
     'preview Mesos picked up card lacks the labelled inventory line');
 });
 
+test('mesos card: the inventory balance appears ONLY in the Mesos picked up card', () => {
+  // Bruno, Jan 1, 2027 (later the same day): "the mesos
+  // inventory should only be in the mesos picked up box."
+  // The stray copies in the Current EXP card (both branches)
+  // came out with the EXP / To level merge; exactly two
+  // display sites may remain — the live and preview Mesos
+  // picked up lines pinned above.
+  const column = read('../frontend/src/TrackerColumn.svelte');
+  const sites = column.split('Inventory {fmt(').length - 1;
+  assert.equal(sites, 2,
+    'the inventory balance is displayed somewhere other than the two Mesos picked up lines');
+});
+
 test('mesos card: the snapshot types carry a nullable inventory balance', () => {
   const state = read('../frontend/src/state.svelte.ts');
   assert.ok(state.includes('inventory_mesos: number | null'),

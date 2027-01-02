@@ -593,8 +593,17 @@ export async function runStress(): Promise<StressResult> {
   await sleep(40);
   check(cardByLabel('Current EXP').includes('2,513'),
     'preview: idle EXP card does not show the preview reading, got: ' + cardByLabel('Current EXP').slice(0, 120));
-  check(cardByLabel('Current EXP').includes('Inventory 4,802 mesos'),
-    'preview: idle EXP card lacks the labelled inventory balance');
+  // Jan 1, 2027 merge: the merged Current EXP card carries
+  // the To level remainder beside the bar (Lv 17 needs
+  // 11,040; 11,040 - 2,513 = 8,527), and the inventory
+  // balance must NOT appear here — it lives only in the
+  // Mesos picked up box (Bruno's word, same day).
+  check(cardByLabel('Current EXP').includes('8,527 to level'),
+    'preview: merged EXP card lacks the remaining EXP beside the bar, got: ' + cardByLabel('Current EXP').slice(0, 160));
+  check(cardByLabel('To level') === '',
+    'preview: a standalone To level card is back in the column');
+  check(!cardByLabel('Current EXP').includes('Inventory'),
+    'preview: idle EXP card still carries the inventory balance (Mesos picked up box only)');
   // Bruno, Jan 1, 2027: the inventory balance belongs WITH
   // the Mesos picked up box — as its own labelled line,
   // never as the pickup number (the big stays 0 here: this
@@ -729,8 +738,10 @@ export async function runStress(): Promise<StressResult> {
     'start path: EXP gained card does not move, got: ' + cardByLabel('EXP gained').slice(0, 120));
   check(cardByLabel('Mesos picked up').includes('186'),
     'start path: mesos picked up card does not move, got: ' + cardByLabel('Mesos picked up').slice(0, 120));
-  check(cardByLabel('Current EXP').includes('Inventory 4,988 mesos'),
-    'start path: live EXP card lost the inventory balance line');
+  check(!cardByLabel('Current EXP').includes('Inventory'),
+    'start path: live EXP card still carries the inventory balance (Mesos picked up box only)');
+  check(cardByLabel('Current EXP').includes('8,238 to level'),
+    'start path: merged EXP card lacks the remaining EXP beside the bar, got: ' + cardByLabel('Current EXP').slice(0, 160));
   check(cardByLabel('Mesos picked up').includes('Inventory 4,988 mesos'),
     'start path: live mesos card lacks the labelled inventory line');
   ui.liveOn = false;

@@ -37,7 +37,7 @@
   import {
     buildItemIndex, buildItemTooltip, buildSlotStats, formatItemStats,
     itemFilterMatch, itemInList, itemMonsterRows, itemSourceSegments,
-    itemStatsLine, resolveItemEntry, searchItems, sortItems,
+    itemStatsLine, resolveItemEntry, searchItems, shopRoutesForLabel, sortItems,
     ITEM_CLASS_FILTERS, ITEM_FILTERS, ITEM_SORTS, type ItemEntry, type ItemMonsterRow,
   } from './items';
   import { mapBoxHeight } from './core';
@@ -602,6 +602,16 @@
           <p class="seghead">{seg.toUpperCase()}</p>
           {#each labels as label (label)}
             <p class="srclabel">{label}</p>
+            {#if seg === 'Shop'}
+              <!-- Shop routes (Bruno, Jan 1, 2027): the map
+                   sequence to reach the shop, one muted line
+                   per shop the label names, in the Finder's
+                   route step style. Shops the data gives no
+                   verified chain to render no line. -->
+              {#each shopRoutesForLabel(label) as steps, ri (ri)}
+                <p class="srcroute">{steps.join(' → ')}</p>
+              {/each}
+            {/if}
           {/each}
         </div>
       {/each}
@@ -695,6 +705,9 @@
   }
   .seghead { color: var(--accent); font-weight: 700; margin: 0 0 2px; }
   .srclabel { margin: 0 0 3px; }
+  /* Shop route line: the .access treatment (muted, small)
+   * the dropper table's route notes use. */
+  .srcroute { color: var(--muted); font-size: var(--small); margin: -1px 0 4px; }
   .drops-head { color: var(--accent); font-size: calc(var(--body) + 1px); margin: 12px 0 6px; }
   .nodrops { margin: 6px 0; font-size: var(--small); }
   .dropcard { margin-bottom: 8px; padding: 0; overflow: hidden; }

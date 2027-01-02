@@ -80,8 +80,9 @@ fn now_unix_secs() -> f64 {
 impl Recorder {
     /// Create `recordings/<timestamp>-<backend>/` under `base`
     /// (the app data dir) and write its `session.json`. The
-    /// folder suffix is the backend string the caller passes —
-    /// the backend the recording session is pinned to.
+    /// folder suffix is the backend string the caller passes;
+    /// since the Jan 1, 2027 capture removal the only value
+    /// there is is the one capture method's name ("wgc").
     pub fn start(base: &PathBuf, backend: &str, window_title: &str) -> Result<Recorder, String> {
         let stamp = now_unix_ms();
         let session_id = format!("{stamp}-{backend}");

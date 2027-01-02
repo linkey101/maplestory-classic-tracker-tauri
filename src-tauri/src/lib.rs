@@ -329,56 +329,6 @@ fn live_debug_snapshot(
     live::debug_snapshot(&app, &state.live)
 }
 
-/// Programme stage 1: the active capture backend ("legacy" |
-/// "wgc"). Switching persists to the config file so the A/B choice
-/// survives restarts; the default is legacy until WGC has proven
-/// itself on BrunoPC.
-#[tauri::command]
-fn capture_backend_get() -> String {
-    capture::capture_backend_name().to_string()
-}
-
-/// The parameter is named `backend` because the frontend sends
-/// `{ backend }` and Tauri matches invoke arguments by name —
-/// in v1.0.10 this parameter was called `name`, the wrapper
-/// rejected every call before the body ran, and the switch
-/// silently never applied (the Settings select showed the new
-/// backend while the shell stayed on legacy, which is also why
-/// a recording made with "WGC" selected landed in a `-legacy`
-/// folder).
-#[tauri::command]
-fn capture_backend_set(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    backend: String,
-) -> Result<String, String> {
-    let backend = capture::backend_from_name(&backend);
-    capture::set_capture_backend(backend);
-    let applied = capture::capture_backend_name();
-    // A recording pins the backend it started with; note a
-    // mid-recording switch in the diagnostics log so the
-    // recording's backend and the live backend are never
-    // confused for each other after the fact.
-    if let Some(shared) = recorder_slot(&state) {
-        if shared.is_active() && shared.backend != applied {
-            live::reader_log(
-                &app,
-                serde_json::json!({
-                    "kind": "capture_backend_changed",
-                    "recording_backend": shared.backend,
-                    "live_backend": applied,
-                    "note": "recording keeps the backend it started with",
-                    "t": now_ms() as f64 / 1000.0,
-                }),
-            );
-        }
-    }
-    let mut cfg = config::load(&app);
-    cfg["settings"]["capture_backend"] = serde_json::json!(applied);
-    config::save(&app, &cfg)?;
-    Ok(applied.to_string())
-}
-
 /// Poison-tolerant access to the recorder slot: a panicked
 /// worker must never wedge the status/stop commands.
 fn recorder_slot(state: &tauri::State<'_, AppState>) -> Option<Arc<recorder::RecorderShared>> {
@@ -415,12 +365,14 @@ fn recorder_start(
     }
     let win = capture::find_game_window().ok_or_else(|| "game window not found".to_string())?;
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let backend = capture::capture_backend();
-    let rec = recorder::Recorder::start(&base, capture::backend_name(backend), &win.title)?;
+    // One capture method exists (Windows Graphics Capture),
+    // so the recording's backend name is a constant; the
+    // `-wgc` folder suffix is the only kind there is.
+    let rec = recorder::Recorder::start(&base, capture::CAPTURE_METHOD, &win.title)?;
     let shared = Arc::new(recorder::RecorderShared::new(
         rec.session_id(),
         rec.dir(),
-        capture::backend_name(backend),
+        capture::CAPTURE_METHOD,
     ));
     *state.recorder.lock().unwrap_or_else(|e| e.into_inner()) = Some(shared.clone());
     let worker_shared = shared.clone();
@@ -432,7 +384,7 @@ fn recorder_start(
             recorder::RunLimits::default(),
             move || match capture::find_game_window() {
                 None => recorder::CaptureStep::NoWindow,
-                Some(win) => match capture::capture_window_as(&win, backend) {
+                Some(win) => match capture::capture_window(&win) {
                     Ok((frame, source)) => recorder::CaptureStep::Frame(frame, source.to_string()),
                     Err(e) => recorder::CaptureStep::Failed(e),
                 },
@@ -495,13 +447,6 @@ pub fn run() {
                     *slot = Some(report);
                 }
             }
-            // Programme stage 1: apply the persisted capture
-            // backend (defaults to legacy; WGC is opt-in until it
-            // has proven itself on BrunoPC).
-            let cfg = config::load(app.handle());
-            if let Some(name) = cfg["settings"]["capture_backend"].as_str() {
-                capture::set_capture_backend(capture::backend_from_name(name));
-            }
             Ok(())
         })
         .manage(AppState::default())
@@ -527,8 +472,6 @@ pub fn run() {
             migration_report,
             auto_scan,
             live_debug_snapshot,
-            capture_backend_get,
-            capture_backend_set,
             recorder_start,
             recorder_stop,
             recorder_status,

@@ -1,6 +1,6 @@
 [package]
 name = "maplestory-classic-tracker-tauri"
-version = "1.0.13"
+version = "1.0.14"
 edition = "2021"
 description = "Tauri/Rust version of the MapleStory Classic Tracker. Personal use, not for sale."
 license = "LicenseRef-Personal"

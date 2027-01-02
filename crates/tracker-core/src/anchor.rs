@@ -177,6 +177,65 @@ pub fn find_anchor(frame: &crate::Frame) -> Option<Anchor> {
     best
 }
 
+/// How far around a cached anchor position the local
+/// verification searches, in frame pixels (Jan 1, 2027
+/// performance round). The cluster is window-relative: it
+/// moves only when the window resizes (a size change bypasses
+/// the cache entirely) or the UI scale changes (verification
+/// at the old scale fails and the caller runs the full
+/// search). The radius only has to absorb capture jitter.
+pub const VERIFY_RADIUS: i32 = 6;
+
+/// Verify a cached anchor against a new frame: a local NCC
+/// search at the cached scale within ±VERIFY_RADIUS px of the
+/// cached position. Returns the refined anchor when the best
+/// local score clears the same ACCEPT_SCORE the full search
+/// demands; None when the cluster is not there any more (the
+/// caller then runs the full search, in the same poll — a
+/// stale cache can never delay or falsify a reading).
+pub fn verify_anchor(frame: &crate::Frame, cached: &Anchor) -> Option<Anchor> {
+    let gray = frame.to_gray();
+    let tw = ((TEMPLATE_W as f64 * cached.scale).round() as u32).max(8);
+    let th = ((TEMPLATE_H as f64 * cached.scale).round() as u32).max(4);
+    if gray.width <= tw || gray.height <= th {
+        return None;
+    }
+    let tpl_full = template_gray();
+    let tpl = if (cached.scale - 1.0).abs() < f64::EPSILON {
+        tpl_full
+    } else {
+        tpl_full.resize(tw, th)
+    };
+    let x_lo = (cached.x - VERIFY_RADIUS).max(0);
+    let y_lo = (cached.y - VERIFY_RADIUS).max(0);
+    let x_hi = (cached.x + VERIFY_RADIUS).min((gray.width - tw) as i32);
+    let y_hi = (cached.y + VERIFY_RADIUS).min((gray.height - th) as i32);
+    if x_hi < x_lo || y_hi < y_lo {
+        return None;
+    }
+    let (mut bx, mut by, mut bs) = (0u32, 0u32, f64::MIN);
+    for yy in y_lo..=y_hi {
+        for xx in x_lo..=x_hi {
+            let s = ncc_at(&gray, &tpl, xx as u32, yy as u32);
+            if s > bs {
+                bs = s;
+                bx = xx as u32;
+                by = yy as u32;
+            }
+        }
+    }
+    if bs >= ACCEPT_SCORE {
+        Some(Anchor {
+            x: bx as i32,
+            y: by as i32,
+            scale: cached.scale,
+            score: bs,
+        })
+    } else {
+        None
+    }
+}
+
 /// Downscale-by-4 search: returns the full-resolution top-left of
 /// the best coarse match, or None when nothing in the zone scores
 /// above a low pre-filter bar (0.45 — the refine pass decides).
@@ -288,6 +347,26 @@ mod tests {
         // minus the strip's 1102 top offset.
         assert!((rois.exp_line[0] - 993).abs() <= 4, "exp x1 {:?}", rois.exp_line);
         assert!((rois.exp_line[1] - 78).abs() <= 4, "exp y1 {:?}", rois.exp_line);
+    }
+
+    #[test]
+    fn verify_anchor_confirms_and_rejects() {
+        // The cached position from the full search verifies
+        // against the same frame (possibly refined by a px),
+        // and a position far from the cluster does not.
+        let frame = fixture_rgba("jan1-strip.rgba");
+        let found = find_anchor(&frame).expect("cluster found");
+        let verified = verify_anchor(&frame, &found).expect("cached anchor verifies");
+        assert!((verified.x - found.x).abs() <= VERIFY_RADIUS);
+        assert!((verified.y - found.y).abs() <= VERIFY_RADIUS);
+        assert!(verified.score >= ACCEPT_SCORE);
+        let stray = Anchor {
+            x: 40,
+            y: 10,
+            scale: 1.0,
+            score: 0.0,
+        };
+        assert!(verify_anchor(&frame, &stray).is_none());
     }
 
     #[test]

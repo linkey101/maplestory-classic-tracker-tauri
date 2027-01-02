@@ -51,8 +51,22 @@ const MIN_BRIGHT_FRACTION: f64 = 0.45;
 const MAX_DARK_FRACTION: f64 = 0.35;
 
 pub fn read_mesos(frame: &Frame, cnn: &DigitCnn) -> MesoRead {
+    read_mesos_located(frame, cnn).0
+}
+
+/// Like `read_mesos`, but also returns the located amount
+/// box ([x1, y1, x2, y2] in frame pixels) whenever the
+/// finder located one — accepted or rejected after locating
+/// — so the caller can change-gate later reads on that
+/// exact box (Jan 1, 2027 performance round): while the
+/// box's pixels are unchanged the read's outcome is
+/// unchanged (the readers are deterministic), and the
+/// whole-frame locate scan does not have to run again.
+/// The two pre-locate rejections (shop window, panel not
+/// found) return no box: there is nothing to gate on.
+pub fn read_mesos_located(frame: &Frame, cnn: &DigitCnn) -> (MesoRead, Option<[i32; 4]>) {
     if detect_money_window(frame) {
-        return MesoRead::Rejected("shop or trade window open");
+        return (MesoRead::Rejected("shop or trade window open"), None);
     }
     let Some(found) = find_meso_box(frame) else {
         // The framed scan reads the whole frame at half
@@ -70,7 +84,7 @@ pub fn read_mesos(frame: &Frame, cnn: &DigitCnn) -> MesoRead {
             (frame.height - frame.height / 2) as usize,
         );
         let Some(found_q) = find_meso_box(&quad) else {
-            return MesoRead::Rejected("inventory panel not found");
+            return (MesoRead::Rejected("inventory panel not found"), None);
         };
         let y_off = (frame.height / 2) as i32;
         let found = MesoBox {
@@ -83,9 +97,18 @@ pub fn read_mesos(frame: &Frame, cnn: &DigitCnn) -> MesoRead {
             value: found_q.value,
             score: found_q.score,
         };
-        return finish_meso_read(frame, &found, cnn);
+        return finish_located(frame, &found, cnn);
     };
-    finish_meso_read(frame, &found, cnn)
+    finish_located(frame, &found, cnn)
+}
+
+fn finish_located(
+    frame: &Frame,
+    found: &MesoBox,
+    cnn: &DigitCnn,
+) -> (MesoRead, Option<[i32; 4]>) {
+    let read = finish_meso_read(frame, found, cnn);
+    (read, Some(found.bbox))
 }
 
 fn finish_meso_read(frame: &Frame, found: &MesoBox, cnn: &DigitCnn) -> MesoRead {

@@ -863,6 +863,107 @@ export function buildItemTooltip(
   };
 }
 
+/** Shop routes (Bruno, Jan 1, 2027): the map-by-map sequence
+ *  shown under a Shop source in the Item Finder, in the same
+ *  "Town → Map → Map" step style as the Finder's hidden-street
+ *  routes (HIDDEN_STREET_ACCESS in guide.ts). There is no map
+ *  adjacency graph in the app's data — the existing route
+ *  machinery is curated, verified prose chains — so these
+ *  sequences are curated the same way and use ONLY names the
+ *  app's own Classic data already carries: the Victoria towns
+ *  (guide-data map.towns / QUEST_TOWN_MAPS), the buildings the
+ *  quest routes name (Henesys Town Hall, Sleepywood Hotel and
+ *  its VIP Sauna), and the weapon stores the shop labels
+ *  themselves name. Origin convention matches the existing
+ *  routes: start at the shop's town. A shop right in town is
+ *  a one-step sequence (the town itself); a shop the data
+ *  gives no verified chain to gets NO route rather than an
+ *  invented one (see shopRoutesForLabel). Keyed by the shop
+ *  NPC's normalized name — the same NPC's other labels in the
+ *  dataset pin the town when one label omits it (Karl). */
+export const SHOP_ROUTES: Record<string, string[]> = {
+  'mina': ['Lith Harbor'],
+  'natasha': ['Lith Harbor'],
+  'silver': ['Lith Harbor'],
+  'luna': ['Henesys'],
+  'sam': ['Henesys', 'Henesys Weapon Store'],
+  'karl': ['Henesys', 'Henesys Weapon Store'],
+  'raymond': ['Henesys', 'Henesys Town Hall'],
+  'len the fairy': ['Ellinia'],
+  'flora': ['Ellinia'],
+  'serabi': ['Ellinia', 'Ellinia Weapon Store'],
+  'arturo': ['Perion'],
+  'harry': ['Perion', 'Perion Weapon Store'],
+  'river': ['Perion', 'Perion Weapon Store'],
+  'cutthroat manny': ['Kerning City'],
+  'don hwang': ['Kerning City'],
+  'dr faymus': ['Kerning City'],
+  // QUEST_NPC_ROUTES (wetbottom): Sleepywood → Sleepywood
+  // Hotel → ride to the VIP Sauna.
+  'mr sweatbottom': ['Sleepywood', 'Sleepywood Hotel', 'VIP Sauna'],
+};
+
+/** The Victoria Island towns the app's data names (guide-data
+ *  map.towns): the fallback origin when a shop label names a
+ *  town but no NPC in SHOP_ROUTES. */
+const SHOP_ROUTE_TOWNS = [
+  'Lith Harbor', 'Henesys', 'Ellinia', 'Perion', 'Kerning City',
+  'Sleepywood', 'Florina Beach', 'Forgotten Hollow',
+];
+
+/** Label text as lowercase word tokens: punctuation is only
+ *  a separator here ('Dr. Faymus (Kerning City)' -> dr faymus
+ *  kerning city), so NPC keys match on whole words and can
+ *  never fire inside another word ('sam' in 'shops'). */
+function labelTokens(text: string): string[] {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
+}
+
+function tokensContain(haystack: string[], needle: string[]): number {
+  outer: for (let i = 0; i + needle.length <= haystack.length; i++) {
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+/** The route sequences for one item source label: one
+ *  sequence per shop the label names (a label can name two,
+ *  e.g. 'Natasha (Lith Harbor) / Don Hwang (Kerning City)'),
+ *  in label order. Empty for non-shop labels and for shops
+ *  the app's data gives no verified chain to — the Finder
+ *  then shows the shop with no route line. Known no-route
+ *  shops in the current data: Pan and Sid (no location
+ *  recorded anywhere), 'Common armor shops' (generic), and
+ *  the 24 Hr Mobile Store at Ant Tunnel Park (locationAccess
+ *  attests the Sleepywood dungeon chain only as prose; its
+ *  intermediate maps are not enumerated in the data, so no
+ *  step sequence is stated). */
+export function shopRoutesForLabel(label: string | null | undefined): string[][] {
+  const text = String(label ?? '');
+  const head = text.split(':', 2)[0].trim().toLowerCase();
+  if (head !== 'shop') return [];
+  const tokens = labelTokens(text);
+  const hits: Array<[number, string[]]> = [];
+  // Longest keys first, so 'len the fairy' wins over any
+  // shorter key that happens to share its words.
+  const keys = Object.keys(SHOP_ROUTES).sort((a, b) => b.split(' ').length - a.split(' ').length);
+  for (const key of keys) {
+    const at = tokensContain(tokens, key.split(' '));
+    if (at >= 0) hits.push([at, SHOP_ROUTES[key]]);
+  }
+  if (hits.length) {
+    hits.sort((a, b) => a[0] - b[0]);
+    return hits.map(([, steps]) => [...steps]);
+  }
+  for (const town of SHOP_ROUTE_TOWNS) {
+    if (tokensContain(tokens, labelTokens(town)) >= 0) return [[town]];
+  }
+  return [];
+}
+
 /** Python item_source_segments: shop/quest/craft/free/drop
  *  source labels grouped for display, in that order. */
 export function itemSourceSegments(item: ItemEntry | null | undefined): Array<[string, string[]]> {

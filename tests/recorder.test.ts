@@ -23,6 +23,10 @@
 //     by name and rejects the call before the body runs, so
 //     the switch never applied and the recorder truthfully
 //     used/labelled the still-active legacy backend.
+//     Resolution (Jan 1, 2027): the legacy capture path and
+//     the backend switch were removed entirely — Windows
+//     Graphics Capture is the only capture method, so there
+//     is no selection left to misapply or mislabel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -128,37 +132,40 @@ test('recorder contract: the panel renders the shared status, not ad-hoc fields'
   assert.ok(!panel.includes("'Saved ' + done.frames"), 'the hand-built saved line is back');
 });
 
-// ---- Backend truth: the switch must actually reach the shell.
+// ---- Capture method: exactly one, and it is WGC.
 
-test('backend switch: the command parameter is named backend, as sent', () => {
+test('capture removal: no backend switch or legacy path survives', () => {
   const lib = read('../src-tauri/src/lib.rs');
-  assert.ok(lib.includes('backend: String,'), 'capture_backend_set does not take `backend`');
-  assert.ok(
-    !lib.includes('fn capture_backend_set(app: tauri::AppHandle, name: String)'),
-    'the mismatched `name` parameter is back',
-  );
+  assert.ok(!lib.includes('capture_backend_set'), 'the backend switch command is back');
+  assert.ok(!lib.includes('capture_backend_get'), 'the backend read command is back');
   const panel = read('../frontend/src/SettingsPanel.svelte');
+  assert.ok(!panel.includes('capture_backend'), 'the panel still talks to a backend switch');
+  assert.ok(!panel.includes('Legacy (PrintWindow)'), 'the backend dropdown is back');
+  const capture = read('../src-tauri/src/capture.rs');
+  // (The module doc names the removed APIs in prose; pin the
+  // FFI declarations themselves.)
+  assert.ok(!capture.includes('fn PrintWindow'), 'the legacy PrintWindow path is back');
+  assert.ok(!capture.includes('fn BitBlt'), 'the legacy BitBlt path is back');
   assert.ok(
-    panel.includes("invoke<string>('capture_backend_set', { backend })"),
-    'the panel does not send { backend }',
+    capture.includes('crate::wgc::capture_latest'),
+    'capture_window no longer routes to Windows Graphics Capture',
   );
+  const config = read('../src-tauri/src/config.rs');
   assert.ok(
-    panel.includes("captureBackend = await invoke<string>('capture_backend_get')"),
-    'the panel does not read the applied backend as the bare string it is',
+    config.includes('settings.remove("capture_backend")'),
+    'the dead capture_backend key is persisted again',
   );
-  assert.ok(!panel.includes("invoke<{ backend: string }>('capture_backend_get')"),
-    'the panel again expects an object from capture_backend_get');
 });
 
-test('backend truth: the recorder pins its start backend and logs the session', () => {
+test('backend truth: the recorder captures WGC and logs the session', () => {
   const lib = read('../src-tauri/src/lib.rs');
   assert.ok(
-    lib.includes('capture::capture_window_as(&win, backend)'),
-    'the recorder worker does not capture through the pinned backend',
+    lib.includes('capture::CAPTURE_METHOD'),
+    'the recorder does not name its captures with the one capture method',
   );
   assert.ok(
-    lib.includes('"capture_backend_changed"'),
-    'a mid-recording backend switch is not noted in the diagnostics log',
+    lib.includes('capture::capture_window(&win)'),
+    'the recorder worker does not capture through capture_window',
   );
   const rust = read('../src-tauri/src/recorder.rs');
   assert.ok(rust.includes('"recorder_start"'), 'recorder_start diagnostics entry missing');

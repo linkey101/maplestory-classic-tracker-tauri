@@ -27,7 +27,7 @@ use crate::cnn::DigitCnn;
 use crate::digits::{parse_exp_line, read_number_line};
 use crate::feedocr::ItemNameRecognizer;
 use crate::levelmath::{fmt_int, level_from_exp_percent};
-use crate::mesopanel::{read_mesos, MesoRead};
+use crate::mesopanel::MesoRead;
 use crate::pickup::{parse_meso_line, PickupEvent};
 use crate::reader::Gray;
 use crate::Frame;
@@ -121,11 +121,26 @@ pub fn read_badge(frame: &Frame, rois: &Rois, cnn: &DigitCnn) -> Option<u32> {
 /// inventory balance); every other rejection is a plain
 /// no-read with the panel reader's reason as the raw text.
 pub fn read_mesos_panel(frame: &Frame, cnn: &DigitCnn) -> (Option<i64>, String, bool) {
-    match read_mesos(frame, cnn) {
-        MesoRead::Accepted(value) => (Some(value as i64), format!("{value} (panel)"), false),
-        MesoRead::Rejected(reason) => {
+    read_mesos_panel_located(frame, cnn).0
+}
+
+/// Like `read_mesos_panel`, but also returns the located
+/// amount box whenever the finder located one, for the
+/// engine's panel change gate (see
+/// mesopanel::read_mesos_located). The shop-window
+/// exclusion is detected before locating, so it never
+/// carries a box and can never be gate-cached.
+pub fn read_mesos_panel_located(
+    frame: &Frame,
+    cnn: &DigitCnn,
+) -> ((Option<i64>, String, bool), Option<[i32; 4]>) {
+    match crate::mesopanel::read_mesos_located(frame, cnn) {
+        (MesoRead::Accepted(value), bbox) => {
+            ((Some(value as i64), format!("{value} (panel)"), false), bbox)
+        }
+        (MesoRead::Rejected(reason), bbox) => {
             let excluded = reason == "shop or trade window open";
-            (None, reason.to_string(), excluded)
+            ((None, reason.to_string(), excluded), bbox)
         }
     }
 }

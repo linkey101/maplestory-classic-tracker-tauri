@@ -559,9 +559,17 @@ pub fn start(
         let mut last_read_path = String::new();
         let mut streak_captured = false;
         while running.load(Ordering::SeqCst) {
+            // Deadline pacing (Jan 1, 2027 performance
+            // round): the next poll starts poll_ms after THIS
+            // one started; only the remainder is slept at the
+            // bottom of the loop, so the configured rate is
+            // the real rate.
+            let iteration_started = std::time::Instant::now();
+            let capture_started = std::time::Instant::now();
             let frame_result = find_game_window()
                 .ok_or_else(|| "game window not found".to_string())
                 .and_then(|win| capture_window(&win).map(|(frame, _)| (frame, win.rect)));
+            let capture_ms = capture_started.elapsed().as_secs_f64() * 1000.0;
             let now = now_seconds();
             let snapshot = match frame_result {
                 Ok((frame, window)) => {
@@ -687,6 +695,27 @@ pub fn start(
                                     "feed_mesos": engine.totals.meso_total,
                                     "inventory_mesos": engine.meso_tracker.last,
                                     "inventory_gained": engine.meso_tracker.gained(),
+                                    // Per-stage timings (Jan 1,
+                                    // 2027 performance round):
+                                    // capture is the shell's
+                                    // window find + WGC grab;
+                                    // the rest are the core's
+                                    // own stage times for this
+                                    // poll. `poll` is the core
+                                    // total; the loop cadence
+                                    // is deadline-based, so a
+                                    // slow stage shows up here
+                                    // instead of silently
+                                    // stretching the interval.
+                                    "timings": {
+                                        "capture_ms": capture_ms,
+                                        "anchor_ms": outcome.timings.anchor_ms,
+                                        "exp_ms": outcome.timings.exp_ms,
+                                        "feed_ms": outcome.timings.feed_ms,
+                                        "panel_ms": outcome.timings.panel_ms,
+                                        "panel_ran": outcome.timings.panel_ran,
+                                        "poll_ms": outcome.timings.total_ms,
+                                    },
                                 }));
                             }
                             // Reconciliation disagreements are
@@ -790,10 +819,25 @@ pub fn start(
                 }
             };
             let _ = app.emit("live-snapshot", &snapshot);
-            std::thread::sleep(Duration::from_millis(poll_ms));
+            sleep_remainder(iteration_started, poll_ms);
         }
     });
     Ok("live started".into())
+}
+
+/// Sleep only what is left of the poll period since
+/// `started` (deadline pacing, Jan 1, 2027 performance
+/// round): an over-long poll starts the next one
+/// immediately instead of stacking its full cost on top of
+/// a full sleep — the old loop's true cadence was
+/// poll_ms + capture + processing, which is why values
+/// visibly lagged at a configured 300 ms.
+fn sleep_remainder(started: std::time::Instant, period_ms: u64) {
+    let period = Duration::from_millis(period_ms);
+    let elapsed = started.elapsed();
+    if elapsed < period {
+        std::thread::sleep(period - elapsed);
+    }
 }
 
 /// Python `_note_recent_gain`: one entry per key, replaced.
@@ -1084,11 +1128,17 @@ impl Clone for PreviewShared {
     }
 }
 
-/// Preview cadence floor: the configured poll rate, but never
-/// faster than 1.5 s — idle freshness without session-level
-/// capture cost.
+/// Preview cadence (Jan 1, 2027 performance round): the
+/// configured poll rate, unchanged. The old 1.5 s floor
+/// meant pre-Start values could never refresh faster than
+/// 1.5 s + work no matter what poll_ms said; the value that
+/// reaches here is already clamped by clamp_poll_ms
+/// (300 ms minimum, 700 ms default), which is the sane
+/// floor. With anchor caching and the panel change gate
+/// the per-poll cost is small enough to run at the
+/// configured rate.
 fn preview_poll_ms(settings_poll_ms: u64) -> u64 {
-    settings_poll_ms.max(1500)
+    settings_poll_ms
 }
 
 pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<String, String> {
@@ -1141,6 +1191,8 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
         let mut gains: Vec<RecentGain> = Vec::new();
         let mut last_good: Option<PreviewSnapshot> = None;
         while running.load(Ordering::SeqCst) {
+            // Deadline pacing, same as the session worker.
+            let iteration_started = std::time::Instant::now();
             let frame_result = find_game_window()
                 .ok_or_else(|| {
                     "game window not found (is MapleStory Classic running and visible?)".to_string()
@@ -1250,7 +1302,7 @@ pub fn preview_start(app: tauri::AppHandle, shared: PreviewShared) -> Result<Str
                 *slot = Some(snap.clone());
             }
             let _ = app.emit("preview-snapshot", &snap);
-            std::thread::sleep(Duration::from_millis(poll_ms));
+            sleep_remainder(iteration_started, poll_ms);
         }
     });
     Ok("preview started".into())

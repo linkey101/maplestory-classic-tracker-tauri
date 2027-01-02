@@ -236,6 +236,50 @@ pub struct PollOutcome {
     /// Consecutive anchor-miss polls up to and including
     /// this one (0 on a pipeline poll).
     pub anchor_miss_streak: u32,
+    /// Per-stage timings for this poll (Jan 1, 2027
+    /// performance round): the shell logs them throttled
+    /// into reader-diagnostics.jsonl next to the read path,
+    /// so a slow stage can never hide behind a vague
+    /// "values update slowly" again. On the fallback path
+    /// only anchor_ms (the failed lookup) and total_ms are
+    /// meaningful; the stage fields stay 0.
+    pub timings: PollTimings,
+}
+
+/// Per-stage wall times of one pipeline poll, in
+/// milliseconds. `panel_ran` distinguishes "the panel clock
+/// did not fire this poll" (panel_ms = 0, normal) from a
+/// panel stage that genuinely cost ~0 (the change gate
+/// re-presented the last read).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PollTimings {
+    pub anchor_ms: f64,
+    pub exp_ms: f64,
+    pub feed_ms: f64,
+    pub panel_ms: f64,
+    pub panel_ran: bool,
+    pub total_ms: f64,
+}
+
+/// Exact pixel digest of a meso amount box (FNV-1a over the
+/// box's gray pixels), for the panel change gate. Unlike
+/// `frame_hash`'s coarse box average — tuned for feed lines —
+/// this flips on ANY pixel change, so a single changed digit
+/// always re-runs the full panel read in the same tick. The
+/// box is small (~120x14 px), so the exact pass is cheap.
+/// None when the box falls outside the frame.
+fn panel_box_digest(frame: &Frame, bbox: [i32; 4]) -> Option<u64> {
+    let gray = frame.to_gray();
+    let crop = gray.crop(bbox[0], bbox[1], bbox[2], bbox[3]);
+    if crop.width == 0 || crop.height == 0 {
+        return None;
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &p in &crop.px {
+        hash ^= p as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Some(hash ^ (((crop.width as u64) << 32) | crop.height as u64))
 }
 
 // ------------------------------------------------------------ the engine
@@ -298,6 +342,24 @@ pub struct LiveEngine {
     /// Consecutive polls where the button anchor was not
     /// found and the fallback path ran.
     pub anchor_miss_streak: u32,
+    /// Anchor cache (Jan 1, 2027 performance round): the
+    /// last found button cluster, verified per poll with a
+    /// small local search instead of the full multi-scale
+    /// scan (~150 ms per poll on the bench corpus). The
+    /// cached frame size keys the cache: a resize bypasses
+    /// verification and runs the full search directly.
+    anchor_cache: Option<crate::anchor::Anchor>,
+    anchor_cache_dims: (u32, u32),
+    /// Panel change gate (Jan 1, 2027 performance round):
+    /// the last located meso amount box, an exact pixel
+    /// digest of its crop, and the last full panel result.
+    /// While the box's pixels are unchanged the amount is
+    /// unchanged, so the 4 s panel tick re-presents the
+    /// last result instead of paying the whole-frame
+    /// locate scan (~560 ms on the bench corpus) again.
+    panel_box: Option<[i32; 4]>,
+    panel_box_hash: Option<u64>,
+    panel_last: Option<(Option<i64>, String, bool)>,
     map_votes: Vec<String>,
     picked_at_meso_read: Option<i64>,
     level_scan_failures: u32,
@@ -366,6 +428,11 @@ impl LiveEngine {
             pipeline_cnn_failed: false,
             pipeline_last_exp: None,
             anchor_miss_streak: 0,
+            anchor_cache: None,
+            anchor_cache_dims: (0, 0),
+            panel_box: None,
+            panel_box_hash: None,
+            panel_last: None,
             heal_streak: None,
             map_votes: Vec::new(),
             picked_at_meso_read: None,
@@ -1354,6 +1421,46 @@ impl LiveEngine {
         outcome
     }
 
+    /// Pipeline panel part (Jan 1, 2027 performance round):
+    /// the whole-frame locate scan cost ~560 ms per run on
+    /// the bench corpus. While the last located amount box
+    /// is pixel-identical in this frame, the read's outcome
+    /// is identical too (the readers are deterministic), so
+    /// the last full result is re-presented — accepted or
+    /// located-and-rejected alike; any pixel difference
+    /// runs the full located read in the same tick, so a
+    /// changed balance is never delayed. A read that
+    /// locates no panel (closed, covered, moved, or the
+    /// pre-locate shop exclusion) clears the gate, and the
+    /// next tick locates from scratch, as before.
+    fn pipeline_panel_part(
+        &mut self,
+        frame: &Frame,
+        cnn: &crate::cnn::DigitCnn,
+    ) -> (Option<i64>, String, bool) {
+        if let (Some(bbox), Some(digest)) = (self.panel_box, self.panel_box_hash) {
+            if panel_box_digest(frame, bbox) == Some(digest) {
+                if let Some(last) = &self.panel_last {
+                    return last.clone();
+                }
+            }
+        }
+        let (result, bbox) = crate::pipeline::read_mesos_panel_located(frame, cnn);
+        match bbox {
+            Some(bbox) => {
+                self.panel_box = Some(bbox);
+                self.panel_box_hash = panel_box_digest(frame, bbox);
+                self.panel_last = Some(result.clone());
+            }
+            None => {
+                self.panel_box = None;
+                self.panel_box_hash = None;
+                self.panel_last = None;
+            }
+        }
+        result
+    }
+
     /// Shared poll tail: apply part errors, then the
     /// read-health bookkeeping (the status line must say when
     /// EXP is not reading instead of claiming the screen is
@@ -1449,17 +1556,41 @@ impl LiveEngine {
         now: f64,
         running: bool,
     ) -> PollOutcome {
+        let poll_started = std::time::Instant::now();
+        let mut timings = PollTimings::default();
         if self.pipeline_cnn.is_none() && !self.pipeline_cnn_failed {
             match crate::cnn::DigitCnn::embedded() {
                 Ok(cnn) => self.pipeline_cnn = Some(cnn),
                 Err(_) => self.pipeline_cnn_failed = true,
             }
         }
+        // Anchor (Jan 1, 2027 performance round): the full
+        // multi-scale search cost ~150 ms per poll on the
+        // bench corpus. The cluster only moves with the
+        // window, so a cached anchor is verified with a
+        // small local search; a failed verify (or a frame
+        // size change) runs the full search in the SAME
+        // poll, so a moved window costs one full search,
+        // never a stale or missed reading.
+        let anchor_started = std::time::Instant::now();
         let anchor = if self.pipeline_cnn.is_some() {
-            crate::anchor::find_anchor(frame)
+            let dims = (frame.width, frame.height);
+            let found = match self.anchor_cache {
+                Some(cached) if self.anchor_cache_dims == dims => {
+                    crate::anchor::verify_anchor(frame, &cached)
+                        .or_else(|| crate::anchor::find_anchor(frame))
+                }
+                _ => crate::anchor::find_anchor(frame),
+            };
+            if let Some(found) = found {
+                self.anchor_cache = Some(found);
+                self.anchor_cache_dims = dims;
+            }
+            found
         } else {
             None
         };
+        timings.anchor_ms = anchor_started.elapsed().as_secs_f64() * 1000.0;
         let Some(anchor) = anchor else {
             if self.pipeline_cnn.is_some() {
                 self.anchor_miss_streak += 1;
@@ -1470,6 +1601,8 @@ impl LiveEngine {
             );
             outcome.read_path = "fallback".to_string();
             outcome.anchor_miss_streak = self.anchor_miss_streak;
+            timings.total_ms = poll_started.elapsed().as_secs_f64() * 1000.0;
+            outcome.timings = timings;
             if self.anchor_miss_streak >= ANCHOR_MISS_SURFACE {
                 self.part_status.set_error(
                     "anchor",
@@ -1485,13 +1618,20 @@ impl LiveEngine {
         // straight back afterwards.
         let cnn = self.pipeline_cnn.take().expect("cnn present");
         let rois = anchor.rois(frame.width, frame.height);
+        let stage = std::time::Instant::now();
         let (exp, exp_cached) = self.pipeline_exp_part(frame, &rois, &cnn);
+        timings.exp_ms = stage.elapsed().as_secs_f64() * 1000.0;
+        let stage = std::time::Instant::now();
         let (events, pickup_raw, pickup_unchanged) =
             self.pipeline_feed_part(frame, &rois, ocr);
+        timings.feed_ms = stage.elapsed().as_secs_f64() * 1000.0;
         let mut meso = (None, String::new(), false);
         if self.settings.auto_meso && now - *self.clocks.get("meso").unwrap_or(&0.0) >= 4.0 {
             self.clocks.insert("meso".into(), now);
-            meso = crate::pipeline::read_mesos_panel(frame, &cnn);
+            timings.panel_ran = true;
+            let stage = std::time::Instant::now();
+            meso = self.pipeline_panel_part(frame, &cnn);
+            timings.panel_ms = stage.elapsed().as_secs_f64() * 1000.0;
             if let Some(value) = meso.0 {
                 self.last_raw.insert("meso".into(), format!("{value} (panel)"));
             }
@@ -1526,6 +1666,8 @@ impl LiveEngine {
             &mut outcome,
         );
         self.finish_poll(&mut outcome, exp_has_value, now, running);
+        timings.total_ms = poll_started.elapsed().as_secs_f64() * 1000.0;
+        outcome.timings = timings;
         outcome
     }
 
