@@ -932,3 +932,44 @@ A companion overlay for MapleStory Classic. It watches your game screen and keep
 **Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
 
 Free for personal use and sharing with friends. Not for sale.
+
+## Release notes — v1.0.18 (Jan 1, 2027)
+
+Published via tag tauri-v1.0.18; the Actions run
+(53262878175) succeeded end to end on the first attempt,
+all steps green, including Build and sign. This release
+improves the Quest Helper (the selected quest map now
+sits directly above its card and travels with the
+selection, every quest map renders at its true
+proportions, and quests gain sorting plus category
+filters: Job, Event, Community Board, Daily, Weekly,
+Normal), turns the Item Finder and Quest Helper sort
+controls into dropdown selectors, adds the shared
+detailed stats card on gear hover in the Build and
+Finder tabs, and re-derives every class filter from
+the same OSMS item record as the stats card (348 of
+615 covered equips reclassified). The workflow read
+these notes from `release-notes/v1.0.18.json`; they
+are mirrored here as the drafting record.
+
+### Short notes (for latest.json — shown in the app's update banner)
+
+MapleStory Classic Tracker 1.0.18 improves the Quest Helper: the map for your selected quest now sits right above its card and every quest map renders at its true proportions. Quests gain sorting and category filters including Event, Community Board, Daily and Weekly. Sort controls are dropdowns now, hovering gear in the Build and Finder tabs shows its full stats, and the class filters were audited against the real item data so hundreds of pieces sit under their correct class.
+
+### Full notes (release body)
+
+**MapleStory Classic Tracker 1.0.18**
+
+A companion overlay for MapleStory Classic. It watches your game screen and keeps a live tally of your session — current EXP and percent, EXP and mesos per hour, and a to-level ETA — alongside a full Classic guide (builds and skills for all 25 paths, every quest with maps, and a monster/item/training finder). It only ever *reads* the screen: no game input, no automation, no HP/MP scanning, no reading of the memory or files of the game, and no network traffic except checking for its own updates.
+
+**What is new in 1.0.18:**
+
+- **The Quest Helper map follows your selected quest.** The map for the quest you pick now sits directly above its card and moves with your selection, and every quest map renders at its true proportions — the Victoria Island map was being squashed to half its height by an old sizing rule, and that is fixed.
+- **Quest sorting and category filters.** Quests can now be sorted by level, name, or reward, and filtered by category: Job, Event, Community Board, Daily, Weekly, and Normal.
+- **Sort controls are dropdowns now.** The Item Finder and Quest Helper sorts are dropdown selectors in the same style as the Class and Build selectors, sitting at the right above the list.
+- **Hovering gear shows its full stats.** In the Build tab and the Finder alike, hovering any piece of gear brings up its detailed stats card — requirements, class, and every stat line — the same card everywhere.
+- **The class filters were audited against the real item data.** Hundreds of pieces of gear were sitting under the wrong class (most of them lumped into Beginner/Common); each one now derives its class from the same item record as its stats card, so the filters and the stats can never disagree.
+
+**Installing:** download the `.exe` below and run it — it installs per-user with no administrator prompt, brings its own WebView2 and Tesseract, and needs no other downloads. Already running the tracker? The app will offer this update itself (check on launch, or Settings → Check for updates), verify its signature, and restart into it.
+
+Free for personal use and sharing with friends. Not for sale.

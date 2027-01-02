@@ -1749,3 +1749,73 @@ Three verified batches since v1.0.16:
   feed-reader bundling decision, CNN panel-font
   training, corpus growth toward the 500+ frame
   certification target.
+
+## Release v1.0.18 (Jan 1, 2027) — Quest Helper maps, sorting, categories, gear hover, class audit
+
+Four verified batches since v1.0.17:
+
+- Quest Helper: the selected quest's map now renders
+  directly above the selected quest card and travels
+  with the selection in both views; all quest maps
+  render at natural aspect (the Victoria map was
+  being squashed to half height by an old rule;
+  object-fit contain + aspect-correct boxes, swept
+  over all 19 assets); quest sorting (Level / Name /
+  Reward); category chips from real dataset evidence
+  (All 459, Job 24, Event 35, Community Board 72 -
+  genuinely the giver name, Daily 26, Weekly 43,
+  Normal 321); the "the the" note typo fixed.
+- Sort dropdowns: Item Finder and Quest Helper sorts
+  are now dropdown selectors in the Class/Build
+  style, right-aligned above the grid/list,
+  replacing the chips rows.
+- Gear hover tooltips: one shared stats card
+  (ItemStatsCard) now appears on hover (300 ms
+  settle, edge-flipping, clicks untouched) over gear
+  in the Build tab (slots + weapon progression,
+  shortened names resolved) and the Finder (tiles in
+  both grids + drop cells); the five OSMS-unmatched
+  equips stay prose-only.
+- Class filter audit: filter classes now derive from
+  the same OSMS record class list as the stats card;
+  348 of 615 covered equips were reclassified (Gear
+  Beginner/Common 344 -> 69; Lemona Common ->
+  Magician); the 5 record-less equips keep
+  guide-based classes, documented. Record:
+  bench/class-filter-audit-2027-01-01.md.
+
+- Version bumped 1.0.17 → 1.0.18 in all four manifests.
+- Release notes written to release-notes/v1.0.18.json
+  (short + body; the short text was asserted free of
+  apostrophes, per the v1.0.6 lesson).
+- Suites on the bumped tree, all green: npm test
+  286/286, tsc clean, stress ok (306 checks,
+  0 failures), tracker-core cargo 146 passing
+  (126 lib + 6 + 5 + 9).
+- Push: scripts/push-tauri-followup.py, dry run first,
+  then executed. 28 files landed as commit
+  3f377f452e04f1309d98964972fb0d0565dbfb97, every
+  pushed path sha-verified. models/ and the generated
+  CNN datasets (scripts/cnn/data) were held out of
+  the push and restored afterwards, as in prior
+  cycles.
+- Tag: annotated tag tauri-v1.0.18 (tag object
+  789e0750a612a3651fc85b01347245f8c0245d79) on the
+  release commit, created via the Git Data API.
+- Actions run 53262878175 succeeded end to end on the
+  first attempt, every step green, including Build
+  and sign:
+  https://github.com/linkey101/maplestory-classic-tracker-tauri/actions/runs/53262878175
+- Release verified: v1.0.18, title "MapleStory Classic
+  Tracker v1.0.18" (no "(Tauri)"), assets latest.json
+  (1,254 B) + MapleStory.Classic.Tracker_1.0.18_x64-setup.exe
+  (7,843,400 B) + its .sig (464 B). The unauthenticated
+  releases/latest/download/latest.json serves the
+  1.0.18 manifest with a non-empty signature (464
+  chars), and its installer URL (dotted GitHub-stored
+  name) returns HTTP 200 with the matching content
+  length (7,843,400).
+- Open items carried forward, unchanged: PP-OCR
+  feed-reader bundling decision, CNN panel-font
+  training, corpus growth toward the 500+ frame
+  certification target.
