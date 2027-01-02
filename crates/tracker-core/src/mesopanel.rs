@@ -20,16 +20,72 @@
 //!    legacy scan's own value; the read is accepted only when
 //!    both agree. Two different recognisers disagreeing is a
 //!    rejection, never a coin flip.
+//!
+//! Exact grade (Jan 1, 2027 meso latency round): the two-
+//! recogniser rule had a cost Bruno felt live — the CNN
+//! systematically misreads this panel's font (a '1' lands on
+//! its '[' class, one '8' variant reads as '6'), so its veto
+//! froze the confirmed balance for minutes at a time while
+//! the FINDER was reading the panel correctly on every poll.
+//! A finder read whose own evidence is exact-grade — the
+//! white-box panel check passed, the thousands-grouping
+//! grammar is valid (the finder validates it before a
+//! candidate exists), and the per-digit evidence is strong
+//! (see the thresholds below) — is therefore accepted on the
+//! finder's say-so alone as `MesoRead::Exact`, and the
+//! engine confirms it on a single sighting when it is
+//! consistent with the ledger. Weaker reads keep the
+//! agreement path above, unchanged. The thresholds were set
+//! from the corpus dump (examples/meso_grade_dump.rs):
+//! every true panel in the corpus reads mean >= 0.819 with
+//! weakest digit >= 0.725, while the strongest FALSE
+//! candidate (scenery digits on closed-inventory frames)
+//! reaches mean 0.767 / weakest digit 0.550 — the bars sit
+//! between the two populations on both axes at once.
 
 use crate::cnn::DigitCnn;
 use crate::digits::{read_number_line, segment_glyphs};
 use crate::reader::{detect_money_window, find_meso_box, MesoBox};
 use crate::Frame;
 
+/// Exact-grade bars on the finder read's own evidence: the
+/// mean per-digit score and the weakest digit's score.
+pub const EXACT_MIN_MEAN_SCORE: f64 = 0.80;
+pub const EXACT_MIN_DIGIT_SCORE: f64 = 0.65;
+
+/// True when a located box carries exact-grade evidence:
+/// the filled pass's white-box check passed (the outline
+/// pass never qualifies) and both score bars clear. The
+/// thousands-grouping grammar is already valid for any box
+/// the finder returns — both scan passes validate it before
+/// a candidate exists.
+pub fn is_exact_grade(found: &MesoBox) -> bool {
+    found.white_box
+        && found.score >= EXACT_MIN_MEAN_SCORE
+        && found.min_score >= EXACT_MIN_DIGIT_SCORE
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum MesoRead {
+    /// Accepted by the two-recogniser agreement.
     Accepted(u64),
+    /// Accepted on the finder's exact-grade evidence alone;
+    /// the engine may confirm it on a single sighting.
+    Exact(u64),
     Rejected(&'static str),
+}
+
+impl MesoRead {
+    pub fn value(&self) -> Option<u64> {
+        match self {
+            MesoRead::Accepted(v) | MesoRead::Exact(v) => Some(*v),
+            MesoRead::Rejected(_) => None,
+        }
+    }
+
+    pub fn is_exact(&self) -> bool {
+        matches!(self, MesoRead::Exact(_))
+    }
 }
 
 /// Occlusion test, relative to the line's own glyphs: a
@@ -64,9 +120,21 @@ pub fn read_mesos(frame: &Frame, cnn: &DigitCnn) -> MesoRead {
 /// whole-frame locate scan does not have to run again.
 /// The two pre-locate rejections (shop window, panel not
 /// found) return no box: there is nothing to gate on.
-pub fn read_mesos_located(frame: &Frame, cnn: &DigitCnn) -> (MesoRead, Option<[i32; 4]>) {
+///
+/// The third element is the located box's panel-shaped
+/// evidence (white-box pass with a mean digit score at the
+/// exact-grade mean bar): a rejected read on a panel-shaped
+/// box is a real panel the second recogniser vetoed, safe
+/// to change-gate until its pixels move; a rejected read
+/// on a weaker box may be scenery, and the caller re-locates
+/// on a throttle instead of trusting the gate (see
+/// LiveEngine's panel part).
+pub fn read_mesos_located(
+    frame: &Frame,
+    cnn: &DigitCnn,
+) -> (MesoRead, Option<[i32; 4]>, bool) {
     if detect_money_window(frame) {
-        return (MesoRead::Rejected("shop or trade window open"), None);
+        return (MesoRead::Rejected("shop or trade window open"), None, false);
     }
     let Some(found) = find_meso_box(frame) else {
         // The framed scan reads the whole frame at half
@@ -84,7 +152,7 @@ pub fn read_mesos_located(frame: &Frame, cnn: &DigitCnn) -> (MesoRead, Option<[i
             (frame.height - frame.height / 2) as usize,
         );
         let Some(found_q) = find_meso_box(&quad) else {
-            return (MesoRead::Rejected("inventory panel not found"), None);
+            return (MesoRead::Rejected("inventory panel not found"), None, false);
         };
         let y_off = (frame.height / 2) as i32;
         let found = MesoBox {
@@ -96,6 +164,9 @@ pub fn read_mesos_located(frame: &Frame, cnn: &DigitCnn) -> (MesoRead, Option<[i
             ],
             value: found_q.value,
             score: found_q.score,
+            min_score: found_q.min_score,
+            min_lead: found_q.min_lead,
+            white_box: found_q.white_box,
         };
         return finish_located(frame, &found, cnn);
     };
@@ -106,12 +177,20 @@ fn finish_located(
     frame: &Frame,
     found: &MesoBox,
     cnn: &DigitCnn,
-) -> (MesoRead, Option<[i32; 4]>) {
+) -> (MesoRead, Option<[i32; 4]>, bool) {
     let read = finish_meso_read(frame, found, cnn);
-    (read, Some(found.bbox))
+    let panel_shaped = found.white_box && found.score >= EXACT_MIN_MEAN_SCORE;
+    (read, Some(found.bbox), panel_shaped)
 }
 
 fn finish_meso_read(frame: &Frame, found: &MesoBox, cnn: &DigitCnn) -> MesoRead {
+    // Exact-grade finder reads stand on their own evidence
+    // (see the module docs): the CNN leg of the agreement
+    // path below is precisely what misreads this panel's
+    // font, so it is not consulted for them.
+    if is_exact_grade(found) && found.value >= 0 {
+        return MesoRead::Exact(found.value as u64);
+    }
     let gray = frame.to_gray();
     let [x1, y1, x2, y2] = found.bbox;
     let crop = gray.crop(x1 - 2, y1 - 2, x2 + 2, y2 + 2);
@@ -208,33 +287,42 @@ mod tests {
         // shattered the amount line on real frames, so the
         // panel finder rejected panels whose amount is
         // plainly legible. Both labelled corpus panels must
-        // now read exactly, end to end (finder + CNN
-        // agreement).
+        // now read exactly, end to end. Since the meso
+        // latency round these reads carry exact-grade finder
+        // evidence (measured in the corpus dump: mean
+        // 0.82-0.88, weakest digit 0.73-0.80), so they land
+        // as Exact, not via the CNN agreement.
         let cnn = DigitCnn::embedded().expect("embedded weights");
         // Frame 21 pins the full-height-separator fix: its
         // amount ends in the meso '1', which the classifier
         // first read as '.'.
         let wgc21 = corpus_frame("corpus/v2-wgc/frames/frame-000021.png");
-        assert_eq!(read_mesos(&wgc21, &cnn), MesoRead::Accepted(483_321));
+        assert_eq!(read_mesos(&wgc21, &cnn), MesoRead::Exact(483_321));
         let wgc31 = corpus_frame("corpus/v2-wgc/frames/frame-000031.png");
-        assert_eq!(read_mesos(&wgc31, &cnn), MesoRead::Accepted(483_350));
+        assert_eq!(read_mesos(&wgc31, &cnn), MesoRead::Exact(483_350));
         let wgc = corpus_frame("corpus/v2-wgc/frames/frame-000051.png");
-        assert_eq!(read_mesos(&wgc, &cnn), MesoRead::Accepted(483_455));
+        assert_eq!(read_mesos(&wgc, &cnn), MesoRead::Exact(483_455));
         let legacy =
             corpus_frame("corpus/v1/frames/legacy-sample-2027-01-01/frame-000934.png");
-        assert_eq!(read_mesos(&legacy, &cnn), MesoRead::Accepted(474_445));
+        assert_eq!(read_mesos(&legacy, &cnn), MesoRead::Exact(474_445));
     }
 
     #[test]
     fn closed_inventory_frame_never_accepts() {
         // Legacy frame-000004: Perion town, inventory closed,
         // no meso amount anywhere on screen. The read must
-        // reject, never invent a balance.
+        // reject, never invent a balance. The finder DOES
+        // produce a scenery candidate here (90,109 at mean
+        // 0.740 / weakest digit 0.521 in the corpus dump):
+        // below both exact bars, so it stays on the agreement
+        // path, where the CNN veto rejects it.
         let cnn = DigitCnn::embedded().expect("embedded weights");
         let frame =
             corpus_frame("corpus/v1/frames/legacy-sample-2027-01-01/frame-000004.png");
         match read_mesos(&frame, &cnn) {
-            MesoRead::Accepted(v) => panic!("closed-inventory frame accepted {v}"),
+            MesoRead::Accepted(v) | MesoRead::Exact(v) => {
+                panic!("closed-inventory frame accepted {v}")
+            }
             MesoRead::Rejected(reason) => {
                 eprintln!("closed-inventory read rejected: {reason}");
             }
@@ -250,7 +338,7 @@ mod tests {
         let frame = fixture("meso-window.rgba", 640, 300);
         let cnn = DigitCnn::embedded().expect("embedded weights");
         match read_mesos(&frame, &cnn) {
-            MesoRead::Accepted(v) => assert_eq!(v, 822_097),
+            MesoRead::Accepted(v) | MesoRead::Exact(v) => assert_eq!(v, 822_097),
             MesoRead::Rejected(_) => {}
         }
     }
@@ -260,7 +348,7 @@ mod tests {
         // jan1-meso.rgba: Bruno's real inventory crop, 2,940.
         let cnn = DigitCnn::embedded().expect("embedded weights");
         let frame = fixture("jan1-meso.rgba", 340, 70);
-        assert_eq!(read_mesos(&frame, &cnn), MesoRead::Accepted(2_940));
+        assert_eq!(read_mesos(&frame, &cnn).value(), Some(2_940));
         // Paint an opaque blob over the digit row (the amount
         // sits at [218,41]-[260,54] in this crop): the read
         // must reject, never guess through the occlusion.
@@ -275,7 +363,9 @@ mod tests {
             }
         }
         match read_mesos(&occluded, &cnn) {
-            MesoRead::Accepted(v) => panic!("occluded read accepted {v}"),
+            MesoRead::Accepted(v) | MesoRead::Exact(v) => {
+                panic!("occluded read accepted {v}")
+            }
             MesoRead::Rejected(reason) => {
                 eprintln!("occluded read rejected: {reason}");
             }

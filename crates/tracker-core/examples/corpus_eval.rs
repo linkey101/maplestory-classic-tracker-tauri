@@ -191,8 +191,10 @@ fn main() {
         if let Some(t_meso) = truth_meso {
             meso_new.labelled += 1;
             match read_mesos(&frame, &cnn) {
-                MesoRead::Accepted(v) if v == t_meso => meso_new.exact += 1,
-                MesoRead::Accepted(_) => meso_new.accepted_wrong += 1,
+                MesoRead::Accepted(v) | MesoRead::Exact(v) if v == t_meso => {
+                    meso_new.exact += 1
+                }
+                MesoRead::Accepted(_) | MesoRead::Exact(_) => meso_new.accepted_wrong += 1,
                 MesoRead::Rejected(_) => meso_new.rejected += 1,
             }
         }

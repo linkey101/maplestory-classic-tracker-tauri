@@ -127,20 +127,33 @@ pub fn read_mesos_panel(frame: &Frame, cnn: &DigitCnn) -> (Option<i64>, String, 
 /// Like `read_mesos_panel`, but also returns the located
 /// amount box whenever the finder located one, for the
 /// engine's panel change gate (see
-/// mesopanel::read_mesos_located). The shop-window
-/// exclusion is detected before locating, so it never
-/// carries a box and can never be gate-cached.
+/// mesopanel::read_mesos_located), whether the read carried
+/// exact-grade finder evidence (the engine may confirm
+/// those on a single sighting), and whether a rejected
+/// read's box was panel-shaped (the engine change-gates
+/// those indefinitely; weaker boxes may be scenery and
+/// re-locate on a throttle). The shop-window exclusion is
+/// detected before locating, so it never carries a box and
+/// can never be gate-cached.
 pub fn read_mesos_panel_located(
     frame: &Frame,
     cnn: &DigitCnn,
-) -> ((Option<i64>, String, bool), Option<[i32; 4]>) {
+) -> ((Option<i64>, String, bool), Option<[i32; 4]>, bool, bool) {
     match crate::mesopanel::read_mesos_located(frame, cnn) {
-        (MesoRead::Accepted(value), bbox) => {
-            ((Some(value as i64), format!("{value} (panel)"), false), bbox)
+        (MesoRead::Accepted(value), bbox, _) => {
+            ((Some(value as i64), format!("{value} (panel)"), false), bbox, false, true)
         }
-        (MesoRead::Rejected(reason), bbox) => {
+        (MesoRead::Exact(value), bbox, _) => {
+            (
+                (Some(value as i64), format!("{value} (panel, exact)"), false),
+                bbox,
+                true,
+                true,
+            )
+        }
+        (MesoRead::Rejected(reason), bbox, panel_shaped) => {
             let excluded = reason == "shop or trade window open";
-            ((None, reason.to_string(), excluded), bbox)
+            ((None, reason.to_string(), excluded), bbox, false, panel_shaped)
         }
     }
 }

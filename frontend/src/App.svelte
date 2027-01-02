@@ -199,7 +199,7 @@
           <button class="btn ghost" onclick={() => openPanel('settings')}>
             <Icon name="gear" size={15} />Settings</button>
           <button class="btn ghost" onclick={() => openPanel('setup')}>
-            <Icon name="sliders" size={15} />Setup</button>
+            <Icon name="scan" size={15} />Setup</button>
           <button class="btn ghost" onclick={resetAll}>
             <Icon name="refresh" size={15} />Reset session</button>
           <button class="btn ghost" onclick={checkUpdates}>

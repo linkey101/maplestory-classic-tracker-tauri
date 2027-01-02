@@ -2285,10 +2285,23 @@ pub fn find_exp_bar(frame: &Frame) -> Option<(i32, i32, i32, i32)> {
 pub struct MesoBox {
     pub bbox: [i32; 4],
     pub value: i64,
+    /// Mean per-digit classification score of the amount.
     pub score: f64,
+    /// Weakest single DIGIT score in the amount (separators
+    /// excluded: their evidence is the grouping grammar, not
+    /// the score). Part of the exact-grade evidence the
+    /// panel reader grades on (mesopanel.rs).
+    pub min_score: f64,
+    /// Weakest single DIGIT lead over its runner-up class.
+    pub min_lead: f64,
+    /// True when the box came from the filled-panel pass
+    /// and passed its white-box check (the digit rows above
+    /// and below the amount are solid panel white). The
+    /// outline pass never sets this.
+    pub white_box: bool,
 }
 
-fn read_digits_inside(gray: &Gray, frame: &Comp, comps: &[Comp]) -> Option<(i64, f64)> {
+fn read_digits_inside(gray: &Gray, frame: &Comp, comps: &[Comp]) -> Option<(i64, f64, f64, f64)> {
     let inside: Vec<&Comp> = comps
         .iter()
         .filter(|c| {
@@ -2324,6 +2337,8 @@ fn read_digits_inside(gray: &Gray, frame: &Comp, comps: &[Comp]) -> Option<(i64,
     });
     let mut chars = String::new();
     let mut scores = Vec::new();
+    let mut min_score = f64::INFINITY;
+    let mut min_lead = f64::INFINITY;
     for comp in &merged {
         let (ch, score, lead) = classify(gray, comp, top, bottom, "0123456789,");
         let floor = if ch == ',' { MIN_PUNCT_SCORE } else { MIN_SCORE };
@@ -2332,6 +2347,10 @@ fn read_digits_inside(gray: &Gray, frame: &Comp, comps: &[Comp]) -> Option<(i64,
         }
         chars.push(ch);
         scores.push(score);
+        if ch.is_ascii_digit() {
+            min_score = min_score.min(score);
+            min_lead = min_lead.min(lead);
+        }
     }
     let bytes = chars.as_bytes();
     if bytes.is_empty()
@@ -2347,7 +2366,12 @@ fn read_digits_inside(gray: &Gray, frame: &Comp, comps: &[Comp]) -> Option<(i64,
         return None;
     }
     let value: i64 = chars.replace(',', "").parse().ok()?;
-    Some((value, scores.iter().sum::<f64>() / scores.len() as f64))
+    Some((
+        value,
+        scores.iter().sum::<f64>() / scores.len() as f64,
+        min_score,
+        min_lead,
+    ))
 }
 
 /// Filled-box meso finder (Dec 31, 2026 rework): Classic
@@ -2472,6 +2496,8 @@ fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
             // panel and label checks below validate the prefix).
             let mut chars = String::new();
             let mut scores: Vec<f64> = Vec::new();
+            let mut min_score = f64::INFINITY;
+            let mut min_lead = f64::INFINITY;
             let mut amount_comps: Vec<Comp> = Vec::new();
             for comp in &group.comps {
                 // Font-matched: the amount classifies against
@@ -2547,6 +2573,10 @@ fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
                 }
                 chars.push(ch);
                 scores.push(score);
+                if ch.is_ascii_digit() {
+                    min_score = min_score.min(score);
+                    min_lead = min_lead.min(lead);
+                }
                 amount_comps.push(*comp);
             }
             if chars.is_empty() || amount_comps.is_empty() {
@@ -2634,6 +2664,11 @@ fn meso_scan_filled(gray: &Gray) -> Option<MesoBox> {
                 bbox: [gx1, group.top, gx2 + 1, group.bottom + 1],
                 value,
                 score: mean_score,
+                min_score,
+                min_lead,
+                // This candidate only exists because the
+                // white-box check above passed.
+                white_box: true,
             };
             if best.map(|b| candidate.score > b.score).unwrap_or(true) {
                 best = Some(candidate);
@@ -2672,7 +2707,9 @@ pub fn meso_scan(
             .collect();
         frames.sort_by_key(|c| c.w() * c.h());
         for fr in frames.iter().take(8) {
-            let Some((value, score)) = read_digits_inside(&gray, fr, &comps) else {
+            let Some((value, score, min_score, min_lead)) =
+                read_digits_inside(&gray, fr, &comps)
+            else {
                 continue;
             };
             let bbox = [
@@ -2691,7 +2728,19 @@ pub fn meso_scan(
                     && (f.h() as f64) >= 0.30 * gray.height as f64
                     && f.x1 < fr.x1 && fr.x2 < f.x2 && f.y1 < fr.y1 && fr.y2 < f.y2
             });
-            return (Some(MesoBox { bbox, value, score }), excluded);
+            return (
+                Some(MesoBox {
+                    bbox,
+                    value,
+                    score,
+                    min_score,
+                    min_lead,
+                    // The outline pass has no white-box
+                    // evidence; its reads never grade exact.
+                    white_box: false,
+                }),
+                excluded,
+            );
         }
     }
     // Filled-box fallback (inventory display, full-res).

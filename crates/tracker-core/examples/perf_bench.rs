@@ -160,8 +160,13 @@ fn main() {
     // One engine per frame, the same frame polled repeatedly:
     // the first poll is cold, the rest run with warm ROI gates
     // and (after this round) a warm anchor cache. Engine time
-    // steps 1.5 s so the 4 s panel clock and 5 s map clock
-    // fire across the run, like the replay gate.
+    // steps 0.3 s — the live poll cadence (poll_ms = 300) —
+    // so the steady-state numbers price the time-based gates
+    // at the rate they actually fire live: the panel stage
+    // runs every poll since the meso latency round, and its
+    // 1 s relocate throttle for unlocated / weakly-located
+    // panels lands every ~4th poll here, not every poll as
+    // the old 1.5 s steps made it look.
     let mut steady_first = Vec::new();
     let mut steady_rest = Vec::new();
     let (mut t_anchor, mut t_exp, mut t_feed, mut t_panel, mut t_total) =
@@ -201,7 +206,7 @@ fn main() {
                 }
             }
             std::hint::black_box(out.read_path);
-            now += 1.5;
+            now += 0.3;
         }
     }
     let n = steady_polls.max(1) as f64;

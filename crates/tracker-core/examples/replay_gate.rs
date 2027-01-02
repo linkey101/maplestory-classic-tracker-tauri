@@ -14,8 +14,9 @@
 //! still character is the normal case, and the engine's
 //! candidate confirmation is allowed its repeat sighting).
 //! The verdict for a frame is taken from its last poll.
-//! Polls step 1.5 s of engine time so the 4 s meso clock
-//! fires once per frame group.
+//! Polls step 1.5 s of engine time; the panel stage runs
+//! on every poll since the meso latency round (it was a
+//! 4 s clock when this harness was written).
 //!
 //! Feed OCR uses a Tesseract CLI provider mirroring the
 //! shell's variants when a `tesseract` binary is on PATH;

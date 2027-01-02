@@ -695,6 +695,15 @@ pub fn start(
                                     "feed_mesos": engine.totals.meso_total,
                                     "inventory_mesos": engine.meso_tracker.last,
                                     "inventory_gained": engine.meso_tracker.gained(),
+                                    // Why the inventory figure
+                                    // did what it did this poll
+                                    // (meso latency round): the
+                                    // engine's one-line account
+                                    // - accepted on what
+                                    // evidence, awaiting a
+                                    // repeat sighting, or the
+                                    // rejection reason.
+                                    "meso_note": outcome.meso_note,
                                     // Per-stage timings (Jan 1,
                                     // 2027 performance round):
                                     // capture is the shell's

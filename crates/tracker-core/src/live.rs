@@ -63,6 +63,12 @@ pub const MIN_POLL_MS: u64 = 300;
 /// cry wolf, a sustained one must not stay silent).
 pub const ANCHOR_MISS_SURFACE: u32 = 5;
 
+/// While no inventory panel is located, full panel locates
+/// retry at most this often (seconds of engine time). The
+/// panel stage itself runs every poll; this only throttles
+/// the expensive whole-frame scan on the no-panel path.
+pub const PANEL_RELOCATE_MIN_INTERVAL_SECS: f64 = 1.0;
+
 /// Prefix of the badge cross-check note (handle_reading):
 /// the one "level" part error that is pure cross-check
 /// noise while EXP is healthy. Shared by the push site and
@@ -197,6 +203,14 @@ pub struct PollOutcome {
     pub bad_exp_warning: bool,
     pub credited_events: Vec<PickupEvent>,
     pub meso_accepted: bool,
+    /// One-line account of this poll's inventory-meso read:
+    /// accepted (and on what evidence), awaiting a repeat
+    /// sighting, or the rejection reason. The shell writes
+    /// it into the poll diagnostics entry as `meso_note`
+    /// (Jan 1, 2027 meso latency round: a frozen balance
+    /// used to take a log investigation to explain; now the
+    /// reason rides every heartbeat).
+    pub meso_note: String,
     /// Inventory-delta vs feed disagreements reconciled this
     /// poll (MesoLedger); the shell writes them to the
     /// diagnostics log so meso accuracy is auditable.
@@ -247,10 +261,13 @@ pub struct PollOutcome {
 }
 
 /// Per-stage wall times of one pipeline poll, in
-/// milliseconds. `panel_ran` distinguishes "the panel clock
-/// did not fire this poll" (panel_ms = 0, normal) from a
-/// panel stage that genuinely cost ~0 (the change gate
-/// re-presented the last read).
+/// milliseconds. `panel_ran` distinguishes "the panel stage
+/// did not run this poll" (auto-meso off; panel_ms = 0)
+/// from a panel stage that genuinely cost ~0 (the change
+/// gate re-presented the last read). Since the meso latency
+/// round the panel stage runs on EVERY pipeline poll — the
+/// change gate and the unlocated-relocate throttle inside
+/// it are what keep that cheap.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PollTimings {
     pub anchor_ms: f64,
@@ -352,14 +369,28 @@ pub struct LiveEngine {
     anchor_cache_dims: (u32, u32),
     /// Panel change gate (Jan 1, 2027 performance round):
     /// the last located meso amount box, an exact pixel
-    /// digest of its crop, and the last full panel result.
-    /// While the box's pixels are unchanged the amount is
-    /// unchanged, so the 4 s panel tick re-presents the
-    /// last result instead of paying the whole-frame
-    /// locate scan (~560 ms on the bench corpus) again.
+    /// digest of its crop, and the last full panel result
+    /// (value, raw, excluded, exact-grade). While the box's
+    /// pixels are unchanged the amount is unchanged, so the
+    /// per-poll panel stage re-presents the last result
+    /// instead of paying the whole-frame locate scan
+    /// (~560 ms on the bench corpus) again.
     panel_box: Option<[i32; 4]>,
     panel_box_hash: Option<u64>,
-    panel_last: Option<(Option<i64>, String, bool)>,
+    panel_last: Option<(Option<i64>, String, bool, bool)>,
+    /// Whether the located panel box carried panel-shaped
+    /// evidence at locate time (mesopanel): a rejected read
+    /// on a panel-shaped box is a real panel and gates on
+    /// pixels alone; a weaker box may be scenery and its
+    /// gate expires on the relocate throttle.
+    panel_box_strong: bool,
+    /// When the last full panel LOCATE ran (engine time).
+    /// While no panel is located, locates retry at most
+    /// once per PANEL_RELOCATE_MIN_INTERVAL_SECS: the
+    /// whole-frame scan is the one panel cost the change
+    /// gate cannot absorb, and an open inventory is
+    /// reflected within a second anyway.
+    panel_locate_at: f64,
     map_votes: Vec<String>,
     picked_at_meso_read: Option<i64>,
     level_scan_failures: u32,
@@ -433,6 +464,8 @@ impl LiveEngine {
             panel_box: None,
             panel_box_hash: None,
             panel_last: None,
+            panel_box_strong: false,
+            panel_locate_at: 0.0,
             heal_streak: None,
             map_votes: Vec::new(),
             picked_at_meso_read: None,
@@ -1023,14 +1056,17 @@ impl LiveEngine {
         events: Vec<PickupEvent>,
         pickup_raw: &str,
         pickup_unchanged: bool,
-        meso: (Option<i64>, String, bool),
+        meso: (Option<i64>, String, bool, bool),
         level_part: (Option<u32>, String, String),
         map_name: Option<String>,
         now: f64,
         running: bool,
         outcome: &mut PollOutcome,
     ) {
-        let (meso_value, meso_raw, meso_excluded) = meso;
+        let (meso_value, meso_raw, meso_excluded, meso_exact) = meso;
+        // Kept for the end-of-poll diagnostics note: meso_raw
+        // itself moves into last_raw below.
+        let meso_raw_note = meso_raw.clone();
         let (level_value, level_raw, level_source) = level_part;
         self.last_raw.insert("exp".into(), exp_in.raw.clone());
         if !pickup_raw.is_empty() {
@@ -1340,7 +1376,14 @@ impl LiveEngine {
         }
         if let Some(value) = meso_value {
             let prev_last = self.meso_tracker.last;
-            let accepted = self.meso_tracker.update(Some(value), meso_excluded);
+            // Exact-grade panel reads confirm on a single
+            // ledger-consistent sighting; everything else
+            // keeps the tiered repeat-sighting path.
+            let accepted = if meso_exact {
+                self.meso_tracker.update_exact(Some(value), meso_excluded)
+            } else {
+                self.meso_tracker.update(Some(value), meso_excluded)
+            };
             outcome.meso_accepted = accepted;
             if accepted && self.meso_tracker.last.is_some() {
                 self.picked_at_meso_read = Some(self.meso_picked_up());
@@ -1362,6 +1405,54 @@ impl LiveEngine {
                     }
                 }
             }
+        }
+        outcome.meso_note = self.meso_note(
+            meso_value,
+            &meso_raw_note,
+            meso_excluded,
+            meso_exact,
+            outcome.meso_accepted,
+        );
+    }
+
+    /// The one-line meso account for the poll diagnostics
+    /// (PollOutcome::meso_note): what the inventory read did
+    /// this poll and, when it did not land, why not — the
+    /// rejection reason or the confirmation state, never
+    /// silence.
+    fn meso_note(
+        &self,
+        value: Option<i64>,
+        raw: &str,
+        excluded: bool,
+        exact: bool,
+        accepted: bool,
+    ) -> String {
+        if !self.settings.auto_meso {
+            return "auto meso off".to_string();
+        }
+        if excluded {
+            return "shop or trade window open - inventory readings paused".to_string();
+        }
+        match value {
+            Some(v) if accepted => {
+                if exact {
+                    format!("accepted {v} on one exact-grade sighting")
+                } else {
+                    format!("accepted {v}")
+                }
+            }
+            Some(v) => match self.meso_tracker.confirmation_pending() {
+                Some((pending, count)) => format!(
+                    "awaiting a repeat sighting of {pending} (seen {count}x); read {v} unconfirmed"
+                ),
+                None => format!("read {v} unconfirmed"),
+            },
+            None if !raw.is_empty() => {
+                let reason: String = raw.chars().take(80).collect();
+                format!("rejected: {reason}")
+            }
+            None => "no inventory read this poll".to_string(),
         }
     }
 
@@ -1386,12 +1477,16 @@ impl LiveEngine {
             self.read_exp_part(frame, window, regions, manual, templates, ocr, now, &mut outcome);
         let (events, pickup_raw, pickup_unchanged) =
             self.read_pickup_part(frame, window, regions, manual, ocr, &mut outcome);
-        let mut meso = (None, String::new(), false);
+        let mut meso = (None, String::new(), false, false);
         if self.settings.auto_meso
             && now - *self.clocks.get("meso").unwrap_or(&0.0) >= 4.0
         {
             self.clocks.insert("meso".into(), now);
-            meso = self.read_meso_part(frame, window, regions, manual, templates, ocr, &mut outcome);
+            let (value, raw, excluded) =
+                self.read_meso_part(frame, window, regions, manual, templates, ocr, &mut outcome);
+            // The fallback region reader has no exact-grade
+            // evidence; its reads confirm on the tiered path.
+            meso = (value, raw, excluded, false);
         }
         let mut map_name = None;
         if now - *self.clocks.get("map").unwrap_or(&0.0) >= 5.0 {
@@ -1421,43 +1516,88 @@ impl LiveEngine {
         outcome
     }
 
-    /// Pipeline panel part (Jan 1, 2027 performance round):
-    /// the whole-frame locate scan cost ~560 ms per run on
-    /// the bench corpus. While the last located amount box
+    /// Pipeline panel part. Runs on EVERY poll since the
+    /// meso latency round (it used to fire on a 4 s clock,
+    /// one of the two reasons the confirmed balance lagged
+    /// minutes behind the feed): two gates keep that cheap.
+    /// The change gate (Jan 1, 2027 performance round): the
+    /// whole-frame locate scan cost ~560 ms per run on the
+    /// bench corpus, but while the last located amount box
     /// is pixel-identical in this frame, the read's outcome
     /// is identical too (the readers are deterministic), so
-    /// the last full result is re-presented — accepted or
-    /// located-and-rejected alike; any pixel difference
-    /// runs the full located read in the same tick, so a
-    /// changed balance is never delayed. A read that
-    /// locates no panel (closed, covered, moved, or the
-    /// pre-locate shop exclusion) clears the gate, and the
-    /// next tick locates from scratch, as before.
+    /// the last full result is re-presented; any pixel
+    /// difference runs the full located read in the same
+    /// tick, so a changed balance is never delayed. One
+    /// refinement the replay gate forced: the gate trusts a
+    /// located box indefinitely only when it produced a
+    /// VALUE (that box is certainly the panel). A located-
+    /// and-REJECTED box may be scenery the finder mistook
+    /// for a panel while the inventory was closed — pinning
+    /// it forever would blind the reader to the real panel
+    /// opening elsewhere (the corpus replay sat on a closed-
+    /// inventory frame's scenery candidate while the real
+    /// panels went unread). Rejected boxes with WEAK
+    /// evidence therefore expire after
+    /// PANEL_RELOCATE_MIN_INTERVAL_SECS and re-locate,
+    /// exactly like the no-panel path; a rejected box with
+    /// panel-shaped evidence (a real panel the second
+    /// recogniser vetoed) keeps the pixel gate, since its
+    /// balance change flips the digest on its own. While NO
+    /// panel is located, full locates retry at most once per
+    /// interval and the last result is re-presented between
+    /// them — an inventory opened mid-session is picked up
+    /// within a second, and a closed one costs one scan a
+    /// second instead of one per poll.
     fn pipeline_panel_part(
         &mut self,
         frame: &Frame,
         cnn: &crate::cnn::DigitCnn,
-    ) -> (Option<i64>, String, bool) {
+        now: f64,
+    ) -> (Option<i64>, String, bool, bool) {
         if let (Some(bbox), Some(digest)) = (self.panel_box, self.panel_box_hash) {
             if panel_box_digest(frame, bbox) == Some(digest) {
                 if let Some(last) = &self.panel_last {
-                    return last.clone();
+                    // A valued result gates on pixels alone,
+                    // and so does a rejected one on a
+                    // panel-shaped box (a real panel the
+                    // second recogniser vetoed: its balance
+                    // change flips the digest the same poll).
+                    // A rejected WEAK box may be scenery: its
+                    // gate also needs the locate to still be
+                    // fresh, so the real panel opening
+                    // elsewhere is found within the interval.
+                    if last.0.is_some()
+                        || self.panel_box_strong
+                        || now - self.panel_locate_at < PANEL_RELOCATE_MIN_INTERVAL_SECS
+                    {
+                        return last.clone();
+                    }
                 }
             }
+        } else if self.panel_box.is_none()
+            && now - self.panel_locate_at < PANEL_RELOCATE_MIN_INTERVAL_SECS
+        {
+            if let Some(last) = &self.panel_last {
+                return last.clone();
+            }
         }
-        let (result, bbox) = crate::pipeline::read_mesos_panel_located(frame, cnn);
+        self.panel_locate_at = now;
+        let ((value, raw, excluded), bbox, exact, panel_shaped) =
+            crate::pipeline::read_mesos_panel_located(frame, cnn);
+        let result = (value, raw, excluded, exact);
         match bbox {
             Some(bbox) => {
                 self.panel_box = Some(bbox);
                 self.panel_box_hash = panel_box_digest(frame, bbox);
-                self.panel_last = Some(result.clone());
+                self.panel_box_strong = panel_shaped;
             }
             None => {
                 self.panel_box = None;
                 self.panel_box_hash = None;
-                self.panel_last = None;
+                self.panel_box_strong = false;
             }
         }
+        self.panel_last = Some(result.clone());
         result
     }
 
@@ -1625,16 +1765,20 @@ impl LiveEngine {
         let (events, pickup_raw, pickup_unchanged) =
             self.pipeline_feed_part(frame, &rois, ocr);
         timings.feed_ms = stage.elapsed().as_secs_f64() * 1000.0;
-        let mut meso = (None, String::new(), false);
-        if self.settings.auto_meso && now - *self.clocks.get("meso").unwrap_or(&0.0) >= 4.0 {
-            self.clocks.insert("meso".into(), now);
+        // Panel stage on EVERY poll (meso latency round):
+        // the old 4 s clock here, multiplied by the
+        // two-sighting confirmation and the CNN veto
+        // retries, is what let the confirmed balance freeze
+        // for minutes while the feed climbed. The change
+        // gate + relocate throttle inside the panel part
+        // keep the per-poll cost at the digest check in the
+        // steady state.
+        let mut meso = (None, String::new(), false, false);
+        if self.settings.auto_meso {
             timings.panel_ran = true;
             let stage = std::time::Instant::now();
-            meso = self.pipeline_panel_part(frame, &cnn);
+            meso = self.pipeline_panel_part(frame, &cnn, now);
             timings.panel_ms = stage.elapsed().as_secs_f64() * 1000.0;
-            if let Some(value) = meso.0 {
-                self.last_raw.insert("meso".into(), format!("{value} (panel)"));
-            }
         }
         let mut map_name = None;
         if now - *self.clocks.get("map").unwrap_or(&0.0) >= 5.0 {
@@ -2158,7 +2302,7 @@ mod tests {
             Vec::new(),
             "",
             false,
-            (None, String::new(), false),
+            (None, String::new(), false, false),
             (Some(2), "2".to_string(), "LV badge (auto)".to_string()),
             None,
             0.0,
@@ -2183,7 +2327,7 @@ mod tests {
             Vec::new(),
             "",
             false,
-            (None, String::new(), false),
+            (None, String::new(), false, false),
             (Some(18), "18".to_string(), "LV badge (auto)".to_string()),
             None,
             1.0,
@@ -2222,7 +2366,7 @@ mod tests {
             Vec::new(),
             "",
             false,
-            (None, String::new(), false),
+            (None, String::new(), false, false),
             (Some(88), "88".to_string(), "LV badge (auto)".to_string()),
             None,
             2000.0,
@@ -2268,7 +2412,7 @@ mod tests {
             Vec::new(),
             "",
             false,
-            (None, String::new(), false),
+            (None, String::new(), false, false),
             (Some(88), "88".to_string(), "LV badge (auto)".to_string()),
             None,
             2000.7,
@@ -2309,7 +2453,7 @@ mod tests {
             Vec::new(),
             "",
             false,
-            (None, String::new(), false),
+            (None, String::new(), false, false),
             (None, String::new(), String::new()),
             None,
             now,
@@ -2419,7 +2563,7 @@ mod tests {
         let mut out = PollOutcome::default();
         engine.handle_reading(
             &stray, false, Vec::new(), "", false,
-            (None, String::new(), false),
+            (None, String::new(), false, false),
             (None, String::new(), String::new()),
             None, 1001.4, true, &mut out,
         );
@@ -2444,7 +2588,7 @@ mod tests {
             let mut o = PollOutcome::default();
             engine.handle_reading(
                 &garble, false, Vec::new(), "", false,
-                (None, String::new(), false),
+                (None, String::new(), false, false),
                 (None, String::new(), String::new()),
                 None, now, true, &mut o,
             );
@@ -2496,7 +2640,7 @@ mod tests {
                 Vec::new(),
                 "",
                 false,
-                (Some(value), String::new(), false),
+                (Some(value), String::new(), false, false),
                 (None, String::new(), "level region".to_string()),
                 None,
                 now,
@@ -2521,8 +2665,183 @@ mod tests {
         assert_eq!(outcome.meso_discrepancies[0].delta, 914);
         assert!(outcome.meso_discrepancies[1].spend_window);
         assert_eq!(outcome.meso_discrepancies[2].delta, 50);
-        // The banked figure keeps its own meaning (net).
-        assert_eq!(engine.meso_tracker.gained(), 924);
+        // The banked figure counts gains only: the spend
+        // moved the baseline with it (meso latency round),
+        // so gained() is the full 964 picked up, not the
+        // net-of-spend 924 it used to report.
+        assert_eq!(engine.meso_tracker.gained(), 964);
+    }
+
+    fn drive_meso(
+        engine: &mut LiveEngine,
+        events: Vec<PickupEvent>,
+        meso: (Option<i64>, String, bool, bool),
+        now: f64,
+        outcome: &mut PollOutcome,
+    ) {
+        let exp = ExpReading::default();
+        engine.handle_reading(
+            &exp,
+            false,
+            events,
+            "",
+            false,
+            meso,
+            (None, String::new(), "level region".to_string()),
+            None,
+            now,
+            true,
+            outcome,
+        );
+    }
+
+    fn meso_event(amount: i64) -> PickupEvent {
+        let mut ev = PickupEvent::new("meso", amount);
+        ev.raw = format!("You have gained mesos (+{amount})");
+        ev.confidence = 0.9;
+        ev
+    }
+
+    fn no_meso() -> (Option<i64>, String, bool, bool) {
+        (None, String::new(), false, false)
+    }
+
+    fn assert_meso_healthy(engine: &LiveEngine, peak: &mut i64) {
+        let picked = engine.meso_picked_up();
+        assert!(picked >= *peak, "picked_up stepped down: {picked} < {peak}");
+        *peak = picked;
+        assert!(
+            engine.meso_tracker.gained() >= 0,
+            "gained went negative: {}",
+            engine.meso_tracker.gained()
+        );
+    }
+
+    #[test]
+    fn meso_spend_never_poisons_picked_up_or_gained() {
+        // Bruno's Jan 1, 2027 live slice, replayed exactly:
+        // balance 455,999; feed credits 1,036 then 523 more
+        // (picked up peaks at 1,559); a 15,093 spend drops
+        // the balance to 440,906; the next reading lands at
+        // 442,003. Before the meso latency fix this froze
+        // inventory_mesos for minutes (two-sighting tiers x
+        // the 4 s panel clock x CNN vetoes), sat
+        // inventory_gained at -14,831 for the rest of the
+        // session, and stepped meso_picked_up DOWN when a
+        // reading finally landed. Assert after EVERY step:
+        // picked_up never steps down, gained never goes
+        // negative, and each exact-grade reading confirms on
+        // ONE sighting.
+        let mut engine = LiveEngine::default();
+        let mut outcome = PollOutcome::default();
+        let exact = |v: i64| (Some(v), String::new(), false, true);
+        let mut peak = 0i64;
+        // Baseline: one exact sighting confirms it.
+        drive_meso(&mut engine, Vec::new(), exact(455_999), 0.0, &mut outcome);
+        assert_eq!(
+            engine.meso_tracker.last,
+            Some(455_999),
+            "baseline after ONE exact sighting"
+        );
+        assert_eq!(engine.meso_picked_up(), 0);
+        assert_eq!(
+            outcome.meso_note, "accepted 455999 on one exact-grade sighting",
+            "the diagnostics note names the evidence"
+        );
+        assert_meso_healthy(&engine, &mut peak);
+        // Feed credits land promptly (provisional).
+        drive_meso(&mut engine, vec![meso_event(1036)], no_meso(), 1.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 1_036);
+        assert_meso_healthy(&engine, &mut peak);
+        drive_meso(&mut engine, vec![meso_event(523)], no_meso(), 5.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 1_559);
+        assert_meso_healthy(&engine, &mut peak);
+        // The spend: one exact sighting of 440,906 confirms
+        // it; the baseline moves with it.
+        drive_meso(&mut engine, Vec::new(), exact(440_906), 6.0, &mut outcome);
+        assert_eq!(
+            engine.meso_tracker.last,
+            Some(440_906),
+            "spend confirmed on ONE exact sighting"
+        );
+        assert_eq!(engine.meso_picked_up(), 1_559, "the spend never counts");
+        assert_eq!(engine.meso_tracker.gained(), 0, "a spend is not negative gain");
+        assert_meso_healthy(&engine, &mut peak);
+        // Farming resumes: 442,003 confirms on one sighting;
+        // the delta (1,097) covers the gains since the spend,
+        // credited once.
+        drive_meso(&mut engine, Vec::new(), exact(442_003), 7.0, &mut outcome);
+        assert_eq!(engine.meso_tracker.last, Some(442_003));
+        assert_eq!(engine.meso_picked_up(), 1_559 + 1_097);
+        assert_eq!(engine.meso_tracker.gained(), 1_097);
+        assert_meso_healthy(&engine, &mut peak);
+        // The spend window was audited as a spend.
+        assert!(
+            outcome
+                .meso_discrepancies
+                .iter()
+                .any(|d| d.spend_window && d.delta == -15_093),
+            "discrepancies: {:?}",
+            outcome.meso_discrepancies
+        );
+        // Diagnostics notes for the two failure shapes: a
+        // rejected read names its reason, an unconfirmed one
+        // names the confirmation state.
+        drive_meso(
+            &mut engine,
+            Vec::new(),
+            (None, "readers disagree".to_string(), false, false),
+            8.0,
+            &mut outcome,
+        );
+        assert_eq!(outcome.meso_note, "rejected: readers disagree");
+        drive_meso(
+            &mut engine,
+            Vec::new(),
+            (Some(500_000), String::new(), false, false),
+            9.0,
+            &mut outcome,
+        );
+        assert_eq!(
+            outcome.meso_note,
+            "awaiting a repeat sighting of 500000 (seen 1x); read 500000 unconfirmed"
+        );
+    }
+
+    #[test]
+    fn meso_shop_spend_keeps_feed_credits() {
+        // The other half of Bruno's slice: the spend happens
+        // in a shop, so an excluded read intervenes and the
+        // post-shop anchor re-baselines. The re-baseline used
+        // to DISCARD the window's feed credits — the live
+        // step-down from 1,559 to 875. Now the feed sum
+        // stands and the total never steps down.
+        let mut engine = LiveEngine::default();
+        let mut outcome = PollOutcome::default();
+        let exact = |v: i64| (Some(v), String::new(), false, true);
+        drive_meso(&mut engine, Vec::new(), exact(455_999), 0.0, &mut outcome);
+        drive_meso(&mut engine, vec![meso_event(1036)], no_meso(), 1.0, &mut outcome);
+        drive_meso(
+            &mut engine,
+            Vec::new(),
+            (None, "shop or trade window open".to_string(), true, false),
+            2.0,
+            &mut outcome,
+        );
+        assert_eq!(
+            outcome.meso_note,
+            "shop or trade window open - inventory readings paused"
+        );
+        drive_meso(&mut engine, vec![meso_event(523)], no_meso(), 5.0, &mut outcome);
+        assert_eq!(engine.meso_picked_up(), 1_559);
+        drive_meso(&mut engine, Vec::new(), exact(440_906), 6.0, &mut outcome);
+        assert_eq!(engine.meso_tracker.last, Some(440_906));
+        assert_eq!(
+            engine.meso_picked_up(),
+            1_559,
+            "re-baseline must not discard feed credits"
+        );
+        assert_eq!(engine.meso_tracker.gained(), 0);
     }
 
     #[test]

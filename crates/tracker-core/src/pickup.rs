@@ -1104,6 +1104,11 @@ impl FrameLineTracker {
 /// Inventory meso total acceptance (Python
 /// `MesoInventoryTracker`): repeat tiers 2 / 3 / 8, excluded
 /// shop-window reads re-baseline so a sale never credits.
+/// Two Jan 1, 2027 meso-latency additions: exact-grade
+/// reads confirm on a single ledger-consistent sighting
+/// (`update_exact`), and any accepted drop moves the
+/// baseline with it, so a spend never shows as negative
+/// gain.
 #[derive(Debug, Default, Clone)]
 pub struct MesoInventoryTracker {
     pub baseline: Option<i64>,
@@ -1116,15 +1121,54 @@ pub struct MesoInventoryTracker {
 }
 
 impl MesoInventoryTracker {
+    /// Net inventory gain since the baseline. Spends move
+    /// the baseline (see `accept`), so this figure counts
+    /// gains only and can never be dragged negative by a
+    /// purchase — the Jan 1, 2027 live log sat at -14,831
+    /// for the rest of a session after one 15,093 spend
+    /// because the baseline never moved. The max(0) is the
+    /// hard floor behind that rule.
     pub fn gained(&self) -> i64 {
         match (self.baseline, self.last) {
-            (Some(b), Some(l)) => l - b,
+            (Some(b), Some(l)) => (l - b).max(0),
             _ => 0,
         }
     }
 
     pub fn reset(&mut self) {
         *self = MesoInventoryTracker::default();
+    }
+
+    /// The unconfirmed sighting currently collecting repeat
+    /// sightings, if any: (value, sightings so far). The
+    /// engine surfaces this in the poll diagnostics so a
+    /// frozen balance says WHY it is frozen.
+    pub fn confirmation_pending(&self) -> Option<(i64, u32)> {
+        self.pending.map(|p| (p, self.pending_count))
+    }
+
+    /// Shared acceptance tail: baseline / re-baseline rules
+    /// and the last-value latch.
+    fn accept(&mut self, value: i64) {
+        self.pending = None;
+        self.pending_count = 0;
+        if self.baseline.is_none() {
+            self.baseline = Some(value);
+        } else if self.last.is_some()
+            && (self.rebaseline_pending || value < self.last.unwrap())
+        {
+            // A spend (any accepted drop) or a post-shop
+            // re-baseline: the baseline moves WITH the
+            // balance by the same delta, so the change never
+            // enters gained() in either direction — a
+            // purchase is not negative gain, and shop
+            // proceeds are not pickups.
+            let base = self.baseline.unwrap();
+            self.baseline = Some(base + value - self.last.unwrap());
+        }
+        self.rebaseline_pending = false;
+        self.last = Some(value);
+        self.readings += 1;
     }
 
     pub fn update(&mut self, value: Option<i64>, excluded: bool) -> bool {
@@ -1165,17 +1209,49 @@ impl MesoInventoryTracker {
         if self.pending_count < needed {
             return false;
         }
-        self.pending = None;
-        self.pending_count = 0;
-        if self.baseline.is_none() {
-            self.baseline = Some(value);
-        } else if self.rebaseline_pending && self.last.is_some() {
-            let base = self.baseline.unwrap();
-            self.baseline = Some(base + value - self.last.unwrap());
+        self.accept(value);
+        true
+    }
+
+    /// Single-sighting confirmation for an EXACT-GRADE
+    /// finder read (mesopanel's grade: white-box panel
+    /// check passed, thousands-grouping grammar valid,
+    /// per-digit evidence strong). The grade replaces the
+    /// second recogniser; ledger consistency replaces the
+    /// repeat sighting:
+    /// - no confirmed balance yet: the read is the baseline;
+    /// - an increase: creditable as-is (gains are what the
+    ///   ledger reconciles against the feed);
+    /// - a decrease: a spend, confirmed at once when the
+    ///   drop is at most half the confirmed balance — the
+    ///   plausible-spend bound. A larger drop keeps the
+    ///   tiered repeat-sighting path (a lost leading digit
+    ///   is an 80%+ drop, far outside any real purchase).
+    /// Anything failing the consistency check falls back to
+    /// the ordinary `update` tiers unchanged.
+    pub fn update_exact(&mut self, value: Option<i64>, excluded: bool) -> bool {
+        if excluded {
+            return self.update(None, true);
         }
-        self.rebaseline_pending = false;
-        self.last = Some(value);
-        self.readings += 1;
+        let Some(value) = value else { return false };
+        let value = value.clamp(0, 2_147_483_647);
+        if value == self.last.unwrap_or(i64::MIN) && self.last.is_some() {
+            // Same fast path as update(): already the
+            // confirmed balance.
+            self.pending = None;
+            self.pending_count = 0;
+            self.rebaseline_pending = false;
+            return true;
+        }
+        let confirm_now = match self.last {
+            None => true,
+            Some(last) if value >= last => true,
+            Some(last) => last - value <= last / 2,
+        };
+        if !confirm_now {
+            return self.update(Some(value), false);
+        }
+        self.accept(value);
         true
     }
 }
@@ -1235,9 +1311,12 @@ pub struct AnchorOutcome {
 ///   nothing itself; feed credits made before it stand (they
 ///   are committed as-is) because no delta can cover them.
 /// - an excluded (shop/trade) reading moves the anchor
-///   without crediting anything: what changed hands in a
-///   shop is not pickups, and the provisional feed sum for
-///   that window is discarded.
+///   without crediting the balance delta: what changed
+///   hands in a shop is not pickups. The window's feed sum
+///   still stands (feed lines are pickups whenever they
+///   printed); discarding it stepped the total backwards
+///   over a shop spend, which the Jan 1, 2027 spend fix
+///   removed.
 ///
 /// Gap rule (decided here, stated in the 1.0.8 report): there
 /// is NO special baseline reset when the inventory becomes
@@ -1305,12 +1384,24 @@ impl MesoLedger {
                 self.feed_at_anchor = feed_total;
                 self.excluded_seen = excluded_reads;
                 if rebaselined {
-                    // Shop/trade window: nothing in it counts
-                    // as pickups; drop the provisional feed sum
-                    // from the rates as well.
+                    // Shop/trade window: the balance delta
+                    // across it is contaminated by what
+                    // changed hands, so the delta itself is
+                    // never credited — but the window's FEED
+                    // credits are genuine pickups (feed lines
+                    // print for pickups, never for shop
+                    // transactions), and discarding them
+                    // dragged the displayed total backwards
+                    // over a shop spend (Jan 1, 2027 live:
+                    // picked up stepped 1,559 -> 875 when the
+                    // post-shop reading landed). The window
+                    // is reconciled like a spend window: the
+                    // feed sum stands, the balance re-anchors,
+                    // and the total never steps down here.
+                    self.committed += feed_window.max(0);
                     return AnchorOutcome {
                         discrepancy: None,
-                        rate_correction: -feed_window,
+                        rate_correction: 0,
                     };
                 }
                 let delta = new_last - prev;
@@ -1595,6 +1686,51 @@ mod tests {
     }
 
     #[test]
+    fn inventory_tracker_spend_moves_baseline_on_plain_path() {
+        // Bruno's spend through the ordinary tiered path
+        // (no shop read in between): confirming the drop
+        // moves the baseline with it, so gained() never
+        // shows the spend as negative gain.
+        let mut t = MesoInventoryTracker::default();
+        assert!(!t.update(Some(455_999), false));
+        assert!(t.update(Some(455_999), false));
+        assert!(!t.update(Some(440_906), false));
+        assert!(t.update(Some(440_906), false));
+        assert_eq!(t.gained(), 0, "the -15,093 must not appear");
+        assert!(!t.update(Some(442_003), false));
+        assert!(t.update(Some(442_003), false));
+        assert_eq!(t.gained(), 1_097);
+    }
+
+    #[test]
+    fn inventory_tracker_exact_grade_single_sighting() {
+        let mut t = MesoInventoryTracker::default();
+        // Baseline on ONE exact sighting.
+        assert!(t.update_exact(Some(455_999), false));
+        assert_eq!(t.last, Some(455_999));
+        assert_eq!(t.gained(), 0);
+        // An increase on one exact sighting.
+        assert!(t.update_exact(Some(457_000), false));
+        assert_eq!(t.gained(), 1_001);
+        // A plausible spend (drop <= half the balance) on
+        // one exact sighting; the baseline moves with it and
+        // gained() is untouched.
+        assert!(t.update_exact(Some(441_907), false));
+        assert_eq!(t.last, Some(441_907));
+        assert_eq!(t.gained(), 1_001);
+        // An implausible drop (> half the balance: the lost-
+        // leading-digit shape) is NOT single-sight confirmed;
+        // it falls back to the tiered path...
+        assert!(!t.update_exact(Some(100_000), false));
+        assert_eq!(t.last, Some(441_907));
+        assert_eq!(t.confirmation_pending(), Some((100_000, 1)));
+        // ...which still confirms it on the repeat sighting.
+        assert!(t.update_exact(Some(100_000), false));
+        assert_eq!(t.last, Some(100_000));
+        assert_eq!(t.gained(), 1_001, "gains survive every re-anchor");
+    }
+
+    #[test]
     fn meso_source_divergence() {
         assert_eq!(meso_source(1000, 700), (700, "inventory")); // 30% > 25%
         assert_eq!(meso_source(1000, 800), (1000, "pickup feed"));
@@ -1755,5 +1891,22 @@ mod tests {
         // Farming resumes from the new anchor.
         ledger.on_anchor(5025, 0, 1);
         assert_eq!(ledger.total(0), 25);
+    }
+
+    #[test]
+    fn meso_ledger_shop_window_keeps_feed_credits() {
+        // Bruno's step-down, at ledger level: feed credits
+        // 1,559 stand provisionally; a shop spend intervenes
+        // (excluded read) and the post-shop anchor lands
+        // BELOW the old one. The re-baseline used to discard
+        // the feed window (1,559 -> 875 live); now the feed
+        // sum stands and only the delta is set aside.
+        let mut ledger = MesoLedger::default();
+        ledger.on_anchor(455_999, 0, 0);
+        assert_eq!(ledger.total(1_559), 1_559);
+        let out = ledger.on_anchor(440_906, 1_559, 1);
+        assert_eq!(out.discrepancy, None);
+        assert_eq!(out.rate_correction, 0);
+        assert_eq!(ledger.total(1_559), 1_559, "no step down over a shop spend");
     }
 }

@@ -270,6 +270,7 @@ fn main() {
     }
     match read_mesos(&frame, &cnn) {
         MesoRead::Accepted(v) => println!("mesos: accepted {v}"),
+        MesoRead::Exact(v) => println!("mesos: accepted {v} (exact-grade finder read)"),
         MesoRead::Rejected(r) => println!("mesos: rejected ({r})"),
     }
     if let Some(found) = tracker_core::reader::find_meso_box(&frame) {
